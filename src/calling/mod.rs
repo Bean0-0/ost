@@ -91,6 +91,7 @@ pub mod recorder;
 pub mod recording;
 pub mod recording_consent;
 pub mod recv_bwe;
+pub mod recv_report;
 pub mod relays;
 pub mod remb;
 #[cfg(feature = "screencast")]
