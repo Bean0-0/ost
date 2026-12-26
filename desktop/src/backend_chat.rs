@@ -8112,6 +8112,9 @@ impl qobject::ChatBackend {
         // (Named back with its answer.)
         let asked = (target.clone(), text.clone());
         let qt = self.qt_thread();
+        // (A refusal's restart waits for it, SEND_HOLD_MAX at most:
+        // until its answer is shown, or what was sent is back, TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Send);
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -8131,6 +8134,8 @@ impl qobject::ChatBackend {
             }
             .await;
             let _ = qt.queue(move |mut this| {
+                // (Ends once this has run.)
+                let _held = held;
                 let ok = match result {
                     Ok(chat) => {
                         // The open chat shows it (the compose box is untouched).
@@ -8549,6 +8554,9 @@ impl qobject::ChatBackend {
             session: teams_cli::auth::session(),
             ..b
         });
+        // (A refusal's restart waits for it, SEND_HOLD_MAX at most:
+        // until its answer is shown, or what was sent is back, TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Send);
         runtime().spawn(async move {
             let changed = chat_id.clone();
             let result = match TeamsClient::new().await {
@@ -8556,6 +8564,8 @@ impl qobject::ChatBackend {
                 Err(e) => Err(e),
             };
             let _ = qt.queue(move |mut this| {
+                // (Ends once this has run.)
+                let _held = held;
                 // (An edit: saved, its draft goes; not saved, what its box
                 // held is kept as its draft and the person told.)
                 let edit = back.is_some();
@@ -10237,6 +10247,9 @@ impl qobject::ChatBackend {
         );
         let went_to = o.conversation_id.clone();
         let qt = self.qt_thread();
+        // (A refusal's restart waits for it, SEND_HOLD_MAX at most:
+        // until its answer is shown, or what was sent is back, TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Send);
         runtime().spawn(async move {
             let mut o = o;
             let result = async {
@@ -10256,6 +10269,8 @@ impl qobject::ChatBackend {
             }
             .await;
             let _ = qt.queue(move |mut this| {
+                // (Ends once this has run.)
+                let _held = held;
                 // (Saved, its kept edit goes; not saved, it's kept and
                 // the person told where to find it, as for any edit; after
                 // a sign-out, neither.)
@@ -10294,6 +10309,9 @@ impl qobject::ChatBackend {
         back: Option<RichBack>,
     ) {
         let qt = self.qt_thread();
+        // (A refusal's restart waits for it, SEND_HOLD_MAX at most:
+        // until its answer is shown, or what was sent is back, TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Send);
         runtime().spawn(async move {
             let mut o = o;
             let result = async {
@@ -10308,24 +10326,28 @@ impl qobject::ChatBackend {
             if result.is_ok() {
                 outbox().release_files_of(&o);
             }
-            let _ = qt.queue(move |mut this| match result {
-                Ok(_) => this.as_mut().load_scheduled(),
-                Err(e) => {
-                    tracing::warn!("schedule failed: {}", short_error(&e));
-                    let kept = back.is_some_and(|b| this.as_mut().give_back(b));
-                    // (The request may have reached Teams all the same (a
-                    // timeout, a lost answer): if it did, it's listed with
-                    // the scheduled messages too, to delete one of the two.)
-                    if !banner_failed {
-                        this.as_mut().load_scheduled();
-                    }
-                    core_status(QString::from(tr(match (kept, banner_failed) {
-                        (true, true) => {
-                            "Couldn't upload the banner picture. The post is back in its box."
+            let _ = qt.queue(move |mut this| {
+                // (Ends once this has run.)
+                let _held = held;
+                match result {
+                    Ok(_) => this.as_mut().load_scheduled(),
+                    Err(e) => {
+                        tracing::warn!("schedule failed: {}", short_error(&e));
+                        let kept = back.is_some_and(|b| this.as_mut().give_back(b));
+                        // (The request may have reached Teams all the same (a
+                        // timeout, a lost answer): if it did, it's listed with
+                        // the scheduled messages too, to delete one of the two.)
+                        if !banner_failed {
+                            this.as_mut().load_scheduled();
                         }
-                        (true, false) => "Couldn't schedule the message. It's back in its box.",
-                        (false, _) => "Failed to schedule.",
-                    })))
+                        core_status(QString::from(tr(match (kept, banner_failed) {
+                            (true, true) => {
+                                "Couldn't upload the banner picture. The post is back in its box."
+                            }
+                            (true, false) => "Couldn't schedule the message. It's back in its box.",
+                            (false, _) => "Failed to schedule.",
+                        })))
+                    }
                 }
             });
         });
@@ -12098,6 +12120,9 @@ impl qobject::ChatBackend {
             serde_json::from_str(&targets_json.to_string()).unwrap_or_default();
         let group_chats = group_chat_ids(&self.rust().chats_json.to_string());
         let qt = self.qt_thread();
+        // (A refusal's restart waits for it, SEND_HOLD_MAX at most:
+        // until its answer is shown, or what was sent is back, TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Send);
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -12110,11 +12135,15 @@ impl qobject::ChatBackend {
                 api::msgactions::forward(&client, &source, &ids, &target, &note_html).await
             }
             .await;
-            let _ = qt.queue(move |_| match result {
-                Ok(_) => core_toast(&tr("Message forwarded"), "success"),
-                Err(e) => {
-                    tracing::warn!("forward failed: {}", short_error(&e));
-                    core_toast(&tr("Failed to forward"), "error");
+            let _ = qt.queue(move |_| {
+                // (Ends once this has run.)
+                let _held = held;
+                match result {
+                    Ok(_) => core_toast(&tr("Message forwarded"), "success"),
+                    Err(e) => {
+                        tracing::warn!("forward failed: {}", short_error(&e));
+                        core_toast(&tr("Failed to forward"), "error");
+                    }
                 }
             });
         });
@@ -12275,6 +12304,9 @@ impl qobject::ChatBackend {
             return;
         }
         let qt = self.qt_thread();
+        // (A refusal's restart waits for it, SEND_HOLD_MAX at most:
+        // until its answer is shown, or what was sent is back, TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Send);
         runtime().spawn(async move {
             let mut o = o;
             let result = async {
@@ -12282,19 +12314,23 @@ impl qobject::ChatBackend {
                 upload_banner(&client, &mut o).await
             }
             .await;
-            let _ = qt.queue(move |mut this| match result {
-                Ok(()) => {
-                    let _rt = runtime().enter();
-                    outbox().submit(o);
-                }
-                Err(e) => {
-                    tracing::warn!("banner picture upload failed: {}", short_error(&e));
-                    let kept = back.is_some_and(|b| this.as_mut().give_back(b));
-                    core_status(QString::from(if kept {
-                        tr("Couldn't upload the banner picture. The post is back in its box.")
-                    } else {
-                        tr("Couldn't upload the picture: %1").replace("%1", &short_error(&e))
-                    }));
+            let _ = qt.queue(move |mut this| {
+                // (Ends once this has run.)
+                let _held = held;
+                match result {
+                    Ok(()) => {
+                        let _rt = runtime().enter();
+                        outbox().submit(o);
+                    }
+                    Err(e) => {
+                        tracing::warn!("banner picture upload failed: {}", short_error(&e));
+                        let kept = back.is_some_and(|b| this.as_mut().give_back(b));
+                        core_status(QString::from(if kept {
+                            tr("Couldn't upload the banner picture. The post is back in its box.")
+                        } else {
+                            tr("Couldn't upload the picture: %1").replace("%1", &short_error(&e))
+                        }));
+                    }
                 }
             });
         });
@@ -16223,6 +16259,10 @@ impl qobject::ChatBackend {
         let in_channel =
             self.is_channel_conversation(conversation.split(';').next().unwrap_or_default());
         let qt = self.qt_thread();
+        // (A refusal's restart waits for it, SEND_HOLD_MAX at most: from
+        // the press until its answer is shown or its message is back in
+        // its box, TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Send);
         runtime().spawn(async move {
             // The records made so far, and whether the message itself was
             // posted (its answer lost or not).
@@ -16285,6 +16325,8 @@ impl qobject::ChatBackend {
             .await;
             let sent_to = chat_id.clone();
             let _ = qt.queue(move |mut this| {
+                // (Ends once this has run: the message shown, or back.)
+                let _held = held;
                 with_core(|b| b.set_busy(false));
                 let e = match result {
                     Ok(()) => {
@@ -16410,6 +16452,11 @@ impl qobject::ChatBackend {
         // (The sign-in the pictures go under: their references are for a
         // message under it only.)
         let session = teams_cli::auth::session();
+        // (A refusal's restart waits for it, SEND_HOLD_MAX at most: from
+        // the press until the message goes on (`then`: the outbox, or a
+        // send holding the restart itself) or is back in its box
+        // (`failed`), TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Send);
         runtime().spawn(async move {
             // (Where it stopped, for the log line if it does.)
             let mut stage = "sign-in";
@@ -16443,35 +16490,39 @@ impl qobject::ChatBackend {
                 anyhow::Ok((media, hashes))
             }
             .await;
-            let _ = qt.queue(move |mut this| match result {
-                Ok((media, hashes)) => {
-                    // Teams lists the pasted pictures in amsreferences
-                    // with their BlurHash, for the message that goes next:
-                    // never when the sign-in changed since (every caller
-                    // then drops the message, and the next one, under the
-                    // other account, would carry them; Codex on #939).
-                    if let Some((refs, hashes)) =
-                        staged_picture_refs(&media, hashes, session, teams_cli::auth::session())
-                    {
-                        this.as_mut().rust_mut().next_ams_refs = refs;
-                        this.as_mut().rust_mut().next_blur_hash = hashes;
+            let _ = qt.queue(move |mut this| {
+                // (Ends once this has run: `then` or `failed` with it.)
+                let _held = held;
+                match result {
+                    Ok((media, hashes)) => {
+                        // Teams lists the pasted pictures in amsreferences
+                        // with their BlurHash, for the message that goes next:
+                        // never when the sign-in changed since (every caller
+                        // then drops the message, and the next one, under the
+                        // other account, would carry them; Codex on #939).
+                        if let Some((refs, hashes)) =
+                            staged_picture_refs(&media, hashes, session, teams_cli::auth::session())
+                        {
+                            this.as_mut().rust_mut().next_ams_refs = refs;
+                            this.as_mut().rust_mut().next_blur_hash = hashes;
+                        }
+                        then(this, media);
                     }
-                    then(this, media);
-                }
-                Err(e) => {
-                    // Its stage and code only: never the picture's file or
-                    // an address (the status bar says the reason).
-                    tracing::warn!(
-                        stage,
-                        code = %picture_upload_failure_code(&e),
-                        "picture upload failed"
-                    );
-                    core_status(QString::from(
-                        tr("Couldn't send the picture: %1")
-                            .replace("%1", &short_error(&e))
-                            .as_str(),
-                    ));
-                    failed(this);
+                    Err(e) => {
+                        // Its stage and code only: never the picture's file or
+                        // an address (the status bar says the reason).
+                        tracing::warn!(
+                            stage,
+                            code = %picture_upload_failure_code(&e),
+                            "picture upload failed"
+                        );
+                        core_status(QString::from(
+                            tr("Couldn't send the picture: %1")
+                                .replace("%1", &short_error(&e))
+                                .as_str(),
+                        ));
+                        failed(this);
+                    }
                 }
             });
         });
