@@ -6388,10 +6388,11 @@ fn a_hidden_name_meetings_chat_is_masked_before_joining() {
     assert!(lift.contains("if identity_mask::lift_prejoin(thread, post, request) {"));
     assert!(keep.contains("mask.post = post.to_string();"));
     assert!(keep.contains("identity_mask::keep_prejoin(mask)"));
+    assert!(keep.contains("let mask = identity_mask::learn_names_shown(mask, &shown);"));
     assert!(keep.contains("if kept {"));
     assert!(keep.contains("crate::backend::republish_people_views();"));
     let apply = body(calling, "pub(crate) fn apply(&mut self, qt:");
-    assert!(apply.contains("keep_prejoin_mask(&t, &p, roster, request)"));
+    assert!(apply.contains("keep_prejoin_mask(&t, &p, roster, shown, request)"));
     assert!(apply.contains("forget_prejoin_mask(&t, &p, request)"));
     assert!(apply.contains("lift_prejoin_mask(&t, &p, request)"));
     let backend = include_str!("backend.rs");
@@ -6647,7 +6648,7 @@ fn a_preheat_whose_capability_comes_in_the_second_update_masks_its_chat() {
     let cap = json!({ "callAgentPath": "conversation/conversationUpdate/", "body": { "conversationUpdate": {
         "meetingDetails": { "meetingCapability": { "maskIdentitiesForRole": "Attendee" } } } } });
     assert!(m.note(&cap, &cap.to_string(), ME));
-    let Some(PrejoinMaskStep::Keep(thread, post, people)) = m.step(ME) else {
+    let Some(PrejoinMaskStep::Keep(thread, post, people, _)) = m.step(ME) else {
         panic!("{:?}", m.step(ME));
     };
     assert_eq!((thread.as_str(), post.as_str()), (THREAD, "0"));
@@ -6786,7 +6787,7 @@ fn a_preheat_that_demotes_you_masks_by_no_real_name_it_showed() {
     );
     let (v, j) = prejoin_roster(&[(ME, "attendee", false, "")]);
     assert!(m.note(&v, &j, ME));
-    let Some(PrejoinMaskStep::Keep(_, _, people)) = m.step(ME) else {
+    let Some(PrejoinMaskStep::Keep(_, _, people, _)) = m.step(ME) else {
         panic!("an attendee now: masked");
     };
     assert!(!people.to_string().contains("Ann Lee"), "{people}");
@@ -6794,6 +6795,87 @@ fn a_preheat_that_demotes_you_masks_by_no_real_name_it_showed() {
     let kept = mask_of(true, &list, ME, THREAD, "Attendee", "Attendee (%1)");
     assert!(kept.identity_hidden(ANN));
     assert!(kept.revealed.is_empty(), "{:?}", kept.revealed);
+}
+
+/// TASK-0901 (Codex): the real names a presenter's pre-join was given go
+/// out of the text once a demotion masks the chat, as a joined call's
+/// masking learns them (learn_names_shown, keep_prejoin_mask): given by
+/// an update (every form of a name that changed between two), by the
+/// participant list answered while only the list named your role (or for
+/// an attendee, whose list loses them at once), and by the join's own
+/// roster. Made-up names.
+#[test]
+fn real_names_a_presenters_prejoin_was_given_go_out_of_the_text_after_a_demotion() {
+    use crate::backend::calling::{PrejoinMaskStep, PrejoinMasking};
+    use teams_cli::calling::roster::roster_delta;
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let text = |t: &str| {
+        let msg = json!([{ "sender_mri": PRESENTER, "chat_id": THREAD, "text": t }]).to_string();
+        serde_json::from_str::<Value>(&scrub_chat_json(THREAD, &msg)).unwrap()[0]["text"].clone()
+    };
+    let presenting = prejoin_roster(&[
+        (ME, "presenter", false, ""),
+        (ANN, "attendee", true, "Ann Lee"),
+    ]);
+    let demoted = prejoin_roster(&[(ME, "attendee", false, "")]);
+    let keep = |m: &mut PrejoinMasking| {
+        assert!(m.note(&demoted.0, &demoted.1, ME));
+        let Some(PrejoinMaskStep::Keep(_, _, people, shown)) = m.step(ME) else {
+            panic!("an attendee now: masked");
+        };
+        assert!(!people.to_string().contains("Ann Lee"), "{people}");
+        let list = people.as_array().cloned().unwrap_or_default();
+        let mask = mask_of(true, &list, ME, THREAD, "Attendee", "Attendee (%1)");
+        let mask = learn_names_shown(mask, &shown);
+        assert!(mask.identity_hidden(ANN));
+        assert!(keep_prejoin(mask));
+    };
+    // Given by updates, Ann's name changed between two of them.
+    let mut m = PrejoinMasking::new(THREAD, "0", Some(true), Vec::new());
+    assert!(m.note(&presenting.0, &presenting.1, ME));
+    let (v, j) = prejoin_roster(&[(ANN, "attendee", true, "Ann Leigh")]);
+    assert!(m.note(&v, &j, ME));
+    assert!(matches!(m.step(ME), Some(PrejoinMaskStep::Lift(..))));
+    keep(&mut m);
+    assert_eq!(text("Hi Ann Lee"), "Hi Attendee", "the name an update gave");
+    assert_eq!(text("Hi Ann Leigh"), "Hi Attendee", "its later form too");
+    forget();
+    // Given by the participant list, no roster yet: the list's role counts.
+    let mut m = PrejoinMasking::new(THREAD, "0", Some(true), Vec::new());
+    m.asked();
+    assert!(m.answered(roster_delta(&presenting.1).unwrap(), ME));
+    assert!(matches!(m.step(ME), Some(PrejoinMaskStep::Lift(..))));
+    keep(&mut m);
+    assert_eq!(text("Hi Ann Lee"), "Hi Attendee", "the name the list gave");
+    forget();
+    // A list answered for an attendee whose real names it still carries:
+    // they go from the roster (list_names_for_role), not from the text.
+    let mut m = PrejoinMasking::new(THREAD, "0", Some(true), Vec::new());
+    m.asked();
+    let attending = prejoin_roster(&[
+        (ME, "attendee", false, ""),
+        (ANN, "attendee", true, "Ann Lee"),
+    ]);
+    assert!(m.answered(roster_delta(&attending.1).unwrap(), ME));
+    keep(&mut m);
+    assert_eq!(
+        text("Hi Ann Lee"),
+        "Hi Attendee",
+        "the name a list for an attendee gave"
+    );
+    forget();
+    // Given by the join's own roster.
+    let mut m = PrejoinMasking::new(
+        THREAD,
+        "0",
+        Some(true),
+        roster_delta(&presenting.1).unwrap(),
+    );
+    assert!(matches!(m.step(ME), Some(PrejoinMaskStep::Lift(..))));
+    keep(&mut m);
+    assert_eq!(text("Hi Ann Lee"), "Hi Attendee", "the name the join gave");
+    forget();
 }
 
 /// TASK-0901 (Codex security review): the updates that come while the
@@ -6813,7 +6895,7 @@ fn updates_from_while_the_preheat_is_placed_are_noted_in_their_order() {
     assert!(feed.masking().is_none(), "kept until placed");
     feed.placed(PrejoinMasking::new(THREAD, "0", None, Vec::new()), ME);
     let m = feed.masking().expect("placed");
-    let Some(PrejoinMaskStep::Keep(_, _, people)) = m.step(ME) else {
+    let Some(PrejoinMaskStep::Keep(_, _, people, _)) = m.step(ME) else {
         panic!("masked by the updates from while it was placed");
     };
     assert!(people.to_string().contains(ANN), "{people}");
@@ -6914,7 +6996,7 @@ fn the_participant_list_adds_people_but_undoes_no_newer_update() {
     let (_, older) = prejoin_roster(&[(ME, "presenter", false, ""), (ANN, "attendee", true, "")]);
     let list = teams_cli::calling::roster::roster_delta(&older).unwrap();
     assert!(m.answered(list, ME));
-    let Some(PrejoinMaskStep::Keep(_, _, people)) = m.step(ME) else {
+    let Some(PrejoinMaskStep::Keep(_, _, people, _)) = m.step(ME) else {
         panic!("still an attendee: the list is older than the update");
     };
     assert!(people.to_string().contains(ANN), "Ann added: {people}");
@@ -7234,7 +7316,7 @@ fn a_list_asked_for_as_a_presenter_shows_no_real_name_after_a_demotion() {
     let (v, j) = prejoin_roster(&[(ME, "attendee", false, "")]);
     m.note(&v, &j, ME);
     assert!(m.answered(list(), ME));
-    let Some(PrejoinMaskStep::Keep(_, _, people)) = m.step(ME) else {
+    let Some(PrejoinMaskStep::Keep(_, _, people, _)) = m.step(ME) else {
         panic!("an attendee now: masked");
     };
     let text = people.to_string();
@@ -7248,7 +7330,7 @@ fn a_list_asked_for_as_a_presenter_shows_no_real_name_after_a_demotion() {
     let (v, j) = prejoin_roster(&[(ME, "attendee", false, "")]);
     m.note(&v, &j, ME);
     assert!(m.answered(list(), ME));
-    let Some(PrejoinMaskStep::Keep(_, _, people)) = m.step(ME) else {
+    let Some(PrejoinMaskStep::Keep(_, _, people, _)) = m.step(ME) else {
         panic!("an attendee: masked");
     };
     assert!(
@@ -7931,7 +8013,7 @@ fn a_person_only_the_participant_list_names_stays_hidden_until_the_roster_says()
     use teams_cli::calling::outgoing::OutgoingCall;
     const LISTED: &str = "8:orgid:00000000-0000-0000-0000-0000000000e5";
     let kept_of = |m: &PrejoinMasking| {
-        let Some(PrejoinMaskStep::Keep(_, _, people)) = m.step(ME) else {
+        let Some(PrejoinMaskStep::Keep(_, _, people, _)) = m.step(ME) else {
             panic!("an attendee in a meeting that hides names: masked");
         };
         let list = people.as_array().cloned().unwrap_or_default();

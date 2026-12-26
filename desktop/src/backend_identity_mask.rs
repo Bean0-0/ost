@@ -269,6 +269,25 @@ fn learned(before: Mask, mut now: Mask) -> Mask {
     now
 }
 
+/// `mask` with the real names given you before (`shown`: id, name; a
+/// pre-join's while you were a presenter) learned as a joined call's
+/// masking learns them ([`learned`] with them as what it had revealed):
+/// each whose person `mask` now hides goes out of the text, every form
+/// of it (TASK-0901, Codex).
+pub(crate) fn learn_names_shown(mut mask: Mask, shown: &[(String, String)]) -> Mask {
+    if !mask.from_roster {
+        return mask;
+    }
+    for (id, name) in shown {
+        let before = Mask {
+            revealed: HashMap::from([(canon(id), name.clone())]),
+            ..Mask::default()
+        };
+        mask = learned(before, mask);
+    }
+    mask
+}
+
 /// Whether `s` names a person: an MRI ("8:…") or a masked token.
 fn person_id(s: &str) -> bool {
     s.starts_with("8:") || s.starts_with(TOKEN)

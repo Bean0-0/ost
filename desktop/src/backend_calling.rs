@@ -1810,7 +1810,13 @@ pub(crate) fn remask_call_views() {
 /// changes. Only when the preheat names you, as an attendee, explicitly: an
 /// organizer or presenter sees names, and a role not yet known (you not in
 /// it, or no role) masks nothing (Codex).
-pub(crate) fn keep_prejoin_mask(thread: &str, post: &str, roster: serde_json::Value, request: u64) {
+pub(crate) fn keep_prejoin_mask(
+    thread: &str,
+    post: &str,
+    roster: serde_json::Value,
+    shown: Vec<(String, String)>,
+    request: u64,
+) {
     // (A Keep from an older request than the newest that asked about the
     // meeting only adds hiding: identity_mask::keep_prejoin_stale; Codex.)
     let current = identity_mask::prejoin_step_counts(thread, post, request, false);
@@ -1836,6 +1842,9 @@ pub(crate) fn keep_prejoin_mask(thread: &str, post: &str, roster: serde_json::Va
         &tr("Attendee (%1)"),
     );
     mask.post = post.to_string();
+    // (The real names given you while you were a presenter, now hidden:
+    // out of the text, as the joined call's masking learns them; Codex.)
+    let mask = identity_mask::learn_names_shown(mask, &shown);
     let kept = if current {
         identity_mask::keep_prejoin(mask)
     } else {
@@ -1863,14 +1872,21 @@ pub(crate) struct PrejoinMasking {
     /// joined call's seed_roster asks): who the updates named since, whom
     /// the older answer mustn't undo.
     since: Option<std::collections::HashSet<String>>,
+    /// The real names given you for people whose identity the meeting
+    /// hides (id, name; every form a name had), noted before a demotion
+    /// or a list for an attendee takes them out of the roster, so a Keep
+    /// takes them out of the text (Mask::revealed's rule; Codex). In
+    /// memory only: never logged.
+    shown: Vec<(String, String)>,
 }
 
 /// What [`PrejoinMasking`] asks for now.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum PrejoinMaskStep {
-    /// Mask the chat (`thread`, `post`) by these people
+    /// Mask the chat (`thread`, `post`) by these people, the real names
+    /// given you before for those it hides taken out of the text too
     /// ([`keep_prejoin_mask`]).
-    Keep(String, String, serde_json::Value),
+    Keep(String, String, serde_json::Value, Vec<(String, String)>),
     /// The meeting says it doesn't hide names ([`forget_prejoin_mask`]).
     Forget(String, String),
     /// It hides names but names you organizer, co-organizer or presenter:
@@ -1901,9 +1917,32 @@ impl PrejoinMasking {
             thread: thread.to_string(),
             post: post.to_string(),
             named,
-            roster,
+            roster: Vec::new(),
             last: None,
             since: None,
+            shown: Vec::new(),
+        }
+        .with_roster(roster)
+    }
+
+    /// `roster` as the starting roster, its real names noted.
+    fn with_roster(mut self, roster: Vec<teams_cli::calling::roster::Participant>) -> Self {
+        self.note_shown(&roster);
+        self.roster = roster;
+        self
+    }
+
+    /// The real names `people` give for others (unmasked_name), noted
+    /// ([`Self::shown`]) before anything takes them out.
+    fn note_shown(&mut self, people: &[teams_cli::calling::roster::Participant]) {
+        for p in people {
+            let Some(n) = p.unmasked_name.as_deref().filter(|n| !n.is_empty()) else {
+                continue;
+            };
+            let id = p.id.to_ascii_lowercase();
+            if !self.shown.iter().any(|(i, m)| *i == id && m == n) {
+                self.shown.push((id, n.to_string()));
+            }
         }
     }
 
@@ -1935,6 +1974,7 @@ impl PrejoinMasking {
     fn apply_roster(&mut self, delta: Vec<teams_cli::calling::roster::Participant>, me: &str) {
         use teams_cli::calling::roster;
         let before = roster::role_of(&self.roster, me);
+        self.note_shown(&delta);
         roster::apply(&mut self.roster, delta);
         if roster::drop_unmasked_if_demoted(&before, &mut self.roster, me) {
             tracing::info!("pre-join: no longer a presenter; the real names shown go");
@@ -1960,6 +2000,7 @@ impl PrejoinMasking {
         mut list: Vec<teams_cli::calling::roster::Participant>,
         me: &str,
     ) -> bool {
+        self.note_shown(&list);
         if teams_cli::calling::roster::list_names_for_role(&self.roster, me, &mut list) {
             tracing::info!("pre-join: no presenter now; the participant list's real names go");
         }
@@ -2012,6 +2053,7 @@ impl PrejoinMasking {
                 t,
                 p,
                 serde_json::to_value(&self.roster).unwrap_or_default(),
+                self.shown.clone(),
             )),
             false => Some(PrejoinMaskStep::Forget(t, p)),
         }
@@ -2031,8 +2073,8 @@ impl PrejoinMasking {
     /// [`Self::next`] for this account, done on the Qt thread.
     pub(crate) fn apply(&mut self, qt: &cxx_qt::CxxQtThread<qobject::CallBackend>, request: u64) {
         match self.next(&crate::backend::user_mri_any_thread()) {
-            Some(PrejoinMaskStep::Keep(t, p, roster)) => {
-                let _ = qt.queue(move |_| keep_prejoin_mask(&t, &p, roster, request));
+            Some(PrejoinMaskStep::Keep(t, p, roster, shown)) => {
+                let _ = qt.queue(move |_| keep_prejoin_mask(&t, &p, roster, shown, request));
             }
             Some(PrejoinMaskStep::Forget(t, p)) => {
                 let _ = qt.queue(move |_| forget_prejoin_mask(&t, &p, request));
