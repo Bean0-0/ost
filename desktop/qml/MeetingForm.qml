@@ -1656,7 +1656,18 @@ Item {
                 color: obPopHover.hovered ? theme.rowHover : "transparent"
                 FluentIcon { anchors.centerIn: parent; name: "open-20"; size: 20; color: theme.onFill(obPop, theme.textStrong) }
                 HoverHandler { id: obPopHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.command("popout") }
+                TapHandler { onTapped: obPop.clicked() }
+                // (By keyboard as by mouse, TASK-0857.02: a Tab stop; Enter,
+                // Return or Space acts once.)
+                signal clicked()
+                onClicked: root.command("popout")
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) obPop.clicked() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) obPop.clicked() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) obPop.clicked() }
+                FocusRing { th: root.th; radius: 4; anchors.margins: 2 }
+                Accessible.focusable: true
+                Accessible.onPressAction: obPop.clicked()
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Open in new window")
             }
@@ -1667,7 +1678,16 @@ Item {
                 FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(obClose, theme.textStrong) }
                 HoverHandler { id: obCloseHover; cursorShape: Qt.PointingHandCursor }
                 // (As Esc: Discard event first when something changed, TASK-0739.)
-                TapHandler { id: obCloseTap; onTapped: root.requestClose() }
+                TapHandler { id: obCloseTap; onTapped: obClose.clicked() }
+                signal clicked()
+                onClicked: root.requestClose()
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) obClose.clicked() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) obClose.clicked() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) obClose.clicked() }
+                FocusRing { th: root.th; radius: 4; anchors.margins: 2 }
+                Accessible.focusable: true
+                Accessible.onPressAction: obClose.clicked()
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Close")
             }
@@ -6982,51 +7002,82 @@ Item {
     // edge; rows 32 tall, 2 apart) and an optional row after a divider.
     component OutlookSwitchMenu: Popup {
         id: osm
+        readonly property Theme th: theme
         property var rows: []
         property string tail: ""
         signal toggled(int index)
         signal tailPicked()
         padding: 4
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        // (By keyboard, TASK-0857.02: a menu of switch rows, as Fluent's
+        // menus are. It opens with the focus on the first row; Up and Down
+        // go round the rows, Home and End to the ends, and Space, Enter or
+        // Return switches a row once (the tail row picks). Esc closes it
+        // and the focus goes back to the button that opened it. Each opening
+        // starts on the first row: the group forgets the row it was left on.)
+        focus: true
+        onOpened: {
+            osmRows.current = null
+            osmRows.lastIndex = -1
+            osmRows.forceActiveFocus(Qt.TabFocusReason)
+        }
         background: FluentSurface { depth: 16; radius: 4 }
-        FontMetrics { id: osmMetrics; font.family: theme.font; font.pixelSize: 14 }
+        FontMetrics { id: osmMetrics; font.family: osm.th.font; font.pixelSize: 14 }
         readonly property real labelW: Math.max(0, ...osm.rows.map(r => osmMetrics.advanceWidth(r.label) + (r.info ? 30 : 0)))
-        contentItem: Column {
+        contentItem: RovingColumn {
+            id: osmRows
             spacing: 2
+            wrap: true
+            items: [osmRep, osmTail]
             Repeater {
-                model: osm.rows
+                id: osmRep
+                // (By count, not the array: the page's rows are a binding on
+                // what they switch, so each switch makes a new array, and an
+                // array model would make every row anew, the focused one
+                // too. By count the rows stay and only their values change.)
+                model: osm.rows.length
                 Rectangle {
                     id: osmRow
-                    required property var modelData
                     required property int index
+                    readonly property var modelData: osm.rows[index] ?? ({})
                     width: 6 + osm.labelW + 6 + 40 + 8; height: modelData.info ? 36.5 : 32; radius: 4
-                    color: osmHover.hovered ? theme.menuHover : "transparent"
-                    Text { x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: osmRow.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(osmRow, theme.textStrong) }
+                    color: osmHover.hovered ? osm.th.menuHover : "transparent"
+                    Text { x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: osmRow.modelData.label; font.family: osm.th.font; font.pixelSize: 14; color: osm.th.onFill(osmRow, osm.th.textStrong) }
                     FluentIcon {
-                        visible: !!osmRow.modelData.info; x: osmRow.width - 8 - 40 - 6 - 24 + 4; anchors.verticalCenter: parent.verticalCenter; name: "info-16-regular"; size: 16; color: theme.textStrong
+                        visible: !!osmRow.modelData.info; x: osmRow.width - 8 - 40 - 6 - 24 + 4; anchors.verticalCenter: parent.verticalCenter; name: "info-16-regular"; size: 16; color: osm.th.textStrong
                         HoverHandler { id: osmInfoHover }
                         ToolTip.visible: osmInfoHover.hovered && typeof osmRow.modelData.info === "string"
                         ToolTip.text: typeof osmRow.modelData.info === "string" ? osmRow.modelData.info : ""
                         Accessible.role: Accessible.StaticText
                         Accessible.name: ToolTip.text
                     }
-                    OutlookSwitch { x: osmRow.width - 8 - 40; anchors.verticalCenter: parent.verticalCenter; on: osmRow.modelData.on; accessible: osmRow.modelData.label; onToggled: osm.toggled(osmRow.index) }
+                    // (The row is the checkbox a screen reader meets: its
+                    // switch isn't one of its own.)
+                    OutlookSwitch { activeFocusOnTab: false; Accessible.ignored: true; x: osmRow.width - 8 - 40; anchors.verticalCenter: parent.verticalCenter; on: osmRow.modelData.on; accessible: osmRow.modelData.label; onToggled: osm.toggled(osmRow.index) }
                     HoverHandler { id: osmHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: osm.toggled(osmRow.index) }
+                    FocusRing { th: osm.th; radius: 4; anchors.margins: 0 }
+                    Accessible.focusable: true
+                    Accessible.onPressAction: osm.toggled(osmRow.index)
+                    Accessible.onToggleAction: osm.toggled(osmRow.index)
                     Accessible.role: Accessible.CheckBox
                     Accessible.name: osmRow.modelData.label
-                    Accessible.checked: osmRow.modelData.on
+                    Accessible.checkable: true
+                    Accessible.checked: !!osmRow.modelData.on
                 }
             }
-            Item { visible: !!osm.tail; width: 1; height: 8.67; Rectangle { y: 4; width: 6 + osm.labelW + 6 + 40 + 8; height: 1; color: theme.dividerSoft } }
+            Item { visible: !!osm.tail; width: 1; height: 8.67; Rectangle { y: 4; width: 6 + osm.labelW + 6 + 40 + 8; height: 1; color: osm.th.dividerSoft } }
             Rectangle {
                 id: osmTail
                 visible: !!osm.tail
                 width: 6 + osm.labelW + 6 + 40 + 8; height: 32; radius: 4
-                color: osmTailHover.hovered ? theme.menuHover : "transparent"
-                Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: osm.tail; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(osmTail, theme.textStrong) }
+                color: osmTailHover.hovered ? osm.th.menuHover : "transparent"
+                Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: osm.tail; font.family: osm.th.font; font.pixelSize: 14; color: osm.th.onFill(osmTail, osm.th.textStrong) }
                 HoverHandler { id: osmTailHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { osm.close(); osm.tailPicked() } }
+                FocusRing { th: osm.th; radius: 4; anchors.margins: 0 }
+                Accessible.focusable: true
+                Accessible.onPressAction: { osm.close(); osm.tailPicked() }
                 Accessible.role: Accessible.MenuItem
                 Accessible.name: osm.tail
             }
