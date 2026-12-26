@@ -8,7 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { mismatches, popupIds, dialogs, nextPr, notDialogs } from "./meeting_form_dialogs.mjs";
+import { mismatches, popupIds, dialogs, nextPr, notDialogs, pressedElsewhere } from "./meeting_form_dialogs.mjs";
 
 const form = readFileSync(new URL("../qml/MeetingForm.qml", import.meta.url), "utf8");
 
@@ -33,4 +33,13 @@ test("a new dialog missing from the lists is red", () => {
 
 test("the count: 50 popups today", () => {
     assert.equal(popupIds(form).length, 50);
+});
+
+test("every test named in pressedElsewhere exists", () => {
+    const missing = pressedElsewhere.filter(e => {
+        const [file, fn] = e.test.split(" ");
+        const src = readFileSync(new URL(file, import.meta.url), "utf8");
+        return !src.includes(`function ${fn}(`);
+    });
+    assert.deepEqual(missing.map(e => e.test), []);
 });
