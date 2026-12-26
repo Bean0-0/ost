@@ -232,7 +232,6 @@ pub(crate) fn refusal_detail(e: &anyhow::Error) -> String {
 ///   screen.
 pub(crate) fn refusal_words(e: &anyhow::Error, refused: String) -> Option<String> {
     use teams_cli::api::client::HttpError;
-    use teams_cli::i18n::tr_id;
     if let Some(p) = e
         .chain()
         .find_map(|c| c.downcast_ref::<teams_cli::api::calendar::ForThePerson>())
