@@ -12,7 +12,9 @@
 /// enabled button and stay inside; Enter and Space press it once.
 export const dialogs = [
     "recDialog", "cancelDialog", "forwardDialog", "outlookCancel", "audienceDialog",
-    "editSeriesDialog", "rsvpDialog", "rsvpPop", "discardDialog"
+    "editSeriesDialog", "rsvpDialog", "rsvpPop", "discardDialog",
+    // (Files of their own.)
+    "meetingTabDialog", "meetingTabAbout", "newCategoryDialog"
 ];
 
 /// A dialog's stops that have no clicked() to press: where their keys are
@@ -23,25 +25,31 @@ export const pressedElsewhere = [
     { dialog: "recDialog", name: "^(Sun|Mon|Tues|Wednes|Thurs|Fri|Satur)day$", test: "tst_dialog_field_keys.qml test_weekday_dots_by_keyboard" },
     { dialog: "recDialog", name: "^End date", test: "tst_dialog_field_keys.qml test_end_date_by_keyboard" },
     { dialog: "rsvpDialog", name: "^Response$", test: "tst_dialog_field_keys.qml test_rsvp_note_by_keyboard" },
-    { dialog: "rsvpPop", name: "^Notify organizer$", test: "tst_rsvp_keys.qml test_space_switches_notify_and_the_box_goes_with_it" }
+    { dialog: "rsvpPop", name: "^Notify organizer$", test: "tst_rsvp_keys.qml test_space_switches_notify_and_the_box_goes_with_it" },
+    { dialog: "newCategoryDialog", name: "^Favoriting", test: "tst_meeting_form_dialogs.qml test_new_category_star_and_colours_by_keyboard" }
 ];
 
 /// Groups that are one Tab stop with arrows inside (a radio group): at
 /// least one of each is reached. Each is named here; the test takes the
 /// radios (RadioButton) that share a parent as one group.
 export const groups = [
-    { dialog: "recDialog", name: "the day choices of a month or year (RepeatChoiceList)" }
+    { dialog: "recDialog", name: "the day choices of a month or year (RepeatChoiceList)" },
+    { dialog: "newCategoryDialog", name: "the colours (OutlookNewCategory's swatches)" }
 ];
 
-/// The danger buttons: never the first focus unless Teams gives it to
-/// them. English names (the tests run in English); each must be found in
-/// some dialog, else the check would be off without a word.
-export const danger = ["Cancel meeting", "Discard"];
+/// The danger buttons, by dialog: never the first focus unless Teams
+/// gives it to them (Discard event's OK, measured, isn't one). English
+/// names (the tests run in English); each must be found in its dialog,
+/// else the check would be off without a word.
+export const danger = [
+    { dialog: "cancelDialog", name: "Cancel meeting" },
+    { dialog: "outlookCancel", name: "Discard" },
+    { dialog: "meetingTabDialog", name: "Remove" }
+];
 
 /// Dialogs of the form in files of their own, still without their stops,
 /// and the task each comes with.
 export const nextPr = {
-    meetingTabDialog: "TASK-0857.03", newCategoryDialog: "TASK-0857.03", meetingTabAbout: "TASK-0857.03",
     emailReminderDialog: "TASK-0857.03", acceptPop: "TASK-0857.03", editorSettings: "TASK-0857.03", uploadTo: "TASK-0857.03",
     meetingOptions: "TASK-0857.04", oneDrivePicker: "TASK-0857.05"
 };
