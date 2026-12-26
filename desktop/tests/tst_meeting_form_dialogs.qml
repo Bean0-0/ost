@@ -65,12 +65,20 @@ Item {
             editSeriesDialog: () => { form.openEvent(event(true), true); wait(100); form.dialogForTest("editSeriesDialog").open() },
             rsvpDialog: () => { form.openEvent(event(false), false); wait(100); form.openRsvpNoteForTest() },
             rsvpPop: () => { form.openEvent(event(false), false); wait(100); form.rsvpForTest(true) },
-            discardDialog: () => { form.openNew(at(3, 10), [], null); wait(100); form.dialogForTest("discardDialog").open() }
+            discardDialog: () => { form.openNew(at(3, 10), [], null); wait(100); form.dialogForTest("discardDialog").open() },
+            meetingTabDialog: () => form.dialogForTest("meetingTabDialog").start("rename", tab, "dialogs-home", ["Wiki"]),
+            // (start() loads the app's About from the backend, which isn't
+            // here offscreen: its tab, then open.)
+            meetingTabAbout: () => { const a = form.dialogForTest("meetingTabAbout"); a.tab = tab; a.open() },
+            newCategoryDialog: () => form.dialogForTest("newCategoryDialog").openNew()
         })
 
         // A second row for a dialog that shows more in another state: the
         // repeat dialog monthly, where the day choices (a radio group) show.
+        readonly property var tab: ({ id: "dialogs-tab", name: "OST-TEST notes", app_id: "dialogs-app" })
+
         readonly property var variants: ({
+            "meetingTabDialog, remove": { id: "meetingTabDialog", open: () => form.dialogForTest("meetingTabDialog").start("remove", tab, "dialogs-home", []) },
             // (Your own monthly series: a new meeting offers no day choice,
             // relativeOffered.)
             "recDialog, monthly": { id: "recDialog", group: true, open: () => {
@@ -91,8 +99,9 @@ Item {
                 .concat(Object.keys(variants).map(t => ({ tag: t, id: variants[t].id, open: variants[t].open, group: !!variants[t].group })))
         }
 
-        readonly property var danger: Table.danger
-        // (The danger names found in some dialog, test_dialogs on.)
+        // (Each danger button as "dialog: name".)
+        readonly property var danger: Table.danger.map(x => x.dialog + ": " + x.name)
+        // (The danger buttons found, test_dialogs on.)
         property var dangerSeen: []
 
         function focused() {
@@ -154,10 +163,12 @@ Item {
         }
 
         function shut(d) {
-            for (let i = 0; i < 3 && d.opened; i++) {
-                d.close()
-                wait(50)
-            }
+            // (And any other the press opened: About's own dialog.)
+            for (const other of Table.dialogs.map(id => form.dialogForTest(id)).concat([d]))
+                for (let i = 0; i < 3 && other && other.opened; i++) {
+                    other.close()
+                    wait(50)
+                }
             form.channel = null
         }
 
@@ -208,9 +219,44 @@ Item {
             }
         }
 
+        // The new category's star (a check box) and its colours (one radio
+        // group: Tab lands on the picked one, the arrows move the pick).
+        function test_new_category_star_and_colours_by_keyboard() {
+            const d = open("newCategoryDialog")
+            try {
+                const ctl = stops(d)
+                const star = ctl.find(it => /^Favoriting/.test(name(it)))
+                verify(star, "the star")
+                star.forceActiveFocus(Qt.TabFocusReason)
+                compare(d.favorite, false)
+                keyClick(Qt.Key_Space)
+                compare(d.favorite, true, "Space: on")
+                keyClick(Qt.Key_Return)
+                compare(d.favorite, false, "Return: off")
+                keyClick(Qt.Key_Tab)
+                compare(name(focused()), "Dark red", "Tab: the picked colour (the first)")
+                keyClick(Qt.Key_Right)
+                compare(d.picked, 1, "Right: the next colour picked")
+                compare(name(focused()), "Cranberry", "and focused")
+                keyClick(Qt.Key_Down)
+                compare(d.picked, 14, "Down: a row on (13 a row)")
+                keyClick(Qt.Key_End)
+                compare(name(focused()), "None", "End: the last")
+                keyClick(Qt.Key_Down)
+                compare(d.picked, d.colors.length - 1, "past the edge: stays")
+                keyClick(Qt.Key_Home)
+                compare(d.picked, 0, "Home: the first")
+                keyClick(Qt.Key_Tab)
+                verify(name(focused()) !== "Cranberry", "Tab leaves the group: " + name(focused()))
+                verify(d.opened, "nothing saved or closed by the arrows")
+            } finally {
+                shut(d)
+            }
+        }
+
         // (Runs after test_dialogs: Qt Test runs the functions by name.)
         function test_zz_every_danger_name_is_in_a_dialog() {
-            compare(danger.filter(n => dangerSeen.indexOf(n) < 0), [], "a danger name found in no dialog (renamed?): the check would be off")
+            compare(danger.filter(n => dangerSeen.indexOf(n) < 0), [], "a danger button not found in its dialog (renamed?): the check would be off")
         }
 
         function test_every_dialog_is_in_the_table() {
@@ -228,10 +274,10 @@ Item {
                 const all = stops(d)
                 verify(buttons(d).length > 0, data.id + " has buttons")
                 for (const it of all)
-                    if (danger.indexOf(name(it)) >= 0 && dangerSeen.indexOf(name(it)) < 0)
-                        dangerSeen = dangerSeen.concat([name(it)])
+                    if (danger.indexOf(data.id + ": " + name(it)) >= 0 && dangerSeen.indexOf(data.id + ": " + name(it)) < 0)
+                        dangerSeen = dangerSeen.concat([data.id + ": " + name(it)])
                 const first = focused()
-                verify(!within(first, d.contentItem.parent) || danger.indexOf(name(first)) < 0 || data.id === "discardDialog",
+                verify(!within(first, d.contentItem.parent) || danger.indexOf(data.id + ": " + name(first)) < 0,
                        data.id + ": a danger button has the first focus: " + name(first))
                 // (Every stop not pressed here is pressed in a test named in the table.)
                 const unpressed = all.filter(it => typeof it.clicked !== "function" && it.Accessible.role !== Accessible.EditableText

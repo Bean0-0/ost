@@ -6243,7 +6243,8 @@ Item {
     function dialogForTest(name) {
         return ({ recDialog: recDialog, cancelDialog: cancelDialog, forwardDialog: forwardDialog, outlookCancel: outlookCancel,
                   audienceDialog: audienceDialog, editSeriesDialog: editSeriesDialog, rsvpDialog: rsvpDialog, rsvpPop: rsvpPop,
-                  discardDialog: discardDialog })[name] || null
+                  discardDialog: discardDialog, meetingTabDialog: meetingTabDialog, meetingTabAbout: meetingTabAbout,
+                  newCategoryDialog: newCategoryDialog })[name] || null
     }
     readonly property bool rsvpNoteOpen: rsvpDialog.visible
     function closeRsvpNoteForTest() { rsvpDialog.close() }
