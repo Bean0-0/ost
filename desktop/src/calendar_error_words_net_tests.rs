@@ -84,6 +84,18 @@ fn outlook_no(code: &str) -> Reply {
     )
 }
 
+/// Outlook's own no to an answer (RespondToCalendarEvent): its class and
+/// code in the answer's Body, as owa_action reads a refused action (the
+/// answer to an RSVP has no ResponseMessages list to read, and no capture
+/// of a refused one was made).
+fn outlook_answer_no(code: &str) -> Reply {
+    Reply::json(
+        200,
+        json!({"Body": {"ResponseClass": "Error", "ResponseCode": code,
+            "MessageText": "The operation couldn't be done."}}),
+    )
+}
+
 /// An event Graph reads, for an update through Outlook.
 fn event(server: &MockServer, id: &str) {
     server.json(
@@ -183,7 +195,7 @@ async fn an_answer_to_a_meeting_cancelled_since_says_teams_cancelled_sentence() 
     server.on(
         "POST",
         &format!("{OWA}?action=RespondToCalendarEvent"),
-        |_| outlook_no("ErrorCalendarIsCancelledForAccept"),
+        |_| outlook_answer_no("ErrorCalendarIsCancelledForAccept"),
     );
     let ev = RsvpTarget {
         id: "AAkA-b_c".into(),
