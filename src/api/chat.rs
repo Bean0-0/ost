@@ -7242,6 +7242,11 @@ mod list_preview_tests {
         assert!(super::opened_this_session(chat));
         crate::auth::oauth::sign_out_on_this_thread();
         assert!(!super::opened_this_session(chat));
+        // A chat opened in the next one doesn't bring it back.
+        let next = "19:00000000000000000000000000000043@thread.v2";
+        super::note_chat_opened(next);
+        assert!(super::opened_this_session(next));
+        assert!(!super::opened_this_session(chat));
     }
 
     #[test]
@@ -7303,6 +7308,9 @@ mod list_preview_tests {
 #[cfg(test)]
 #[path = "chat_direct_titles_tests.rs"]
 mod direct_titles_tests;
+#[cfg(test)]
+#[path = "chat_list_members_tests.rs"]
+mod list_members_tests;
 #[cfg(test)]
 #[path = "chat_net_tests.rs"]
 mod net_tests;
