@@ -5,6 +5,7 @@ status: To Do
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-25T22:56:00Z'
+updated_date: '2026-12-26T14:52:00Z'
 labels:
   - calendar
 dependencies: []
@@ -23,3 +24,17 @@ When the server refuses a calendar write, the status line shows the raw error: f
 - [ ] #2 The form stays open with what was typed after a refused save (a test holds it)
 - [ ] #3 A test per write path (middle tier, Outlook, Graph) with a real refused answer as captured shows the words
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Built so far (#1063, 5d4e8e4ae, open, not merged):
+  - A refused calendar write shows Teams' sentence for that write, by its calendar id, with the meeting's title where Teams names it. The status code and the server's answer go to the log (refusal_detail).
+  - Words OST wrote for the person (the api::calendar::ForThePerson error) are shown as they are.
+  - A request that may have been made with no answer back (a timeout or cut connection after sending, 502, 504) keeps today's words with no code. Its log line says "calendar write failed, outcome open".
+  - ApplicationThrottled gets Teams' overload sentence (Teams 26334's calendar error map).
+  - The middle tier's refusal is an HttpError.
+  - The form stays open with what was typed (tst_new_meeting_options' test_a_refused_save_keeps_what_was_typed).
+  - For #3, the middle tier's captured refusal is a test (a_refused_middle_tier_create_is_an_http_error). Graph's and Outlook's come from slot s1174 (2026-12-26 18:04 UTC).
+  - No criterion is ticked before the merge and the red drills.
+<!-- SECTION:NOTES:END -->
