@@ -7044,6 +7044,62 @@ fn a_thousand_renames_keep_sixteen_names_through_union() {
     renamed_check(&m, "union");
 }
 
+/// Codex security review: the same for someone only a participant list
+/// names who keeps renaming themselves (listed_by_id, listed_names), and
+/// is named by the roster once in between.
+#[test]
+fn a_thousand_renames_of_a_listed_person_keep_sixteen_names() {
+    const LEE: &str = "8:orgid:00000000-0000-0000-0000-0000000000f7";
+    const KIM: &str = "8:orgid:00000000-0000-0000-0000-0000000000f8";
+    // (Around rename 500 the roster names Lee once, then only the list
+    // again.)
+    let of = |lee: &str| {
+        let listed = lee != "Lee 500";
+        let r = [
+            json!({ "id": ME, "name": "Me Self", "role": "attendee" }),
+            json!({ "id": LEE, "name": lee, "role": "attendee", "listed_only": listed }),
+            json!({ "id": KIM, "name": "Kim Listed", "role": "attendee", "listed_only": true }),
+        ];
+        mask_of(true, &r, ME, THREAD, "Attendee", "Attendee (%1)")
+    };
+    let check = |m: &Mask, how: &str| {
+        let shows = |t: &str| {
+            let mut v = json!({ "text": t });
+            m.scrub(&mut v, false);
+            v["text"].as_str().unwrap_or_default().to_string()
+        };
+        assert!(
+            m.listed_names.len() <= NAMES_KEPT + 2,
+            "{how}: listed bounded ({})",
+            m.listed_names.len()
+        );
+        let lee = &m.listed_by_id[&canon(LEE)];
+        assert_eq!(lee.len(), NAMES_KEPT, "{how}: 16 kept");
+        assert_eq!(
+            (lee[0].as_str(), lee[NAMES_KEPT - 1].as_str()),
+            ("Lee Listed", "Lee 999"),
+            "{how}: the first and the latest"
+        );
+        assert_eq!(
+            shows("Hi Kim Listed"),
+            "Hi Attendee",
+            "{how}: the other listed person's"
+        );
+        assert_eq!(
+            shows("Hi Lee Listed and Lee 999"),
+            "Hi Attendee and Attendee",
+            "{how}: his"
+        );
+    };
+    let (mut l, mut u) = (of("Lee Listed"), of("Lee Listed"));
+    for i in 0..1000 {
+        l = learned(l, of(&format!("Lee {i}")));
+        u = union(u, of(&format!("Lee {i}")));
+    }
+    check(&l, "learned");
+    check(&u, "union");
+}
+
 #[test]
 fn a_kept_file_with_more_names_a_person_is_cut_when_read() {
     let dir = std::env::temp_dir().join(format!("ost-mask-names-{}", std::process::id()));

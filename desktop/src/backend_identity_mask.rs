@@ -96,6 +96,14 @@ pub(crate) struct Mask {
     /// text (the strict side).
     #[serde(default)]
     pub names_by_id: HashMap<String, Vec<String>>,
+    /// Every name a participant list gave someone it alone names
+    /// ([`Mask::listed_names`]), by person, bounded as names_by_id: what
+    /// bounds listed_names, and for nothing else (names the roster shows
+    /// leave listed_names by their own rule). A mask kept before this was
+    /// has its listed names without whose they are: they stay, the strict
+    /// side.
+    #[serde(default)]
+    pub listed_by_id: HashMap<String, Vec<String>>,
     /// The meeting's post in its chat (a channel meeting's message id), when
     /// it has one: a channel's meetings share its thread, so what is kept
     /// for one is kept under the thread and its post (empty: the thread
@@ -149,6 +157,7 @@ pub(crate) fn mask_of(
     let mut named = Vec::new();
     let mut revealed = HashMap::new();
     let mut names_by_id: HashMap<String, Vec<String>> = HashMap::new();
+    let mut listed_by_id: HashMap<String, Vec<String>> = HashMap::new();
     let mut viewer_attendee = true;
     for p in roster {
         let id = canon(p["id"].as_str().unwrap_or_default());
@@ -165,6 +174,7 @@ pub(crate) fn mask_of(
         if id != me && !masked && p["listed_only"].as_bool() == Some(true) {
             if let Some(n) = p["name"].as_str().filter(|n| !n.is_empty()) {
                 listed_names.push(n.to_string());
+                note_name(&mut listed_by_id, &id, n);
             }
             continue;
         }
@@ -220,6 +230,7 @@ pub(crate) fn mask_of(
         from_roster: !roster.is_empty(),
         listed_names,
         names_by_id,
+        listed_by_id,
         revealed,
         post: String::new(),
     }
@@ -271,6 +282,9 @@ fn learned(before: Mask, mut now: Mask) -> Mask {
     // (Each person's names as known before, then the new ones.)
     let (names, dropped) = noted_after(before.names_by_id, std::mem::take(&mut now.names_by_id));
     now.names_by_id = names;
+    let (listed, dropped_listed) =
+        noted_after(before.listed_by_id, std::mem::take(&mut now.listed_by_id));
+    now.listed_by_id = listed;
     // (Not a name the roster now shows as it is: someone made a presenter,
     // Codex.)
     for name in before.hidden_names {
@@ -286,7 +300,7 @@ fn learned(before: Mask, mut now: Mask) -> Mask {
             now.listed_names.push(name);
         }
     }
-    forget_dropped(&mut now, dropped);
+    forget_dropped(&mut now, &dropped, &dropped_listed);
     now
 }
 
@@ -343,37 +357,56 @@ fn noted_after(
     (older, dropped)
 }
 
-/// The names [`note_name`] let go of (`dropped`) out of `m.hidden_names`
-/// too, unless someone `m` still knows has that name, or it is a real name
-/// given you or one only a list named: so hidden_names grows no more than
-/// names_by_id does (Codex security review).
-fn forget_dropped(m: &mut Mask, dropped: Vec<String>) {
-    if dropped.is_empty() {
-        return;
-    }
-    let still = |f: &str| {
-        m.names_by_id.values().flatten().any(|x| fold(x) == f)
-            || m.revealed.values().any(|x| fold(x) == f)
-            || m.listed_names.iter().any(|x| fold(x) == f)
-    };
-    let gone: Vec<String> = dropped
+/// The names [`note_name`] let go of out of the lists the text is
+/// scrubbed by too, so neither grows more than the names by person do
+/// (Codex security review): `dropped` (names_by_id's) out of hidden_names
+/// unless someone `m` still knows has that name, or it is a real name
+/// given you or a listed one; `dropped_listed` (listed_by_id's) out of
+/// listed_names unless another listed person still has it.
+fn forget_dropped(m: &mut Mask, dropped: &[String], dropped_listed: &[String]) {
+    let has =
+        |by: &HashMap<String, Vec<String>>, f: &str| by.values().flatten().any(|x| fold(x) == f);
+    let hidden: Vec<String> = dropped
         .iter()
         .map(|n| fold(n))
-        .filter(|f| !still(f))
+        .filter(|f| {
+            !(has(&m.names_by_id, f.as_str())
+                || m.revealed.values().any(|x| fold(x) == *f)
+                || m.listed_names.iter().any(|x| fold(x) == *f))
+        })
         .collect();
-    m.hidden_names.retain(|h| !gone.contains(&fold(h)));
+    let listed: Vec<String> = dropped_listed
+        .iter()
+        .map(|n| fold(n))
+        .filter(|f| !has(&m.listed_by_id, f.as_str()))
+        .collect();
+    let_go(&mut m.hidden_names, &hidden);
+    let_go(&mut m.listed_names, &listed);
+}
+
+/// `list` without the names `gone` (folded).
+fn let_go(list: &mut Vec<String>, gone: &[String]) {
+    if !gone.is_empty() {
+        list.retain(|n| !gone.contains(&fold(n)));
+    }
 }
 
 /// A mask read from the kept file: each person's names cut to
 /// [`NAMES_KEPT`] as [`note_name`] keeps them (a file written before the
 /// bound can hold more), and those that went out of hidden_names too.
 fn bounded(mut m: Mask) -> Mask {
-    if m.names_by_id.values().all(|v| v.len() <= NAMES_KEPT) {
+    if m.names_by_id
+        .values()
+        .chain(m.listed_by_id.values())
+        .all(|v| v.len() <= NAMES_KEPT)
+    {
         return m;
     }
     let (names, dropped) = noted_after(HashMap::new(), std::mem::take(&mut m.names_by_id));
     m.names_by_id = names;
-    forget_dropped(&mut m, dropped);
+    let (listed, dropped_listed) = noted_after(HashMap::new(), std::mem::take(&mut m.listed_by_id));
+    m.listed_by_id = listed;
+    forget_dropped(&mut m, &dropped, &dropped_listed);
     m
 }
 
@@ -1886,6 +1919,8 @@ fn union(mut a: Mask, b: Mask) -> Mask {
     }
     let (names, dropped) = noted_after(std::mem::take(&mut a.names_by_id), b.names_by_id);
     a.names_by_id = names;
+    let (listed, dropped_listed) = noted_after(std::mem::take(&mut a.listed_by_id), b.listed_by_id);
+    a.listed_by_id = listed;
     // (A real name given you goes whatever else is shown; a roster name
     // stays where the union still shows it as someone's: a namesake shown
     // by both, as one masking alone leaves it.)
@@ -1911,7 +1946,7 @@ fn union(mut a: Mask, b: Mask) -> Mask {
             }
         }
     }
-    forget_dropped(&mut a, dropped);
+    forget_dropped(&mut a, &dropped, &dropped_listed);
     a.post.clear();
     a
 }
