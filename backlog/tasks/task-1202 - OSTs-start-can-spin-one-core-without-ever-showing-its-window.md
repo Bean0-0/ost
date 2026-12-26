@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-26T08:06:00Z'
-updated_date: '2026-12-26T13:05:00Z'
+updated_date: '2026-12-26T16:19:00Z'
 labels:
   - bug
   - desktop
@@ -21,10 +21,10 @@ Seen once, in slot s1138b on 2026-12-26 (testpc1's WSL, WSLg), with the test-har
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Cause named with a stack: the spinning OST's threads read while it spins (gdb or eu-stack), the main thread's stack in the notes
-- [ ] #2 Fixed, with a test that fails without the fix
+- [x] #1 Cause named with a stack: the spinning OST's threads read while it spins (gdb or eu-stack), the main thread's stack in the notes
+- [x] #2 Fixed, with a test that fails without the fix
 - [ ] #3 N starts in a row without a hang under the conditions that showed it (N from the rate found)
-- [ ] #4 SIGTERM ends OST within a few seconds even when its main thread is stuck before or outside the event loop, with its own test
+- [x] #4 SIGTERM ends OST within a few seconds even when its main thread is stuck before or outside the event loop, with its own test
 - [x] #5 Quitting while a sound device comes or goes never ends in a crash
 - [ ] #6 OST's sounds and device lists keep working through hot-plug, a changed default and a restarted sound server; the saved speaker is used again once it's back; a ring never holds the main thread for more than 200 ms, also with a stopped server (not met yet: with PipeWire stopped a ring held it ~2.5 s on both backends, 2026-12-26 t=105; met only once the device list's wait on the main thread is fixed, its own task)
 <!-- AC:END -->
@@ -49,4 +49,6 @@ Status 2026-12-26 10:35 UTC: cause shown with a stack. Forced (gdb makes one rec
 
 Status 2026-12-26 12:30 UTC: AC #5 ticked: exit_without_static_teardown() (desktop/src/main.rs) _exits after the teardown, so Qt's static teardown never runs at quit; today's exits on linuxlt: s and sp quits exit 0 through hot-plug, a changed default and a restarted sound server.
 Pulse switch dropped: Qt 6.10.2's Pulse backend went silent for good after pipewire-pulse restarted (17 x "Invalid PulseAudio context: Failed"); with forced PipeWire (sp) the saved speaker came back at t=85 and ring-to-stream was 0.02-0.04 s. Both s and sp held the main thread ~2.5 s at t=105 (pipewire stopped) through audioDevices() callers: its own task.
+
+Built so far (#1070): Qt's first audio device list is made first at start and timed (desktop/src/audio_start.rs): after 8 s the first start starts OST again once with the same arguments; a second stall waits, tells the desktop once, and opens when the list is back; a marker OST doesn't know counts as the last attempt. SIGTERM/SIGINT/SIGHUP end OST within 10 s with its main thread stuck. #1: the stack is above (10:35). #2: tools/ci/audio-start-test.sh (app-steps step 17), red with the guard off, the marker kept, the arguments dropped and a second restart allowed. #4: app-steps step 16 (SIGTERM with the main thread stuck). #3 waits for the many-starts run on linuxlt; #6 stays open (the ring and device list work in their own tasks).
 <!-- SECTION:NOTES:END -->
