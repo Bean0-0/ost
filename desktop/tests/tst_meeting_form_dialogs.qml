@@ -190,6 +190,14 @@ Item {
                 verify(confirm.activeFocus)
                 d.response = ""
                 compare(confirm.enabledState, false, "off now")
+                // (Off, it does nothing on Enter or Space, focus or not.)
+                pressed.clear()
+                pressed.target = confirm
+                keyClick(Qt.Key_Return)
+                keyClick(Qt.Key_Space)
+                compare(pressed.count, 0, "Enter and Space do nothing while it's off")
+                verify(d.opened, "the dialog stays")
+                pressed.target = null
                 keyClick(Qt.Key_Tab)
                 verify(!confirm.activeFocus, "Tab moved on")
                 compare(confirm.activeFocusOnTab, false, "and it's no stop any more")
