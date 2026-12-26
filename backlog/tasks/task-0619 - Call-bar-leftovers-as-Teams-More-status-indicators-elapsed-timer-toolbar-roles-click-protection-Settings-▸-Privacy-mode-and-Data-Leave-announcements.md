@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-09T01:03:00Z'
-updated_date: '2026-12-25T22:28:00Z'
+updated_date: '2026-12-26T23:43:00Z'
 labels:
   - parity
   - desktop
@@ -65,4 +65,6 @@ Built so far (2026-12-10, #330): the timer from conversationStartTime, padded MM
 - AC8 (2026-12-10): Restart event built: Leave ▾ ▸ Restart event when Teams' Mt holds (enableUbarRestartEventLeaveMenuButton and a town hall, or enableUbarRestartNonTownhallMeetings and a green room) for the organizer; Teams' confirmation ("Are you sure you want to restart the event?" / "All attendees will automatically rejoin as if joining the event for the first time." / Restart); then updateMeetingLiveState phase "restarting", as Teams' meetingRestartCall resolver (producer role, not an attendee endpoint; code 61 counts as done). Moderators for End meeting stay unproducible (no moderated meetings in the tenant).
 
 - AC8 live (2026-12-10, testpc1, a town hall organized by ost-test1): OST as the organizer joined the green room, started it, and Leave ▾ read Leave, End meeting, Restart event; Teams desktop as the same organizer showed the same three items in the same order. Restart sent updateMeetingLiveState phase "restarting"; the service ended everyone's call, and rejoining found the event back in its green room (Teams' Start meeting), as Teams' restart does. The town hall was cancelled afterwards.
+
+State check 2026-12-26 (main 169e81628): still open, both for want of a tenant that has them (the notes above): #6's Unfollow and End monitoring labels (meeting follow mode, a call queue with supervisors) and #8's moderators (a moderated meeting). The rest of #8 is built; Restart event and the organizer's Leave menu were seen live beside Teams on 2026-12-10. No slot can close them here; the coordinator decides.
 <!-- SECTION:NOTES:END -->
