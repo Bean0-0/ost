@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@ci-agent'
 created_date: '2026-12-22T00:26:00Z'
-updated_date: '2026-12-26T16:25:00Z'
+updated_date: '2026-12-26T18:32:00Z'
 labels:
   - ci
   - security
@@ -40,6 +40,8 @@ Built so far (#1071): both builds install from one snapshot.ubuntu.com time fixe
 - #5: what hung was apt's single-connection downloads from azure.archive.ubuntu.com trickling at 25-110 kB/s: bytes keep coming, so Acquire::http::Timeout never fires. No deadlock and no dpkg lock. Proof: 0.6.3's Release run 51321139902, job 158544780013 (ci / Ubuntu 26.10 package, 11:30-12:43 UTC on 12-23), logged 'Fetched 5890 kB in 3min 54s (25.1 kB/s)' and 'Fetched 36.7 MB in 6min 17s (97.2 kB/s)'. Written down in apt-install.sh's header and 1d6aafd2d's message.
 
 Runs (2026-12-26, ci; the branch at e3f4e7778, the same code after its rebase on main: range-diff "=" for both code commits, reproducible.yml, apt-snapshot.sh and the docs unchanged): base run 51942661925 green at 13:36:32 UTC (snapshot, both builds, compare: bit-for-bit the same); red drill run 51958033348 (wip/task-0948-drill: the second build one snapshot earlier) failed at compare at 15:52:22 UTC for the right reason: compare-builds.sh "DIFFERS OST-0.6.7-repro-x86_64.AppImage", and in diffoscope's package table only krb5's four libraries differ, libgssapi-krb5-2, libk5crypto3, libkrb5-3 and libkrb5support0 (1.22.1-2ubuntu4.4 against 4.3), nothing else. #1 by the base run, #2 by the drill; #3 by docs/security/reproducible-builds.md (how CI pins the archive; its rebuild recipe pins it the same way). After the next prune pass (run 51974454118, 16:22 UTC, 2255 runs, deleting 28) both runs were still listed (gh api runs/<id>).
+
+#1: a second base run, #1071's own Reproducible build run 51974945263 on 8e1a20b35: green at 18:30:54 UTC (snapshot, both builds, compare: bit-for-bit the same).
 <!-- SECTION:NOTES:END -->
 
 ## Comments
