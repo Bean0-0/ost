@@ -1868,10 +1868,16 @@ fn note_post(call: Option<(&str, &str)>) -> bool {
     };
     call.post = post;
     // What was kept under the post already (this meeting's pre-join, an
-    // earlier join, from disk) stays learned, as set learns it: people who
-    // have left stay masked (Codex).
+    // earlier join, from disk), or held for it while a presenter's pre-join
+    // lifted it, stays learned, as set learns it: people who have left stay
+    // masked (Codex).
     let post_key = meeting_key(&call.thread, &call.post);
-    let merged = match s.kept.get(&post_key).cloned() {
+    let kept = s
+        .kept
+        .get(&post_key)
+        .cloned()
+        .or_else(|| s.take_lifted(&post_key));
+    let merged = match kept {
         Some(kept) if call.from_roster => learned(kept, call.clone()),
         Some(kept) => Mask {
             post: call.post.clone(),

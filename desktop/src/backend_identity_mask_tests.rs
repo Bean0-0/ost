@@ -8009,6 +8009,36 @@ fn a_mask_lifted_for_a_presenter_comes_back_with_the_people_who_left() {
     forget();
 }
 
+/// A channel meeting's masking a presenter's pre-join lifted, joined as an
+/// attendee before its post is known (TASK-0901): once the post is, the
+/// call's masking starts from what was held, so someone it hid who left
+/// meanwhile stays hidden.
+#[test]
+fn a_lifted_channel_meetings_mask_comes_back_when_its_post_is_known() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let mut with_gil = roster("attendee");
+    with_gil.push(
+        json!({ "id": GONE, "name": "Gil Gone", "role": "attendee", "identity_masked": true }),
+    );
+    let of = |people: &[Value], post: &str| {
+        let mut m = mask_of(true, people, ME, CHANNEL, "Attendee", "Attendee (%1)");
+        m.post = post.into();
+        m
+    };
+    assert!(keep_prejoin(of(&with_gil, POST_A)));
+    assert!(lift_prejoin(CHANNEL, POST_A, 1));
+    // Joined as an attendee, Gil gone, the post not known yet.
+    assert!(set(of(&roster("attendee"), "")));
+    note_call_post(Some((CHANNEL, POST_A)));
+    let call = current();
+    assert_eq!(call.post, POST_A);
+    assert!(call.identity_hidden(GONE), "held under the post");
+    assert!(state().lifted.is_empty());
+    note_call_post(None);
+    forget();
+}
+
 /// An older pre-join's Keep after a newer one's (TASK-0901, Codex): it
 /// only adds hiding, so someone the newer roster hides stays hidden and
 /// their name stays out of the text; in the other order the newer roster
