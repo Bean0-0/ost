@@ -3924,7 +3924,6 @@ Item {
                         readonly property bool live: root.rescheduleSwitchLive
                         FluentIcon { x: 18; y: 10; name: "calendar-sparkle-20"; size: 20; color: theme.textSecondary }
                         OutlookSwitch {
-                            activeFocusOnTab: false  // (as the Teams meeting's below)
                             x: 64; y: 10; on: root.copilotReschedule && (parent.live || root.isSeries); enabledState: parent.live
                             accessible: conflictText.text
                             onToggled: root.copilotReschedule = !root.copilotReschedule
@@ -4058,10 +4057,7 @@ Item {
                         readonly property bool teams: !!root.event.join_url
                         readonly property bool live: root.outlookEdit && !teams
                         FluentIcon { x: 18; y: 10; name: "video-20"; size: 20; color: theme.textSecondary }
-                        // (No Tab stop yet: tabFromPage would take it for another
-                        // tab's page, and Tab from the app bar pass the title.
-                        // TASK-0857.02 has the page's own stops.)
-                        OutlookSwitch { activeFocusOnTab: false; x: 64; y: 10; on: parent.teams || root.online && root.outlookEdit; enabledState: parent.live; onToggled: { root.online = !root.online; root.onlineExplicit = true; root.markDirty() } }
+                        OutlookSwitch { x: 64; y: 10; on: parent.teams || root.online && root.outlookEdit; enabledState: parent.live; onToggled: { root.online = !root.online; root.onlineExplicit = true; root.markDirty() } }
                         Text { id: teamsLabel; x: 116; height: 40; verticalAlignment: Text.AlignVCenter; text: qsTr("Microsoft Teams meeting"); font.family: theme.font; font.pixelSize: 14; color: parent.live ? theme.text : theme.disabled }
                         FluentIcon {
                             id: facIcon
@@ -6915,6 +6911,7 @@ Item {
     // ▾, 49.33 x 32).
     component OutlookFieldButton: Rectangle {
         id: ofb
+        readonly property Theme th: theme
         property string icon
         property string label
         property string accessible: ""
@@ -6922,12 +6919,22 @@ Item {
         signal clicked()
         width: label ? 6.67 + 20 + 6 + ofbText.implicitWidth + 6.67 : 6.67 + 20 + 4 + 12 + 6.67
         height: label ? 31.33 : 32; radius: 4
-        color: ofbHover.hovered ? theme.rowHover : "transparent"
-        FluentIcon { x: 6.67; anchors.verticalCenter: parent.verticalCenter; name: ofb.icon; size: 20; color: theme.onFill(ofb, theme.textStrong) }
-        Text { id: ofbText; visible: !!ofb.label; x: 32.67; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ofb.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ofb, theme.textStrong) }
-        FluentIcon { visible: ofb.chevron; x: 30.67; y: 10.67; name: "chevron-down-12"; size: 12; color: theme.onFill(ofb, theme.textStrong) }
+        color: ofbHover.hovered ? ofb.th.rowHover : "transparent"
+        FluentIcon { x: 6.67; anchors.verticalCenter: parent.verticalCenter; name: ofb.icon; size: 20; color: ofb.th.onFill(ofb, ofb.th.textStrong) }
+        Text { id: ofbText; visible: !!ofb.label; x: 32.67; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ofb.label; font.family: ofb.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: ofb.th.onFill(ofb, ofb.th.textStrong) }
+        FluentIcon { visible: ofb.chevron; x: 30.67; y: 10.67; name: "chevron-down-12"; size: 12; color: ofb.th.onFill(ofb, ofb.th.textStrong) }
         HoverHandler { id: ofbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ofb.clicked() }
+        // (By keyboard as by mouse, TASK-0857.02: a Tab stop; Enter,
+        // Return or Space acts once; its ring while `ring`.)
+        property bool ring: true
+        activeFocusOnTab: true
+        Accessible.focusable: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) ofb.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) ofb.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) ofb.clicked() }
+        FocusRing { th: ofb.th; visible: ofb.activeFocus && ofb.ring }
+        Accessible.onPressAction: ofb.clicked()
         Accessible.role: Accessible.Button
         Accessible.name: ofb.accessible || ofb.label
     }
@@ -7029,20 +7036,31 @@ Item {
     // centred (the emoji's 22); Attach 46 wide with a 16 px ▾.
     component OutlookToolButton: Rectangle {
         id: otb
+        readonly property Theme th: theme
         property string icon
         property string tip
         property bool chevron: false
         property bool checked: false
         property int glyph: 20
-        property color iconColor: theme.textStrong
+        property color iconColor: otb.th.textStrong
         signal clicked()
         width: chevron ? 46 : 32; height: 32; radius: 2
-        color: otb.checked ? theme.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : otbHover.hovered ? theme.rowHover : "transparent"
-        FluentIcon { x: otb.chevron ? 3 : (32 - otb.glyph) / 2; anchors.verticalCenter: parent.verticalCenter; name: otb.icon; size: otb.glyph; color: theme.onFill(otb, otb.iconColor) }
-        FluentIcon { visible: otb.chevron; x: 27; y: 8; name: "chevron-down-16"; size: 16; color: theme.onFill(otb, theme.textStrong) }
+        color: otb.checked ? otb.th.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : otbHover.hovered ? otb.th.rowHover : "transparent"
+        FluentIcon { x: otb.chevron ? 3 : (32 - otb.glyph) / 2; anchors.verticalCenter: parent.verticalCenter; name: otb.icon; size: otb.glyph; color: otb.th.onFill(otb, otb.iconColor) }
+        FluentIcon { visible: otb.chevron; x: 27; y: 8; name: "chevron-down-16"; size: 16; color: otb.th.onFill(otb, otb.th.textStrong) }
         HoverHandler { id: otbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: otb.clicked() }
-        ToolTip.visible: otbHover.hovered
+        // (By keyboard as by mouse, TASK-0857.02: a Tab stop; Enter,
+        // Return or Space acts once; the tip shows while it has the focus.)
+        property bool ring: true
+        activeFocusOnTab: true
+        Accessible.focusable: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) otb.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) otb.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) otb.clicked() }
+        FocusRing { th: otb.th; radius: 4; visible: otb.activeFocus && otb.ring }
+        Accessible.onPressAction: otb.clicked()
+        ToolTip.visible: otbHover.hovered || (otb.activeFocus && otb.ring)
         ToolTip.text: otb.tip
         ToolTip.delay: 600
         Accessible.role: Accessible.Button
@@ -7654,6 +7672,18 @@ Item {
         }
         HoverHandler { id: obbh; enabled: obb.enabledState; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: obb.enabledState; onTapped: obb.clicked() }
+        // (By keyboard as by mouse, TASK-0857.02: a Tab stop while it can
+        // act (or while it has the focus: Qt keeps the active focus item a
+        // stop); Enter, Return or Space acts once; its ring while `ring`.
+        // A folded button is hidden, so no stop: it's in "…".)
+        property bool ring: true
+        activeFocusOnTab: obb.enabledState || obb.activeFocus
+        Accessible.focusable: obb.enabledState
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e, obb.enabledState)) obb.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e, obb.enabledState)) obb.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e, obb.enabledState)) obb.clicked() }
+        FocusRing { th: obb.th; visible: obb.activeFocus && obb.ring }
+        Accessible.onPressAction: if (obb.enabledState) obb.clicked()
         Accessible.role: obb.radio ? Accessible.RadioButton : Accessible.Button
         Accessible.name: obb.accessible || obb.label
         Accessible.checkable: obb.radio
