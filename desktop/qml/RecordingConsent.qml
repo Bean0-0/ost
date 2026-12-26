@@ -233,8 +233,10 @@ Item {
             root.failure = null
             if (!dialog.opened) dialog.open()
         }
-        function onRecordingConsentFailed(agree) {
-            root.failure = { title: qsTr("Something went wrong"), text: qsTr("We couldn't process your request. Try again.") }
+        function onRecordingConsentFailed(agree, reason) {
+            root.failure = reason === "no-link"
+                ? { title: qsTr("Recording consent unavailable"), text: qsTr("This call can't take your answer, so your mic, camera and sharing stay off.") }
+                : { title: qsTr("Something went wrong"), text: qsTr("We couldn't process your request. Try again.") }
         }
     }
 
