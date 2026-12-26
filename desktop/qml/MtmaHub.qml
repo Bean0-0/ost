@@ -464,6 +464,7 @@ Item {
                                 TapHandler { onTapped: root.pill = pillBox.on ? "" : pillBox.modelData.key }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: modelData.label
+                                Accessible.checkable: true
                                 Accessible.checked: on
                             }
                         }
@@ -756,6 +757,7 @@ Item {
         Accessible.role: mr.checkable ? Accessible.CheckBox : Accessible.MenuItem
         Accessible.name: label
         Accessible.description: disabled ? disabledTip : ""
+        Accessible.checkable: mr.checkable
         Accessible.checked: checked
     }
     // One activity or chat (Teams' list entry: 8 in; a 6 px dot column, the

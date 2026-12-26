@@ -2015,6 +2015,9 @@ Window {
         pptViewing: pptViewed && myRole !== "attendee",
         appTabs: meetingAppTabs.length,
         personal: Backends.core.personalAccount,
+        // ECS' calling.enableCallHealthForMeetings (Call health's switch;
+        // null when ECS doesn't set it: on for work, off for personal).
+        callHealthFlag: ({ "true": true, "false": false })[mainApi.ecsSetting("calling", "enableCallHealthForMeetings")] ?? null,
         // Teams' forceDisabledReason states: the call over (OST keeps the
         // lobby on the pre-join). Not the other side's hold: held by OST
         // Test 1, Teams desktop kept every control usable (testpc2,
@@ -2034,6 +2037,9 @@ Window {
         // Mic and Camera's disabled reasons (ubar MicReason, CameraReason).
         muted: muted, cameraOn: cameraOn || cameraPending,
         micRestricted: micRestricted, videoRestricted: videoRestricted,
+        // Muted by the meeting with no way to ask it (Teams'
+        // canUnmuteSelf false): "Unable to unmute yourself." (TASK-1149).
+        cannotUnmuteSelf: calls.callCannotUnmuteSelf,
         noMic: micDeviceCount === 0, noAudioDevices: micDeviceCount === 0 && speakerDeviceCount === 0, noCamera: !canVideo || cameraDeviceCount === 0 && !(avatarsOffered && effects.avatarCamera), cameraBusy: calls.callCameraBusy,
         // Video off by the meeting's capability, or by your meeting policy's
         // allowIPVideo (Teams' isVideoAllowedByPolicy, TASK-0642).
@@ -5904,7 +5910,9 @@ Window {
         y: win.belowBar + 10.7
         z: 5
         onDismissed: win.mutedNoticeShown = false
-        onUnmute: { win.mutedNoticeShown = false; win.toggleMute() }
+        // Not past a shut Mic button: the meeting can't be asked then.
+        unmuteOffered: win.ubar.micReason !== "CannotUnmuteSelf"
+        onUnmute: { win.mutedNoticeShown = false; if (unmuteOffered) win.toggleMute() }
     }
     MutedNotice {
         id: speakingNotice
@@ -8422,6 +8430,7 @@ Window {
             Restricted: qsTr("Only select participants can unmute"),
             NoDevices: qsTr("No audio devices available"),
             NoDeviceSelected: qsTr("No Device Selected"),
+            CannotUnmuteSelf: qsTr("Unable to unmute yourself."),
             Policy: qsTr("Microphone disabled due to policy.")
         })[r] || ""
     }
@@ -8438,7 +8447,12 @@ Window {
             label: qsTr("Camera"); strong: !host.newControls
             // Its name says what it does, disabled too (Teams 26334's
             // video-button: "Turn camera on", camera off and disabled).
-            accessibleName: on ? qsTr("Turn camera off") : qsTr("Turn camera on")
+            // While it turns on, Teams keeps "Turn camera on" and the
+            // button disabled until the camera is on (cb1226v, testpc2,
+            // read every 100 ms after the press: about 130 ms); here the
+            // main part is disabled then too (disabledTipFor's "Turning on
+            // camera…").
+            accessibleName: host.cameraOn ? qsTr("Turn camera off") : qsTr("Turn camera on")
             // Teams' disabled reasons, first match wins (§3).
             readonly property string disabledReason: host.cameraReasonText(host.ubar.cameraReason || "")
             tip: host.cameraPending ? qsTr("Turning on camera…") : host.cameraOn ? qsTr("Turn camera off") : qsTr("Turn camera on")
@@ -8856,6 +8870,8 @@ Window {
         }
         Accessible.role: Accessible.Button
         Accessible.name: bb.accessibleName.length > 0 ? bb.accessibleName : bb.label
+        // Disabled: why, as the tooltip says it.
+        Accessible.description: !bb.usable ? bb.disabledTip : ""
     }
     // Teams' network reconnect (TASK-0628; pluginless reconnectTimeLimit
     // 90 s, calling screen Reconnecting / 2pReconnecting): once the media

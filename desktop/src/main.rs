@@ -13,6 +13,7 @@
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 mod account_files;
+mod account_restart;
 mod avatars;
 mod backend;
 mod better_together;
@@ -20,6 +21,8 @@ mod better_together;
 mod call_slot_scopes;
 mod cameo_feed;
 mod camera_feed;
+#[cfg(test)]
+mod cargo_profile_dir;
 mod clip_edit;
 mod clip_frames;
 mod clip_mask;
@@ -707,6 +710,55 @@ mod qt_env_tests {
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
+mod cargo_profile_dir_tests {
+    use crate::cargo_profile_dir::profile_dir;
+    use std::path::Path;
+
+    /// The profile folder is the one above the nearest `build`: cargo's
+    /// older layout, its newer one (cargo 1.100 and later, TASK-1199), with
+    /// a --target triple, and under a target folder whose own path has a
+    /// `build` further up (Flatpak's /run/build).
+    #[test]
+    fn the_folder_above_the_nearest_build_in_both_layouts() {
+        for (out, profile) in [
+            (
+                "/home/u/ost/target/release/build/ost-desktop-6f0c8bedad30fa40/out",
+                "/home/u/ost/target/release",
+            ),
+            (
+                "/home/u/ost/target/release/build/ost-desktop/6f0c8bedad30fa40/out",
+                "/home/u/ost/target/release",
+            ),
+            (
+                "/home/u/ost/target/x86_64-unknown-linux-gnu/debug/build/ost-desktop/6f0c8bedad30fa40/out",
+                "/home/u/ost/target/x86_64-unknown-linux-gnu/debug",
+            ),
+            (
+                "/run/build/ost/target/release/build/ost-desktop/6f0c8bedad30fa40/out",
+                "/run/build/ost/target/release",
+            ),
+            (
+                "/run/build/ost/target/release/build/ost-desktop-6f0c8bedad30fa40/out",
+                "/run/build/ost/target/release",
+            ),
+        ] {
+            assert_eq!(profile_dir(Path::new(out)), Ok(Path::new(profile)), "{out}");
+        }
+    }
+
+    /// Without a `build` above OUT_DIR there is no answer, and the error
+    /// says which OUT_DIR: build.rs stops rather than put the plugin
+    /// somewhere else.
+    #[test]
+    fn no_build_folder_is_an_error() {
+        let e = profile_dir(Path::new("/home/u/ost/out/ost-desktop/out")).unwrap_err();
+        assert!(e.contains("/home/u/ost/out/ost-desktop/out"), "{e}");
+        assert!(e.contains("no folder named build"), "{e}");
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod qml_cache_key_tests {
     use crate::qml_cache_key::{key, sources};
 
@@ -1264,6 +1316,10 @@ fn restart_command(
             .filter(|a| Some(a.as_str()) != link && a.as_str() != AUTOSTART_FLAG),
     );
     qt_env::restore(&mut cmd, kept);
+    // The restart for another account (TASK-1153) tells its sign-in screen.
+    if account_restart::restarting() {
+        cmd.env(account_restart::RESTARTED_ENV, "1");
+    }
     cmd
 }
 
@@ -1277,6 +1333,8 @@ fn main() {
     // at the system's Qt, which crashed it at start; their values go back
     // to the programs OST starts. Before any thread exists (qt_env.rs).
     qt_env::shield();
+    // (The restart for another account, TASK-1153: its one-shot mark.)
+    account_restart::take_restarted_env();
     // The allocator's limits, before any thread exists (TASK-0492).
     mem_trim::tune();
     // Sign-in errors in the desktop app's words: it signs in in its own

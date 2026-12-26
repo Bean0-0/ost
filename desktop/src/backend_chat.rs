@@ -1635,6 +1635,20 @@ pub(crate) fn seal_signed_out_drafts() {
 pub(crate) fn seal_drafts_for_sign_in() {
     CHAT.with(|mut o| seal_drafts(&mut o.as_mut().rust_mut().drafts));
 }
+/// Whether a roamed-draft request may go, or a drafts list be taken in,
+/// with this sign-in (TASK-1153): only the draft's own account's, and not
+/// while the drafts are sealed. A sign-in that can't be told
+/// (`same_account` says None) sends and takes nothing either; the draft
+/// stays as it is here.
+pub(crate) fn draft_roams_as(
+    me: Option<&teams_cli::identity::AccountIdentity>,
+    writer: &str,
+    sealed: bool,
+) -> bool {
+    !sealed && me.and_then(|me| me.same_account(writer)) == Some(true)
+}
+const DRAFTS_LEFT_ALONE: &str =
+    "not the drafts' own account's sign-in, or not told yet: left alone";
 /// Signed in: drafts written again (`unseal_drafts`), and this account's
 /// shown.
 pub(crate) fn unseal_drafts_signed_in() {
@@ -8756,7 +8770,10 @@ impl qobject::ChatBackend {
                 x.seen = rule;
             }
             let _ = qt.queue(move |mut this| {
+                // (Not applied, the chat left meanwhile: its kept copy is
+                // behind the push after all, TASK-0917; Codex on #824.)
                 if this.rust().current_chat_id.to_string() != chat_id {
+                    super::note_chats_pushed(std::slice::from_ref(&chat_id));
                     return;
                 }
                 let Some(views) = views else {
@@ -8773,6 +8790,7 @@ impl qobject::ChatBackend {
                 };
                 let Some((changed, newest)) = apply_pushed_to_open(&chat_id, &views, seen, arrived)
                 else {
+                    super::note_chats_pushed(std::slice::from_ref(&chat_id));
                     return;
                 };
                 if changed {
@@ -9003,6 +9021,26 @@ impl qobject::ChatBackend {
         // chat's rcmetadata may exist now; TASK-0916.)
         if ids.iter().any(|i| i == "48:drafts") {
             api::missing::changed(api::missing::What::Drafts);
+        }
+        // (The chats it names have kept copies behind theirs, but for the
+        // open chat when it applied in place; Saved, followed threads or
+        // reminders: kept saved marks may be behind. TASK-0917.)
+        {
+            let named: Vec<String> = ids
+                .iter()
+                .filter(|i| !i.starts_with("48:"))
+                .filter(|i| !(open_applied && **i == current))
+                .cloned()
+                .collect();
+            if !named.is_empty() {
+                super::note_chats_pushed(&named);
+            }
+            if ids
+                .iter()
+                .any(|i| i == "48:saved" || i == "48:threads" || i == "48:reminders")
+            {
+                super::note_rc_pushed();
+            }
         }
         // (A chat a push names may have changed its members: its read
         // horizons, refused before, are asked for again.)
@@ -12490,13 +12528,16 @@ impl qobject::ChatBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
+                // (A copy kept on disk, cut short, reads the newest page
+                // again for its own older link: TASK-0917.)
+                let again = token == api::messages::NEWEST_PAGE_AGAIN;
                 crate::open_timing::timed(
                     "req: older page",
                     api::messages::read_timeline_page(
                         &client,
                         &chat_id,
                         api::messages::PAGE_SIZE,
-                        Some(&token),
+                        (!again).then_some(token.as_str()),
                     ),
                 )
                 .await
@@ -12655,13 +12696,25 @@ impl qobject::ChatBackend {
         self.as_mut().rust_mut().messages_load_again_full = false;
         let tombstones = channel_keeps_tombstones(&chat_id, self.channel_is_threads(&chat_id));
         let qt = self.qt_thread();
+        // (Its row's newest message and thread version: whether its kept
+        // copy is current, and its kept pins and members, TASK-0917.)
+        let row = self
+            .rust()
+            .chats
+            .iter()
+            .find(|c| c["id"].as_str() == Some(chat_id.as_str()))
+            .map(|c| super::RowNow {
+                last: c["lastId"].as_str().map(str::to_string),
+                thread: c["threadVersion"].as_str().map(str::to_string),
+            })
+            .unwrap_or_default();
         crate::open_timing::mark("reload: spawn", 0.0, 0);
         // (A Seen taken back from here on: the kept timeline, which has it
         // right, is shown after this load's own; Codex on #980.)
         let forgets = api::messages::seen_forgets(&chat_id);
         runtime().spawn(async move {
             let wanted = chat_id.clone();
-            let result = load_messages(chat_id, tombstones, page_only).await;
+            let result = load_messages(chat_id, tombstones, page_only, row).await;
             tracing::info!(ok = result.is_ok(), "messages loaded");
             crate::open_timing::mark("load: done", 0.0, 0);
             let _ = qt.queue(move |mut this| {
@@ -13062,6 +13115,9 @@ impl qobject::ChatBackend {
         }
         let now = teams_cli::clock::now_ms();
         let name = core_user_name();
+        // Whose draft it is: the window's account; its requests go only
+        // with that account's sign-in (TASK-1153).
+        let writer = my_mri().unwrap_or_default();
         // (A post's fields alone, no text yet, don't roam: as none.)
         let draft = self
             .as_mut()
@@ -13117,6 +13173,13 @@ impl qobject::ChatBackend {
                 .and_then(|s| s.id.clone());
             let result: anyhow::Result<Option<String>> = async {
                 let client = TeamsClient::new().await?;
+                // After every wait (the 400 ms, the chat's turn, the
+                // sign-in read), last before the request, a delete's too:
+                // another account may have signed in meanwhile (TASK-1153).
+                anyhow::ensure!(
+                    draft_roams_as(client.identity(), &writer, drafts_sealed()),
+                    DRAFTS_LEFT_ALONE
+                );
                 match (&form, &id) {
                     (None, None) => Ok(None),
                     (None, Some(id)) => {
@@ -13347,15 +13410,32 @@ impl qobject::ChatBackend {
         if !api::drafts::roaming_enabled() {
             return;
         }
+        // The window's account's drafts, read and taken in only while it
+        // is the one signed in (TASK-1153).
+        let reader = my_mri().unwrap_or_default();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
+                anyhow::ensure!(
+                    draft_roams_as(client.identity(), &reader, drafts_sealed()),
+                    DRAFTS_LEFT_ALONE
+                );
                 api::drafts::page(&client).await
             }
             .await;
             let _ = qt.queue(move |this| match result {
-                Ok(page) => this.apply_roamed(&page),
+                Ok(page) => {
+                    // Asked again after the reply's wait: a list read for
+                    // the account before isn't taken into another's.
+                    let stored = teams_cli::config::Config::load().ok();
+                    let signed = stored.as_ref().and_then(|c| c.identity());
+                    if draft_roams_as(signed, &reader, drafts_sealed()) {
+                        this.apply_roamed(&page);
+                    } else {
+                        tracing::warn!("drafts list: {DRAFTS_LEFT_ALONE}");
+                    }
+                }
                 Err(e) => tracing::debug!("drafts unavailable: {}", short_error(&e)),
             });
         });
@@ -13735,7 +13815,11 @@ impl qobject::ChatBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
-                api::msgactions::clear_chat_history(&client, &id).await
+                let cleared = api::msgactions::clear_chat_history(&client, &id).await?;
+                // (Removed: what is kept of its messages goes too. On a
+                // failed removal nothing does.)
+                forget_removed_history(&id);
+                anyhow::Ok(cleared)
             }
             .await;
             let _ = qt.queue(move |mut this| {
@@ -17146,6 +17230,10 @@ mod reach_tests;
 #[cfg(test)]
 #[path = "backend_chat_upload_tests.rs"]
 mod upload_tests;
+
+#[cfg(test)]
+#[path = "backend_chat_roam_account_tests.rs"]
+mod roam_account_tests;
 
 /// A compose picture's failed upload as its log line names it: the
 /// service's HTTP status, a file error's kind, or how the connection

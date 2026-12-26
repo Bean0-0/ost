@@ -144,6 +144,7 @@ on:
       - src/calling/device_health.rs
       - src/calling/display.rs
       - src/calling/e2ee.rs
+      - src/calling/endpoint_state.rs
       - src/calling/frames.rs
       - src/calling/global_shortcuts.rs
       - src/calling/ice.rs
@@ -173,6 +174,7 @@ on:
       - src/calling/recording.rs
       - src/calling/recording_consent.rs
       - src/calling/recv_bwe.rs
+      - src/calling/recv_report.rs
       - src/calling/relays.rs
       - src/calling/remb.rs
       - src/calling/reoffer_pace.rs
@@ -369,6 +371,7 @@ on:
       - src/calling/device_health.rs
       - src/calling/display.rs
       - src/calling/e2ee.rs
+      - src/calling/endpoint_state.rs
       - src/calling/frames.rs
       - src/calling/global_shortcuts.rs
       - src/calling/ice.rs
@@ -398,6 +401,7 @@ on:
       - src/calling/recording.rs
       - src/calling/recording_consent.rs
       - src/calling/recv_bwe.rs
+      - src/calling/recv_report.rs
       - src/calling/relays.rs
       - src/calling/remb.rs
       - src/calling/reoffer_pace.rs

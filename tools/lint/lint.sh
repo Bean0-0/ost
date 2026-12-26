@@ -9,7 +9,8 @@
 #        check), the typed theme (tools/qml/type_theme.py --check), then qmllint
 #        over desktop/qml, against tools/lint/qmllint-baseline.json, then the
 #        keyboard and sub-pixel line baselines (qml_keyboard.py, qml_hairlines.py)
-#        and two checks without one (asi_paren.py, qml_format_date.py)
+#        and three checks without one (asi_paren.py, qml_format_date.py,
+#        qml_checkable.py)
 #   cpp  clang-format (Qt style, .clang-format) and clang-tidy
 #        (desktop/src/.clang-tidy) over desktop/src/*.cpp and *.h;
 #        TIDY_FILES narrows clang-tidy to some of the .cpp files, or "none"
@@ -98,7 +99,15 @@ lint_qml() {
   # and Date.fromLocaleDateString gives UTC midnight: LocalDate.parse instead.
   echo "== no Qt.formatDate or Date.fromLocaleDateString"
   python3 -m unittest tools/lint/test_qml_format_date.py || return 1
-  python3 tools/lint/qml_format_date.py desktop/qml
+  python3 tools/lint/qml_format_date.py desktop/qml || return 1
+  # An item that says it is on or off (Accessible.checked) also says it can
+  # be (Accessible.checkable): a screen reader speaks "pressed" only for a
+  # checkable item, and Qt makes only check boxes, radio buttons and switches
+  # checkable by itself (TASK-1206; tools/lint/qml_checkable.py, its tests
+  # first).
+  echo "== an on/off item says it can be on"
+  python3 -m unittest tools/lint/test_qml_checkable.py || return 1
+  python3 tools/lint/qml_checkable.py desktop/qml || return 1
 }
 
 # The .cpp files clang-tidy checks: all of desktop/src/*.cpp, or those
@@ -195,7 +204,11 @@ lint_py() {
   # The desktop notices' list of each Fluent icon's source, without cargo-about: an icon added
   # without its line fails here, not only in CI's Dependency audit (#922). Its tests first.
   python3 -m unittest desktop/test_third_party_notices.py || return 1
-  python3 desktop/third_party_notices.py --check-icons
+  python3 desktop/third_party_notices.py --check-icons || return 1
+  # l10n.py's reading of OST's strings (Rust's \u{…} escapes, the tree's own strings).
+  python3 -m unittest desktop/i18n/test_l10n.py || return 1
+  # The hourly Prune workflow runs' selection: which finished runs it deletes (TASK-1209).
+  python3 -m unittest tools/ci/test_prune_runs.py
 }
 
 lint_cov() {

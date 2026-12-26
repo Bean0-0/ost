@@ -204,7 +204,14 @@ impl qobject::Backend {
         } else if stored {
             self.refresh();
         } else {
-            self.begin_sign_in();
+            self.as_mut().begin_sign_in();
+            // Restarted for another account whose sign-in this device
+            // couldn't keep (no keyring): why it asks again (TASK-1153).
+            if crate::account_restart::restarted_for_another_account() {
+                self.set_status_text(QString::from(tr(
+                    "OST restarted to sign in as another account. Without a keyring the sign-in isn't kept: please sign in again.",
+                )));
+            }
         }
     }
 
@@ -329,6 +336,11 @@ impl qobject::Backend {
                         // this one's load (0.6.1).
                         views_of_another_go();
                         forget_another_accounts_state();
+                        // Not the account the window was loaded for: OST
+                        // restarts (TASK-1153), loading nothing here.
+                        if this.as_mut().restart_for_another_account() {
+                            return;
+                        }
                         show_sign_out_notices();
                         this.as_mut().set_has_credentials(true);
                         this.as_mut().refresh();
@@ -540,6 +552,11 @@ impl qobject::Backend {
                         // this one's load (0.6.1).
                         views_of_another_go();
                         forget_another_accounts_state();
+                        // Not the account the window was loaded for: OST
+                        // restarts (TASK-1153), loading nothing here.
+                        if this.as_mut().restart_for_another_account() {
+                            return;
+                        }
                         show_sign_out_notices();
                         this.as_mut().set_has_credentials(true);
                         // The start's load still reading: it carries on (and
@@ -583,6 +600,48 @@ impl qobject::Backend {
         true
     }
 
+    /// After a sign-in, with the state kept for another account gone: not
+    /// the account the window was last loaded for (both known and the
+    /// same), OST restarts, once, its call ended first (TASK-1153). True
+    /// when it does.
+    fn restart_for_another_account(mut self: Pin<&mut Self>) -> bool {
+        let now = teams_cli::config::Config::load()
+            .ok()
+            .and_then(|c| c.object_id());
+        if let crate::account_restart::AfterSignIn::Go { resumed } =
+            crate::account_restart::after_sign_in(now.as_deref())
+        {
+            // The pushes dropped since a refusal flow again: what the
+            // socket's connects would have replayed meanwhile goes now.
+            if resumed {
+                outbox().replay();
+            }
+            return false;
+        }
+        if !crate::account_restart::begin_restart() {
+            return true;
+        }
+        tracing::info!("another account signed in: restarting");
+        self.as_mut().set_status_text(QString::from(tr(
+            "Restarting to sign in as another account…",
+        )));
+        let state = calling::call_state().to_string();
+        let in_call = !state.is_empty() && state != "ended";
+        if in_call {
+            CALL.with(|c| c.hang_up());
+        }
+        RESTART.store(true, Ordering::SeqCst);
+        // (Its leave a moment to go out; it is sent with the tokens now
+        // stored.)
+        let wait = std::time::Duration::from_secs(if in_call { 3 } else { 0 });
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            tokio::time::sleep(wait).await;
+            let _ = qt.queue(|_| quit_application());
+        });
+        true
+    }
+
     /// An account the organization's policy doesn't allow (a personal one
     /// where only work accounts may sign in, or a tenant not on its list)
     /// is signed out before anything is read with it: its tokens go, and
@@ -592,6 +651,9 @@ impl qobject::Backend {
             return false;
         };
         tracing::info!("sign-in refused by the organization's policy");
+        // (Nobody is signed in: the push socket's pushes are dropped until
+        // the same account is again, TASK-1153.)
+        crate::account_restart::drop_pushes();
         if let Err(e) = teams_cli::auth::sign_out() {
             tracing::warn!("couldn't drop the refused sign-in: {}", short_error(&e));
         }
@@ -1322,6 +1384,7 @@ impl qobject::Backend {
                         // (What answered 404 may exist now: a missed push
                         // can't say so; TASK-0916.)
                         teams_cli::api::missing::forget_all();
+                        super::note_pushes_lost();
                         let _ = qt.queue(|mut this| {
                             this.as_mut().reload_messages();
                             this.as_mut().reload_chats_soon(true);
@@ -1330,6 +1393,18 @@ impl qobject::Backend {
                     }
                     Err(RecvError::Closed) => return,
                 };
+                // Nobody signed in after a policy refusal: they are the
+                // account before's (TASK-1153), but for a call we have,
+                // whose end, roster and mute still come: never a new call,
+                // which rings on the account's other devices alone.
+                if crate::account_restart::pushes_dropped() {
+                    let is_call = ev.kind == EventKind::Call;
+                    let have_call = is_call && call_slot().lock().await.has_call();
+                    let new_call = is_call && is_new_call(&ev.json);
+                    if !crate::account_restart::passes(true, is_call, new_call, have_call) {
+                        continue;
+                    }
+                }
                 if ev.kind == EventKind::Connected {
                     // Teams replays its offline queue when Trouter connects.
                     outbox().replay();
@@ -1344,8 +1419,10 @@ impl qobject::Backend {
                 // as Teams' Trouter listeners do on `trouter.message_loss`.
                 if ev.kind == EventKind::MessageLoss {
                     // (Nor can a lost one: what was kept as missing is asked
-                    // for again; TASK-0916.)
+                    // for again; TASK-0916. Nor is a kept timeline current,
+                    // TASK-0917.)
                     teams_cli::api::missing::forget_all();
+                    super::note_pushes_lost();
                     // A call push may be among the lost ones: the other-device
                     // banner reads the call store again (TASK-0910).
                     tracing::info!("calls on other devices read again: pushes may have been lost");
@@ -1882,6 +1959,25 @@ impl qobject::Backend {
         // (A load nothing signed in before: a start's, a retry's. A sign-in
         // checked already, before its other account's state went.)
         views_of_another_go();
+        // The account the window shows from now on, for the next sign-in
+        // (TASK-1153): another restarts OST, whether or not the push socket
+        // has started (a sign-in can complete before the list is shown, or
+        // with no socket at all). Asked first: another account stored than
+        // the one the window was loaded for (stored before its completion
+        // was handled, or by another process in this profile) restarts OST
+        // here, the state kept for the one before gone first, loading
+        // nothing.
+        let oid = teams_cli::config::Config::load()
+            .ok()
+            .and_then(|c| c.object_id());
+        if crate::account_restart::load_begins(oid.as_deref())
+            == crate::account_restart::LoadBegins::Restart
+        {
+            forget_another_accounts_state();
+            if self.as_mut().restart_for_another_account() {
+                return;
+            }
+        }
         self.as_mut().set_busy(true);
         self.as_mut().set_status_text(QString::from(tr("Loading…")));
         // The chat list as last shown, until the overview's is in, and the
@@ -6416,7 +6512,12 @@ fn forget_shown_account() {
     server_timelines().lock().unwrap().clear();
     pushed_messages().lock().unwrap().clear();
     kept_pages().lock().unwrap().clear();
+    super::messages_read_at().lock().unwrap().clear();
     older_pages().lock().unwrap().clear();
+    // (What chats' full reads kept besides the page is the account's too,
+    // and without its timeline a copy from disk shown first would open
+    // warm with it; Codex on #824.)
+    open_extras().lock().unwrap().clear();
     read_at_open().lock().unwrap().clear();
     chat::set_current_chat_id(QString::default());
     chat::set_current_chat_name(QString::default());
