@@ -234,6 +234,43 @@ pub async fn show(toast: Toast, on_action: Option<OnAction>) -> zbus::Result<u32
     Ok(id)
 }
 
+/// A notice before the window exists (TASK-1202: OST waiting for the sound
+/// service at start): shown, and its id waited for, at most 5 s. None when
+/// it wasn't shown (no notification server, no session bus).
+pub fn show_now(toast: Toast) -> Option<u32> {
+    match crate::backend::runtime().block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(5), show(toast, None)).await
+    }) {
+        Ok(Ok(id)) => Some(id),
+        Ok(Err(e)) => {
+            tracing::warn!("notification failed: {e}");
+            None
+        }
+        Err(_) => {
+            tracing::warn!("notification failed: no answer in 5 s");
+            None
+        }
+    }
+}
+
+/// [`show_now`]'s notice taken away again, waited for at most a second.
+pub fn withdraw_now(id: u32) {
+    pending().lock().unwrap_or_else(|e| e.into_inner()).take(id);
+    let closed = crate::backend::runtime().block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(1), async {
+            bus()
+                .await?
+                .call_method(Some(DEST), PATH, Some(DEST), "CloseNotification", &(id,))
+                .await
+                .map(drop)
+        })
+        .await
+    });
+    if let Ok(Err(e)) = closed {
+        tracing::warn!("notification not closed: {e}");
+    }
+}
+
 /// [`show`] on the engine's runtime, logging a failure.
 pub fn spawn_show(toast: Toast, on_action: Option<OnAction>) {
     crate::backend::runtime().spawn(async move {
