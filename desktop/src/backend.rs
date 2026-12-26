@@ -12106,24 +12106,12 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     // The meeting's speech recognition (the Transcript pane).
     if json.contains("\"callAgentPath\":\"ost/transcript/\"") {
-        let rows = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| v.get("body").map(teams_cli::calling::transcript::from_live))
-            .unwrap_or_default();
-        let captions = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| {
-                v.get("body")
-                    .map(teams_cli::calling::transcript::results_from_live)
-            })
-            .unwrap_or_default();
+        let event = serde_json::from_str::<serde_json::Value>(json).unwrap_or_default();
+        let peer = event["peer"] == true;
+        let rows = teams_cli::calling::transcript::from_live(&event["body"]);
+        let captions = teams_cli::calling::transcript::results_from_live(&event["body"]);
         // The speech service's spoken-language check (TASK-0646).
-        let mismatch = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| {
-                v.get("body")
-                    .and_then(teams_cli::calling::transcript::language_mismatch)
-            });
+        let mismatch = teams_cli::calling::transcript::language_mismatch(&event["body"]);
         if let Some((detected, current, speaker)) = mismatch {
             let differs = teams_cli::calling::transcript::language_differs(&detected, &current);
             let at = teams_cli::clock::now_ms();
@@ -12166,7 +12154,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                     this.as_mut().show_captions(captions);
                 }
                 if !rows.is_empty() {
-                    this.show_transcript(rows, false);
+                    this.show_live_transcript(rows, peer);
                 }
             });
         }
