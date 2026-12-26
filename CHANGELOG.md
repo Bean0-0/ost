@@ -7,6 +7,20 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+## [0.6.9] - 2026-12-26
+
+A bug-fix release. A meeting that called you in, or a call OST answered
+in Teams Rooms mode, now asks for your consent to a recording, as Teams
+does. Everyone on 0.6.8 or earlier should upgrade.
+
+- **A meeting that called you in asks for your consent to a recording.**
+  In 0.5.0 to 0.6.8, a meeting that called you in (for example when
+  someone added you to a running meeting), or a call OST answered in
+  Teams Rooms mode, didn't ask for your consent to a recording: your
+  microphone, camera and sharing stayed on while the recording needed
+  everyone's agreement, and the notice said that attending meant agreeing.
+  OST now asks, as Teams does, and holds them until you agree (TASK-1200).
+
 ## [0.6.8] - 2026-12-25
 
 A bug-fix release. Editing a scheduled message no longer takes off its
