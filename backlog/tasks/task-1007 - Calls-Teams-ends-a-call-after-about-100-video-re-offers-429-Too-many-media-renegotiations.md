@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-22T18:08:00Z'
-updated_date: '2026-12-26T18:02:00Z'
+updated_date: '2026-12-26T18:06:00Z'
 labels:
   - calls
   - video
@@ -190,4 +190,6 @@ What else 0.6.x's sender does that main's doesn't:
 Live for #4 once it's built: linuxlt (its camera gives 16.5 fps in dim light), with the drawn test picture held at 15 fps, a 1:1 call to Teams desktop for 10 minutes.
 
 Built so far (#1072, head 114a1122a on main cfbf29900, not merged yet): the fill for a 1:1 camera only (72800e88f): a gap of more than one and a half frames is filled with the last picture as it was sent, once a frame, for at most one second after the camera's last picture; a meeting's camera is sent as it comes. A picture again goes only at a size the caps still allow (8430f444e, `sent_size` for both paths), and a sender that wakes late sends no old picture (114a1122a, `fill_take`). Tests: 0.6.3's five plus five new ones; seven drills, each red (the first stale drill stayed green before `fill_take`, which is why it was added). Live check for #4 still to run: linuxlt with the test picture at 15 fps, a 1:1 call to Teams desktop for 10 minutes, on the build of 8430f444e (114a1122a moves the freshness check into `fill_take`, same behaviour).
+
+The #1072 head is now 4315723a9, on main 95e29381a: the same four commits rebased (only desktop/i18n/ids.json's context lines differ), so the note above holds for it.
 <!-- SECTION:NOTES:END -->
