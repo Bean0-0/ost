@@ -2797,6 +2797,15 @@ impl Drop for ShareStarting {
     }
 }
 
+/// The call backend's Qt thread, kept by [`spawn_share_watch`] when a
+/// share starts, for our hold that ends it ([`end_share_for_hold`]).
+static SHARE_QT: std::sync::Mutex<Option<cxx_qt::CxxQtThread<calling::qobject::CallBackend>>> =
+    std::sync::Mutex::new(None);
+
+fn call_qt() -> Option<cxx_qt::CxxQtThread<calling::qobject::CallBackend>> {
+    SHARE_QT.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// While we share: when the shared window goes away (or sharing is
 /// stopped from the desktop), stop and tell the call, as Teams does.
 /// A hold (ours or the other side's) ends the share too, as Teams desktop
@@ -2806,6 +2815,7 @@ impl Drop for ShareStarting {
 /// session, which has no share: one gone that way is ended here as well,
 /// so the window doesn't go on showing a share nothing is sent of.
 fn spawn_share_watch(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
+    *SHARE_QT.lock().unwrap_or_else(|e| e.into_inner()) = Some(qt.clone());
     runtime().spawn(async move {
         // A hold already on when the share started (the other side's:
         // ours disables Share) isn't a reason to end it; one from now on is.
@@ -5508,6 +5518,9 @@ enum Placement {
 /// queue without holding the slot; only the call `expected` (the one a
 /// click or a switch was for, None: any), if it's still the call shown.
 async fn set_first_held_in(expected: Option<&str>, held: bool) -> anyhow::Result<()> {
+    if held {
+        end_share_for_hold(expected).await;
+    }
     let auth = answered_call_auth().await;
     media_op(|slot, queue| {
         let call = shown_media(slot, queue).filter(|c| is_expected(c, expected))?;
@@ -5521,6 +5534,29 @@ async fn set_first_held_in(expected: Option<&str>, held: bool) -> anyhow::Result
     })
     .await
     .unwrap_or_else(|| Err(anyhow::anyhow!("No call")))
+}
+
+/// Our hold ends our share first, as Teams' (its hold stops screen sharing
+/// before the call is held; Resume doesn't start it again): before the
+/// hold request goes out, and the window says it isn't sharing. The
+/// media's hold gate is the safety net behind it (TASK-1220).
+async fn end_share_for_hold(expected: Option<&str>) {
+    let sharing = {
+        let mut slot = call_slot().lock().await;
+        MediaCall::of(&mut slot)
+            .filter(|c| is_expected(c, expected))
+            .is_some_and(|c| c.is_sharing())
+    };
+    if !sharing {
+        return;
+    }
+    tracing::info!("hold: our share ends first");
+    if let Err(e) = stop_screen().await {
+        tracing::warn!("hold: share: {}", short_error(&e));
+    }
+    if let Some(qt) = call_qt() {
+        let _ = qt.queue(|_| calling::set_call_sharing(false));
+    }
 }
 
 /// Show the consult as it stands in the call window.

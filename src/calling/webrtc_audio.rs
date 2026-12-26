@@ -2780,6 +2780,7 @@ impl WebRtcAudioSession {
                 super::call_health::Kind::VideoSend,
                 v.ssrc,
                 v.bwe.clone(),
+                HoldGate::new(self.held.clone(), Some(sender.keyframe.clone())),
             ));
             self.camera = Some((sender, fwd));
             Ok(())
@@ -3040,6 +3041,7 @@ impl WebRtcAudioSession {
             super::call_health::Kind::ShareSend,
             v.ssrc,
             v.bwe.clone(),
+            HoldGate::new(self.held.clone(), Some(sender.keyframe.clone())),
         ));
         self.share = Some((sender, fwd));
         Ok(())
@@ -4631,11 +4633,16 @@ async fn forward_video(
     kind: super::call_health::Kind,
     ssrc: u32,
     bwe: Option<super::send_bwe::Shared>,
+    mut gate: HoldGate,
 ) {
     let health = super::call_health::current().stream(kind, ssrc);
     let (mut packets, mut octets, mut last_ts) = (0u32, 0u32, 0u32);
     let mut last_report = std::time::Instant::now();
     while let Some(mut p) = rx.recv().await {
+        // On hold nothing goes, sender reports neither (TASK-1220).
+        if !gate.admits(&p) {
+            continue;
+        }
         let plain_len = p.len();
         if let Some(b) = &bwe {
             b.lock()
@@ -4676,6 +4683,106 @@ async fn forward_video(
                 let _ = socket.send_to(&sealed, peer).await;
             }
         }
+    }
+}
+
+/// The call's hold for one of our video senders (TASK-1220): while we hold
+/// the call nothing of it leaves (media and sender reports), whichever way the hold came (the Hold button, a consult, a
+/// call waiting, a breakout room's main meeting, a call held from its
+/// start). Read from the session's own `held`, so no way in can miss it.
+/// On the way back the sender is asked for a keyframe, and nothing goes
+/// before it: the pictures in between refer to ones the peer never got.
+#[cfg(feature = "video")]
+pub(crate) struct HoldGate {
+    held: Arc<AtomicBool>,
+    /// The sender's keyframe request.
+    keyframe: Option<Arc<AtomicBool>>,
+    /// Held when last looked at.
+    was: bool,
+    /// Resumed: packets wait for a keyframe's first.
+    want_key: bool,
+}
+
+#[cfg(feature = "video")]
+impl HoldGate {
+    pub(crate) fn new(held: Arc<AtomicBool>, keyframe: Option<Arc<AtomicBool>>) -> Self {
+        let was = held.load(Ordering::Relaxed);
+        Self {
+            held,
+            keyframe,
+            was,
+            // A sender started while held starts with a keyframe anyway.
+            want_key: false,
+        }
+    }
+
+    fn is_held(&self) -> bool {
+        self.held.load(Ordering::Relaxed)
+    }
+
+    /// Looks at the hold: come off it, the keyframe is asked for.
+    fn look(&mut self) {
+        let now = self.is_held();
+        let was = std::mem::replace(&mut self.was, now);
+        if was && !now {
+            self.want_key = true;
+            if let Some(k) = &self.keyframe {
+                k.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+
+    /// Whether our packet `p` may go: nothing while held, and after a hold
+    /// nothing before the keyframe's first packet.
+    fn admits(&mut self, p: &[u8]) -> bool {
+        self.look();
+        if self.is_held() {
+            return false;
+        }
+        if self.want_key {
+            if !starts_keyframe(p) {
+                return false;
+            }
+            self.want_key = false;
+        }
+        true
+    }
+}
+
+/// An RTP packet's payload (after its CSRCs and header extension).
+#[cfg(feature = "video")]
+fn rtp_payload(p: &[u8]) -> Option<&[u8]> {
+    let first = *p.first()?;
+    let mut at = 12 + usize::from(first & 0x0f) * 4;
+    if first & 0x10 != 0 {
+        let words = u16::from_be_bytes([*p.get(at + 2)?, *p.get(at + 3)?]);
+        at += 4 + usize::from(words) * 4;
+    }
+    p.get(at..).filter(|_| p.len() >= 12)
+}
+
+/// Whether an H.264 RTP packet starts a keyframe: an SPS or an IDR slice,
+/// alone, first in a STAP-A, or as a FU-A's first part.
+#[cfg(feature = "video")]
+fn starts_keyframe(p: &[u8]) -> bool {
+    let Some(pl) = rtp_payload(p) else {
+        return false;
+    };
+    let key = |nal: u8| matches!(nal & 0x1f, 5 | 7);
+    match pl.first().map(|b| b & 0x1f) {
+        Some(5 | 7) => true,
+        Some(24) => {
+            let mut i = 1;
+            while let (Some(&hi), Some(&lo)) = (pl.get(i), pl.get(i + 1)) {
+                if pl.get(i + 2).is_some_and(|&n| key(n)) {
+                    return true;
+                }
+                i += 2 + usize::from(u16::from_be_bytes([hi, lo]));
+            }
+            false
+        }
+        Some(28) => pl.get(1).is_some_and(|&f| f & 0x80 != 0 && f & 0x1f == 5),
+        _ => false,
     }
 }
 
