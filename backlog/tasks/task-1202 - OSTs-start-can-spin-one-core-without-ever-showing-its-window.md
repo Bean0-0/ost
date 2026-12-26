@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-26T08:06:00Z'
-updated_date: '2026-12-26T16:19:00Z'
+updated_date: '2026-12-26T18:22:00Z'
 labels:
   - bug
   - desktop
@@ -50,5 +50,5 @@ Status 2026-12-26 10:35 UTC: cause shown with a stack. Forced (gdb makes one rec
 Status 2026-12-26 12:30 UTC: AC #5 ticked: exit_without_static_teardown() (desktop/src/main.rs) _exits after the teardown, so Qt's static teardown never runs at quit; today's exits on linuxlt: s and sp quits exit 0 through hot-plug, a changed default and a restarted sound server.
 Pulse switch dropped: Qt 6.10.2's Pulse backend went silent for good after pipewire-pulse restarted (17 x "Invalid PulseAudio context: Failed"); with forced PipeWire (sp) the saved speaker came back at t=85 and ring-to-stream was 0.02-0.04 s. Both s and sp held the main thread ~2.5 s at t=105 (pipewire stopped) through audioDevices() callers: its own task.
 
-Built so far (#1070): Qt's first audio device list is made first at start and timed (desktop/src/audio_start.rs): after 8 s the first start starts OST again once with the same arguments; a second stall waits, tells the desktop once, and opens when the list is back; a marker OST doesn't know counts as the last attempt. SIGTERM/SIGINT/SIGHUP end OST within 10 s with its main thread stuck. #1: the stack is above (10:35). #2: tools/ci/audio-start-test.sh (app-steps step 17), red with the guard off, the marker kept, the arguments dropped and a second restart allowed. #4: app-steps step 16 (SIGTERM with the main thread stuck). #3 waits for the many-starts run on linuxlt; #6 stays open (the ring and device list work in their own tasks).
+Built so far (#1070, head 4df343101): Qt's first audio device list is made first at start and timed (desktop/src/audio_start.rs): after 8 s the first start starts OST again once with the same arguments; a second stall waits, tells the desktop once, and opens when the list is back; a marker OST doesn't know counts as the last attempt. Launches handed over in the stall go along to the restart (a Teams link, a window asked for), and a start that is the restart for another account stays one after it. SIGTERM/SIGINT/SIGHUP end OST within 10 s with its main thread stuck, also with its stderr a full pipe. #1: the stack is above (10:35). #2: tools/ci/audio-start-test.sh (app-steps step 17), red with the guard off, the marker kept, the arguments dropped, a second restart allowed and the handed-over lines left out; the account mark's unit test red without it. #4: app-steps step 16 (SIGTERM with the main thread stuck). #3 waits for the many-starts run on linuxlt; #6 stays open (the ring and device list work in their own tasks).
 <!-- SECTION:NOTES:END -->
