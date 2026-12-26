@@ -7141,6 +7141,164 @@ fn a_kept_file_with_more_names_a_person_is_cut_when_read() {
     assert!(m.hidden_names.iter().any(|n| n == "Alias 5"), "Dee's stays");
 }
 
+/// Codex security review: the real names a presenter is given for someone
+/// whose identity the meeting hides, renamed over and over, then you're
+/// demoted: at most [`NAMES_KEPT`] of theirs kept, their real first name
+/// among them and out of the text, hidden_names no longer, and another
+/// hidden person's name still out of the text. Made-up names.
+fn presenter_renames_check(m: &Mask, how: &str) {
+    assert!(
+        m.hidden_names.len() <= NAMES_KEPT + 6,
+        "{how}: hidden_names bounded ({})",
+        m.hidden_names.len()
+    );
+    let ann = &m.names_by_id[&canon(ANN)];
+    assert_eq!(ann.len(), NAMES_KEPT, "{how}: 16 kept");
+    assert_eq!(ann[0], "Ann Lee", "{how}: the first stays");
+    assert!(ann.iter().any(|n| n == "Alias 999"), "{how}: the latest");
+    let shows = |t: &str| {
+        let mut v = json!({ "text": t });
+        m.scrub(&mut v, false);
+        v["text"].as_str().unwrap_or_default().to_string()
+    };
+    assert_eq!(
+        shows("Hi Ann Lee"),
+        "Hi Attendee",
+        "{how}: her real first name"
+    );
+    assert_eq!(shows("Hi Alias 999"), "Hi Attendee", "{how}: her latest");
+    assert_eq!(
+        shows("Hi Bob Ray"),
+        "Hi Attendee",
+        "{how}: another hidden person's"
+    );
+}
+
+/// A pre-join's people while you're a presenter (`role`), Ann named
+/// `ann`, Bob always "Bob Ray" (both hidden).
+fn presenting_prejoin(role: &str, ann: &str) -> (Value, String) {
+    prejoin_roster(&[
+        (ME, role, false, ""),
+        (ANN, "attendee", true, ann),
+        (BOB, "attendee", true, "Bob Ray"),
+    ])
+}
+
+/// One pre-join: Ann's names `names` given while you're a presenter, then
+/// you're demoted; the Keep's people and the real names it was given.
+fn prejoin_renamed(names: &[String]) -> (Mask, std::collections::HashMap<String, Vec<String>>) {
+    use crate::backend::calling::{PrejoinMaskStep, PrejoinMasking};
+    let mut m = PrejoinMasking::new(THREAD, "0", Some(true), Vec::new());
+    let (v, j) = presenting_prejoin("presenter", &names[0]);
+    assert!(m.note(&v, &j, ME));
+    for n in &names[1..] {
+        let (v, j) = prejoin_roster(&[(ANN, "attendee", true, n.as_str())]);
+        m.note(&v, &j, ME);
+    }
+    assert!(matches!(m.step(ME), Some(PrejoinMaskStep::Lift(..))));
+    let (v, j) = prejoin_roster(&[(ME, "attendee", false, "")]);
+    assert!(m.note(&v, &j, ME));
+    let Some(PrejoinMaskStep::Keep(_, _, people, shown)) = m.step(ME) else {
+        panic!("an attendee now: masked");
+    };
+    let list = people.as_array().cloned().unwrap_or_default();
+    let mut mask = mask_of(true, &list, ME, THREAD, "Attendee", "Attendee (%1)");
+    mask.post = "0".to_string();
+    (mask, shown)
+}
+
+#[test]
+fn a_thousand_renames_a_presenters_prejoin_was_given_keep_sixteen_names() {
+    let mut names = vec!["Ann Lee".to_string()];
+    names.extend((0..1000).map(|i| format!("Alias {i}")));
+    let (mask, shown) = prejoin_renamed(&names);
+    assert!(
+        shown.values().all(|v| v.len() <= NAMES_KEPT),
+        "pre-join: shown bounded ({:?})",
+        shown.values().map(Vec::len).max()
+    );
+    presenter_renames_check(&learn_names_shown(mask, &shown), "pre-join");
+}
+
+/// The same over 100 pre-joins of the meeting, each kept (keep_prejoin,
+/// as the pre-join keeps it) and what's kept written and read back.
+#[test]
+fn a_hundred_prejoins_with_renames_keep_sixteen_names() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    for p in 0..100 {
+        let mut names: Vec<String> = (0..10).map(|i| format!("Alias {}", p * 10 + i)).collect();
+        if p == 0 {
+            names.insert(0, "Ann Lee".to_string());
+        }
+        let (mask, shown) = prejoin_renamed(&names);
+        keep_prejoin(learn_names_shown(mask, &shown));
+    }
+    let key = meeting_key(THREAD, "0");
+    let kept = state().kept.clone();
+    forget();
+    presenter_renames_check(&kept[&key], "pre-joins");
+    let dir = std::env::temp_dir().join(format!("ost-mask-prejoins-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("meeting-masks.json");
+    save_kept(&path, "a", &kept);
+    let (read, _) = load_kept_known(&path, "a");
+    let _ = std::fs::remove_dir_all(&dir);
+    presenter_renames_check(&read[&key], "pre-joins, kept file");
+}
+
+/// The same in a joined call: a thousand renames while you're a presenter
+/// (the roster gives the generic name beside a hidden identity and the
+/// real one), then you're demoted. Gus, whose real name you were given,
+/// left before: his name stays out too, and what's revealed is one name
+/// a person.
+#[test]
+fn a_thousand_renames_a_presenter_was_given_in_a_call_keep_sixteen_names() {
+    const GUS: &str = "8:orgid:00000000-0000-0000-0000-0000000000e5";
+    let of = |r: &[Value]| mask_of(true, r, ME, THREAD, "Attendee", "Attendee (%1)");
+    let hidden = |id: &str, real: &str| {
+        let mut p =
+            json!({ "id": id, "name": "Attendee", "role": "attendee", "identity_masked": true });
+        if !real.is_empty() {
+            p["unmasked_name"] = json!(real);
+        }
+        p
+    };
+    let roster = |role: &str, ann: &str, bob: &str, gus: bool| {
+        let mut r = vec![
+            json!({ "id": ME, "name": "Me Self", "role": role }),
+            hidden(ANN, ann),
+            hidden(BOB, bob),
+        ];
+        if gus {
+            r.push(hidden(GUS, "Gus Real"));
+        }
+        r
+    };
+    let mut m = of(&roster("presenter", "Ann Lee", "Bob Ray", true));
+    for i in 0..1000 {
+        m = learned(
+            m,
+            of(&roster(
+                "presenter",
+                &format!("Alias {i}"),
+                "Bob Ray",
+                false,
+            )),
+        );
+    }
+    m = learned(m, of(&roster("attendee", "", "", false)));
+    presenter_renames_check(&m, "call");
+    let mut v = json!({ "text": "Hi Gus Real" });
+    m.scrub(&mut v, false);
+    assert_eq!(v["text"], "Hi Attendee", "call: who left");
+    assert!(
+        m.revealed.len() <= 3,
+        "call: one revealed name a person ({:?})",
+        m.revealed
+    );
+}
+
 /// TASK-0901 (Codex security review): the updates that come while the
 /// preheated call is still being placed are kept, in their order, and
 /// noted once it is, before its masking is first applied: a join answer

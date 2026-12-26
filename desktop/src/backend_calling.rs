@@ -1814,7 +1814,7 @@ pub(crate) fn keep_prejoin_mask(
     thread: &str,
     post: &str,
     roster: serde_json::Value,
-    shown: Vec<(String, String)>,
+    shown: std::collections::HashMap<String, Vec<String>>,
     request: u64,
 ) {
     // (A Keep from an older request than the newest that asked about the
@@ -1875,9 +1875,11 @@ pub(crate) struct PrejoinMasking {
     /// The real names given you for people whose identity the meeting
     /// hides (id, name; every form a name had), noted before a demotion
     /// or a list for an attendee takes them out of the roster, so a Keep
-    /// takes them out of the text (Mask::revealed's rule; Codex). In
-    /// memory only: never logged.
-    shown: Vec<(String, String)>,
+    /// takes them out of the text (Mask::revealed's rule; Codex). By
+    /// person, at most identity_mask's NAMES_KEPT each as it keeps names
+    /// (identity_mask::note_name; Codex security review). In memory only:
+    /// never logged.
+    shown: std::collections::HashMap<String, Vec<String>>,
 }
 
 /// What [`PrejoinMasking`] asks for now.
@@ -1886,7 +1888,12 @@ pub(crate) enum PrejoinMaskStep {
     /// Mask the chat (`thread`, `post`) by these people, the real names
     /// given you before for those it hides taken out of the text too
     /// ([`keep_prejoin_mask`]).
-    Keep(String, String, serde_json::Value, Vec<(String, String)>),
+    Keep(
+        String,
+        String,
+        serde_json::Value,
+        std::collections::HashMap<String, Vec<String>>,
+    ),
     /// The meeting says it doesn't hide names ([`forget_prejoin_mask`]).
     Forget(String, String),
     /// It hides names but names you organizer, co-organizer or presenter:
@@ -1920,7 +1927,7 @@ impl PrejoinMasking {
             roster: Vec::new(),
             last: None,
             since: None,
-            shown: Vec::new(),
+            shown: std::collections::HashMap::new(),
         }
         .with_roster(roster)
     }
@@ -1939,10 +1946,7 @@ impl PrejoinMasking {
             let Some(n) = p.unmasked_name.as_deref().filter(|n| !n.is_empty()) else {
                 continue;
             };
-            let id = p.id.to_ascii_lowercase();
-            if !self.shown.iter().any(|(i, m)| *i == id && m == n) {
-                self.shown.push((id, n.to_string()));
-            }
+            identity_mask::note_name(&mut self.shown, &p.id.to_ascii_lowercase(), n);
         }
     }
 

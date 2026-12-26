@@ -178,8 +178,10 @@ pub(crate) fn mask_of(
             }
             continue;
         }
-        // (Their names, whose they are: Mask::names_by_id.)
-        for n in [p["name"].as_str(), p["unmasked_name"].as_str()]
+        // (Their names, whose they are: Mask::names_by_id; the real one
+        // first, so it holds the place a rename can't take, not the
+        // generic name beside a hidden identity: Codex.)
+        for n in [p["unmasked_name"].as_str(), p["name"].as_str()]
             .into_iter()
             .flatten()
             .filter(|n| !n.is_empty())
@@ -304,26 +306,36 @@ fn learned(before: Mask, mut now: Mask) -> Mask {
     now
 }
 
-/// `mask` with the real names given you before (`shown`: id, name; a
-/// pre-join's while you were a presenter) learned as a joined call's
-/// masking learns them ([`learned`] with them as what it had revealed):
-/// each whose person `mask` now hides goes out of the text, every form
-/// of it (TASK-0901, Codex).
-pub(crate) fn learn_names_shown(mut mask: Mask, shown: &[(String, String)]) -> Mask {
-    if !mask.from_roster {
+/// `mask` with the real names given you before (`shown`: by person, as
+/// [`note_name`] keeps them; a pre-join's while you were a presenter)
+/// learned as a joined call's masking learns them ([`learned`] with them
+/// as the names it knew): each whose person `mask` now hides goes out of
+/// the text, every form of it (TASK-0901, Codex). They are noted for their
+/// person ahead of `mask`'s own, so a real first name keeps its place
+/// ahead of the generic one a hidden person's roster entry now gives
+/// (Codex security review).
+pub(crate) fn learn_names_shown(mask: Mask, shown: &HashMap<String, Vec<String>>) -> Mask {
+    if !mask.from_roster || shown.is_empty() {
         return mask;
     }
-    for (id, name) in shown {
-        let before = Mask {
-            revealed: HashMap::from([(canon(id), name.clone())]),
-            ..Mask::default()
-        };
-        mask = learned(before, mask);
+    let mut names_by_id = HashMap::new();
+    for (id, names) in shown {
+        for n in names {
+            note_name(&mut names_by_id, &canon(id), n);
+        }
     }
-    mask
+    let before = Mask {
+        names_by_id,
+        ..Mask::default()
+    };
+    learned(before, mask)
 }
 
-/// The most names kept for one person ([`Mask::names_by_id`]).
+/// The most names kept for one person ([`Mask::names_by_id`]). (Someone
+/// first seen hidden, whose real name you're given only later, as a new
+/// presenter, has the generic name first: only their own further renames
+/// could then push their first real name out, so they'd show no one's
+/// but their own.)
 const NAMES_KEPT: usize = 16;
 
 /// `name` noted for person `id` in `names` (each form once), the only
@@ -332,7 +344,11 @@ const NAMES_KEPT: usize = 16;
 /// second-oldest goes, so someone renaming themselves over and over can
 /// push out only their own earlier made-up names, never somebody else's
 /// (Codex security review). The name that went, if one did.
-fn note_name(names: &mut HashMap<String, Vec<String>>, id: &str, name: &str) -> Option<String> {
+pub(crate) fn note_name(
+    names: &mut HashMap<String, Vec<String>>,
+    id: &str,
+    name: &str,
+) -> Option<String> {
     let list = names.entry(id.to_string()).or_default();
     if list.iter().any(|n| n == name) {
         return None;
