@@ -4771,7 +4771,11 @@ fn consent_event(
     teams_cli::calling::recording_consent::Details,
     teams_cli::calling::recording_consent::Consent,
 )> {
-    if slot.outgoing.is_none() && slot.active.is_none() {
+    let empty = slot.outgoing.is_none() && slot.active.is_none();
+    // Another call's (one answered or joined while this one is still in
+    // the slot, such as a transfer's replacement): kept for it, never
+    // taken by the call here. Without a tag on either side, as before.
+    if empty || tag.as_deref().is_some_and(|t| !tag_owns(slot, t)) {
         if let Some(tag) = tag {
             tracing::info!("recording consent: kept for the call being set up");
             slot.keep_early_consent(std::time::Instant::now(), tag, json);
@@ -4779,6 +4783,18 @@ fn consent_event(
         return None;
     }
     consent_update(slot, v)
+}
+
+/// Whether an event's callback tag `tag` is the call's in the slot (the
+/// placed call's, else the answered call's), or the call there has none to
+/// tell by.
+fn tag_owns(slot: &CallSlot, tag: &str) -> bool {
+    let own = match (slot.outgoing.as_ref(), slot.active.as_ref()) {
+        (Some(c), _) => Some(c.call_tag()),
+        (None, Some(c)) => c.call_tag(),
+        (None, None) => None,
+    };
+    own.is_none_or(|own| own.eq_ignore_ascii_case(tag))
 }
 
 /// An answered call about to be stored takes the consent changes kept for
