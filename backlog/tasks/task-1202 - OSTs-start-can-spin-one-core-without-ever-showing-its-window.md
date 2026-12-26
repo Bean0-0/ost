@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-26T08:06:00Z'
-updated_date: '2026-12-26T12:25:00Z'
+updated_date: '2026-12-26T13:05:00Z'
 labels:
   - bug
   - desktop
@@ -26,7 +26,7 @@ Seen once, in slot s1138b on 2026-12-26 (testpc1's WSL, WSLg), with the test-har
 - [ ] #3 N starts in a row without a hang under the conditions that showed it (N from the rate found)
 - [ ] #4 SIGTERM ends OST within a few seconds even when its main thread is stuck before or outside the event loop, with its own test
 - [x] #5 Quitting while a sound device comes or goes never ends in a crash
-- [ ] #6 OST's sounds and device lists keep working through hot-plug, a changed default and a restarted sound server; the saved speaker is used again once it's back; a ring never holds the main thread for more than 200 ms, also with a stopped server
+- [ ] #6 OST's sounds and device lists keep working through hot-plug, a changed default and a restarted sound server; the saved speaker is used again once it's back; a ring never holds the main thread for more than 200 ms, also with a stopped server (not met yet: with PipeWire stopped a ring held it ~2.5 s on both backends, 2026-12-26 t=105; met only once the device list's wait on the main thread is fixed, its own task)
 <!-- AC:END -->
 
 ## Implementation Plan
