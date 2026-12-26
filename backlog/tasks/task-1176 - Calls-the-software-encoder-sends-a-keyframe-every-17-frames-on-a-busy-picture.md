@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calls'
 created_date: '2026-12-25T23:26:00Z'
-updated_date: '2026-12-26T23:41:00Z'
+updated_date: '2026-12-26T23:57:00Z'
 labels:
   - calls
   - bug
@@ -28,9 +28,9 @@ So it isn't the peer's keyframe requests, a size change or the period. The likel
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 The cause is shown: the same busy picture encoded with OpenH264's scene-change detection on and off (keyframes per 60 frames, their size)
-- [ ] #2 On a busy picture OST sends keyframes only at its period and when the peer asks (PLI/FIR, a layer request), and the video sent stays near its target; a test counts keyframes over a busy clip
+- [ ] #2 On a busy picture OST sends keyframes only at its period and when the peer asks (PLI/FIR, a layer request), and on a drawn moving picture the video sent stays near its target; a test counts keyframes over a busy clip, and one measures the rate over a drawn moving one
 - [ ] #3 Each keyframe sent says in the log why it was made (period, PLI/FIR, layer request, new encoder)
-- [ ] #4 Live, a 1:1 call with the busy test pattern: keyframes at the period only, and the sent rate near the target
+- [ ] #4 Live, a 1:1 call: with the busy test pattern keyframes at the period only, and with a drawn moving picture the sent rate near the target
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -58,4 +58,9 @@ Open:
 - #2: its keyframe half is met (codec_tests.rs a_call_encoder_makes_keyframes_of_a_snowy_picture_only_at_its_period_or_when_asked; drill run 51910354448 RED). Its rate half is not: snow runs at 16159 kbit/s against a 1125 target, as measured above. The wording needs a decision.
 - #3: not built. The log says "keyframe sent" without the reason.
 - #4: a live 1:1 call with Teams desktop and the busy pattern (Linux with a camera or the test camera, and a test PC with Teams); its rate half is #2's.
+
+State check 2026-12-26 (main f7136c081): the rate half of #2 and #4 is now measured on a drawn moving picture instead of snow. Snow can't show it: at OpenH264's highest QP (42) it still takes 16159 kbit/s against a target of 1125 kbit/s. The keyframe half keeps the busy picture.
+- #2: codec_tests.rs a_call_encoder_holds_its_rate_on_a_camera_picture_and_a_cut_reads_without_a_keyframe already measures the encoder on such a picture (at most 1.2 times the target; 0.99 measured on linuxlt).
+- #4 needs a slot: Linux sending both pictures in a 1:1 call, and a test PC with Teams desktop.
+- #3 isn't built.
 <!-- SECTION:NOTES:END -->
