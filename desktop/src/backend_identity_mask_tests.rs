@@ -7175,22 +7175,30 @@ fn presenter_renames_check(m: &Mask, how: &str) {
 }
 
 /// A pre-join's people while you're a presenter (`role`), Ann named
-/// `ann`, Bob always "Bob Ray" (both hidden).
+/// `ann`, Bob always "Bob Ray", Gus "Gus Real" (all hidden).
 fn presenting_prejoin(role: &str, ann: &str) -> (Value, String) {
     prejoin_roster(&[
         (ME, role, false, ""),
         (ANN, "attendee", true, ann),
         (BOB, "attendee", true, "Bob Ray"),
+        (GUS, "attendee", true, "Gus Real"),
     ])
 }
 
-/// One pre-join: Ann's names `names` given while you're a presenter, then
-/// you're demoted; the Keep's people and the real names it was given.
+const GUS: &str = "8:orgid:00000000-0000-0000-0000-0000000000e5";
+
+/// One pre-join: Ann's names `names` given while you're a presenter (Gus
+/// there at first, then gone), then you're demoted; the Keep's people and
+/// the real names it was given.
 fn prejoin_renamed(names: &[String]) -> (Mask, std::collections::HashMap<String, Vec<String>>) {
     use crate::backend::calling::{PrejoinMaskStep, PrejoinMasking};
     let mut m = PrejoinMasking::new(THREAD, "0", Some(true), Vec::new());
     let (v, j) = presenting_prejoin("presenter", &names[0]);
     assert!(m.note(&v, &j, ME));
+    let (mut v, _) = prejoin_roster(&[(GUS, "attendee", true, "Gus Real")]);
+    v["body"]["participants"][GUS]["state"] = json!("disconnected");
+    let j = v.to_string();
+    m.note(&v, &j, ME);
     for n in &names[1..] {
         let (v, j) = prejoin_roster(&[(ANN, "attendee", true, n.as_str())]);
         m.note(&v, &j, ME);
@@ -7217,7 +7225,11 @@ fn a_thousand_renames_a_presenters_prejoin_was_given_keep_sixteen_names() {
         "pre-join: shown bounded ({:?})",
         shown.values().map(Vec::len).max()
     );
-    presenter_renames_check(&learn_names_shown(mask, &shown), "pre-join");
+    let m = learn_names_shown(mask, &shown);
+    presenter_renames_check(&m, "pre-join");
+    let mut v = json!({ "text": "Hi Gus Real" });
+    m.scrub(&mut v, false);
+    assert_eq!(v["text"], "Hi Attendee", "pre-join: who left");
 }
 
 /// The same over 100 pre-joins of the meeting, each kept (keep_prejoin,
@@ -7245,6 +7257,9 @@ fn a_hundred_prejoins_with_renames_keep_sixteen_names() {
     let (read, _) = load_kept_known(&path, "a");
     let _ = std::fs::remove_dir_all(&dir);
     presenter_renames_check(&read[&key], "pre-joins, kept file");
+    let mut v = json!({ "text": "Hi Gus Real" });
+    read[&key].scrub(&mut v, false);
+    assert_eq!(v["text"], "Hi Attendee", "pre-joins: who left");
 }
 
 /// The same in a joined call: a thousand renames while you're a presenter
@@ -7254,7 +7269,6 @@ fn a_hundred_prejoins_with_renames_keep_sixteen_names() {
 /// a person.
 #[test]
 fn a_thousand_renames_a_presenter_was_given_in_a_call_keep_sixteen_names() {
-    const GUS: &str = "8:orgid:00000000-0000-0000-0000-0000000000e5";
     let of = |r: &[Value]| mask_of(true, r, ME, THREAD, "Attendee", "Attendee (%1)");
     let hidden = |id: &str, real: &str| {
         let mut p =
