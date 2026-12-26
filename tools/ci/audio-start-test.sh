@@ -42,9 +42,10 @@ waitfor() {  # waitfor <text> <what> [s]; a second restart meanwhile fails test 
   done
 }
 count() { grep -c "$1" "$d/out"; }
-ended() {  # ended <what>: --check-web's page done, its verdict 0
+ended() {  # ended <what>: --check-web's page done, its verdict 0; a second restart meanwhile fails test $t at once
   i=0
   while kill -0 "$pid" 2>/dev/null; do
+    [ "$(count 'starting OST again')" -le 1 ] || fail "$t: not exactly one restart"
     i=$((i + 1)); [ $i -lt 360 ] || fail "$1: --check-web still running after 180 s"
     sleep 0.5
   done
