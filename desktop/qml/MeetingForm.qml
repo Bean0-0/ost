@@ -1868,7 +1868,12 @@ Item {
             anchors.right: parent.right; anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             spacing: 8
+            // (The page's two buttons are stops of the form's own Tab order
+            // (tabChain, tabStop), which takes Tab on the page as Teams
+            // goes through it; in Qt's chain as well they'd come twice.
+            // TASK-0857.03.)
             FormButton {
+                tabbable: false
                 visible: !!root.primaryKind && (root.primaryKind !== "join" || (!!root.event.join_url && !(root.teamsPage && root.event.is_cancelled)))
                 primary: true; label: root.primaryLabel; enabledState: root.primaryEnabled
                 // (Join without its camera on the page beside Activity: cal32.)
@@ -1879,7 +1884,7 @@ Item {
             // New meeting window has Save only, TASK-0758. Teams' page
             // beside Activity's feed has no Close either: Open meeting
             // details in new window, its open icon.)
-            FormButton { visible: !root.poppedOut && !root.teamsPage; label: qsTr("Close"); onClicked: root.closed() }
+            FormButton { tabbable: false; visible: !root.poppedOut && !root.teamsPage; label: qsTr("Close"); onClicked: root.closed() }
             BarButton {
                 id: teamsPop
                 visible: root.teamsPage && !root.poppedOut
@@ -5302,15 +5307,15 @@ Item {
                         onPicked: d => recDialog.end = d
                     }
                 }
-                // (Remove, Cancel and Save: Tab stops in the dialog, TASK-0857.01.)
+                // (Remove: a Tab stop in the dialog, TASK-0857.01.)
                 LinkButton { visible: !!recDialog.end; anchors.verticalCenter: parent.verticalCenter; label: qsTr("Remove"); bold: true; activeFocusOnTab: true; onClicked: recDialog.end = null }
             }
             Text { x: 112; textFormat: Text.PlainText; text: root.summary(recDialog.kept()); font.family: theme.font; font.pixelSize: 12; color: theme.text }
             Row {
                 anchors.right: parent.right
                 spacing: 8
-                FormButton { label: qsTr("Cancel"); tabbable: true; onClicked: recDialog.close() }
-                FormButton { primary: true; label: qsTr("Save"); tabbable: true; onClicked: root.saveDialogRepeat() }
+                FormButton { label: qsTr("Cancel"); onClicked: recDialog.close() }
+                FormButton { primary: true; label: qsTr("Save"); onClicked: root.saveDialogRepeat() }
             }
         }
     }
@@ -5331,29 +5336,13 @@ Item {
             Item {
                 width: 336; height: 28
                 Text { text: qsTr("Cancel meeting?"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold; color: theme.text }
-                Item {
-                    id: cancelClose
-                    anchors.right: parent.right; width: 24; height: 28
-                    FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.textStrong }
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: cancelDialog.close() }
-                    // (A Tab stop; Enter, Return or Space close, TASK-0857.01.)
-                    activeFocusOnTab: true
-                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) cancelDialog.close() }
-                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) cancelDialog.close() }
-                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) cancelDialog.close() }
-                    FocusRing {}
-                    Accessible.focusable: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Close")
-                }
+                DialogClose { anchors.right: parent.right; onClicked: cancelDialog.close() }
             }
             NoteBox { id: cancelNote; width: 336; height: 96; placeholder: qsTr("Add a cancellation note (optional)") }
             Row {
                 anchors.right: parent.right
                 // (A series' page: the event or the series it's editing.)
-                // (A Tab stop in the dialog, TASK-0857.01.)
-                FormButton { primary: true; wide: true; label: qsTr("Cancel meeting"); tabbable: true; onClicked: { root.cancelMeeting(cancelNote.text.trim(), root.seriesScoped ? root.scope : ""); cancelDialog.close() } }
+                FormButton { primary: true; wide: true; label: qsTr("Cancel meeting"); onClicked: { root.cancelMeeting(cancelNote.text.trim(), root.seriesScoped ? root.scope : ""); cancelDialog.close() } }
             }
         }
     }
@@ -5411,23 +5400,7 @@ Item {
                     text: root.isSeries ? (root.scope === "occurrence" ? qsTr("Forward occurrence") : qsTr("Forward series")) : qsTr("Forward meeting")
                     font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
                 }
-                Item {
-                    id: forwardClose
-                    anchors.right: parent.right; anchors.rightMargin: -2
-                    width: 20; height: 28
-                    FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.textStrong }
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: forwardDialog.close() }
-                    // (A Tab stop; Enter, Return or Space close, TASK-0857.01.)
-                    activeFocusOnTab: true
-                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) forwardDialog.close() }
-                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) forwardDialog.close() }
-                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) forwardDialog.close() }
-                    FocusRing {}
-                    Accessible.focusable: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Close")
-                }
+                DialogClose { anchors.right: parent.right; anchors.rightMargin: -2; width: 20; onClicked: forwardDialog.close() }
             }
             Item { width: 1; height: 14 }
             FieldBox {
@@ -5542,8 +5515,7 @@ Item {
             Item { width: 1; height: 26 }
             Item {
                 width: 436; height: 32
-                // (A Tab stop in the dialog, TASK-0857.01.)
-                FormButton { anchors.right: parent.right; primary: true; label: qsTr("Forward"); width: 84; tabbable: true; onClicked: forwardDialog.send() }
+                FormButton { anchors.right: parent.right; primary: true; label: qsTr("Forward"); width: 84; onClicked: forwardDialog.send() }
             }
         }
     }
@@ -5772,9 +5744,8 @@ Item {
             Row {
                 anchors.right: parent.right
                 spacing: 8
-                // (Confirm and Cancel: Tab stops in the dialog, TASK-0857.01.)
-                FormButton { primary: true; label: qsTr("Confirm"); tabbable: true; enabledState: rsvpDialog.response.length > 0; onClicked: { root.answerInvite(rsvpDialog.response, true, rsvpNote.text.trim(), false); rsvpDialog.close() } }
-                FormButton { label: qsTr("Cancel"); tabbable: true; onClicked: rsvpDialog.close() }
+                FormButton { primary: true; label: qsTr("Confirm"); enabledState: rsvpDialog.response.length > 0; onClicked: { root.answerInvite(rsvpDialog.response, true, rsvpNote.text.trim(), false); rsvpDialog.close() } }
+                FormButton { label: qsTr("Cancel"); onClicked: rsvpDialog.close() }
             }
         }
     }
@@ -6254,6 +6225,12 @@ Item {
     /// "RSVP to <title> with note" (the card's answer ▾ ▸ RSVP with note).
     function openRsvpNote() { rsvpDialog.openFor() }
     function openRsvpNoteForTest() { rsvpDialog.openFor() }
+    /// The form's dialogs by id (tst_meeting_form_dialogs, TASK-0857.03).
+    function dialogForTest(name) {
+        return ({ recDialog: recDialog, cancelDialog: cancelDialog, forwardDialog: forwardDialog, outlookCancel: outlookCancel,
+                  audienceDialog: audienceDialog, editSeriesDialog: editSeriesDialog, rsvpDialog: rsvpDialog, rsvpPop: rsvpPop,
+                  discardDialog: discardDialog })[name] || null
+    }
     readonly property bool rsvpNoteOpen: rsvpDialog.visible
     function closeRsvpNoteForTest() { rsvpDialog.close() }
     function confirmRsvpNoteForTest(response, note) { if (!noteOffered) return; rsvpNote.text = note || ""; rsvpDialog.response = response; answerInvite(response, true, note || "", false); rsvpDialog.close() }
@@ -7482,6 +7459,25 @@ Item {
         color: theme.inputFilled
         Rectangle { visible: fb.focused; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brand }
     }
+    // A dialog's Close (dismiss-20 in a 24 x 28 box): a Tab stop that
+    // Enter, Return or Space press once, with the focus ring (TASK-0857.03).
+    component DialogClose: Item {
+        id: dc
+        signal clicked()
+        width: 24; height: 28
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.textStrong }
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: dc.clicked() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) dc.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dc.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dc.clicked() }
+        FocusRing {}
+        Accessible.focusable: true
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Close")
+        Accessible.onPressAction: dc.clicked()
+    }
     component FormButton: Rectangle {
         id: btn
         property string label
@@ -7513,8 +7509,12 @@ Item {
         // form, a stop of its Tab order: tabChain.)
         property bool tabStop: true
         Accessible.focusable: true
-        property bool tabbable: false
-        activeFocusOnTab: tabbable  // focus-stop: fixed per use, not a state
+        /// A Tab stop of Qt's own chain (a dialog's): by default, so a new
+        /// dialog's buttons are reached without anybody remembering it;
+        /// false only where Teams reaches the button another way, with the
+        /// reason beside it (TASK-0857.03). A disabled button is no stop.
+        property bool tabbable: true
+        activeFocusOnTab: tabbable && enabledState
         Keys.onReturnPressed: e => { if (KeyPress.acts(e, btn.enabledState)) btn.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e, btn.enabledState)) btn.clicked() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e, btn.enabledState)) btn.clicked() }
