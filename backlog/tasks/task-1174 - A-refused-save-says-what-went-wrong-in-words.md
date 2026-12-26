@@ -1,11 +1,11 @@
 ---
 id: TASK-1174
 title: A refused save says what went wrong in words
-status: To Do
+status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-25T22:56:00Z'
-updated_date: '2026-12-26T16:21:00Z'
+updated_date: '2026-12-26T23:41:00Z'
 labels:
   - calendar
 dependencies: []
@@ -20,8 +20,8 @@ When the server refuses a calendar write, the status line shows the raw error: f
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A calendar write the server refuses shows a sentence in words that says what was not saved and what the person can do; the status code and the server JSON go to the log, not the screen
-- [ ] #2 The form stays open with what was typed after a refused save (a test holds it)
+- [x] #1 A calendar write the server refuses shows a sentence in words that says what was not saved and what the person can do; the status code and the server JSON go to the log, not the screen
+- [x] #2 The form stays open with what was typed after a refused save (a test holds it)
 - [ ] #3 A test per write path (middle tier, Outlook, Graph) with a real refused answer as captured shows the words
 <!-- AC:END -->
 
@@ -39,4 +39,9 @@ When the server refuses a calendar write, the status line shows the raw error: f
   - No criterion is ticked before the merge and the red drills.
 
 - #1063 at 5d1225332 (Codex review): every calendar writer that reads a status gives an HttpError, so a 408, 502 or 504 after sending is an open outcome on every path (Outlook's actions, the answers and proposals sent through Outlook, the middle tier, Teams free). An answer or proposed time that may already have been sent isn't sent a second time (the middle tier's answer isn't repeated through Outlook, a proposal isn't repeated through Graph). Tests: calendar_open_outcome_net_tests, each writer with 502 and 504.
+
+State check 2026-12-26 (main 169e81628): #1063 is merged (2026-12-26 17:33 UTC).
+- #1: desktop/src/backend_calendar_logic.rs a_refused_create_says_so_in_words_and_logs_the_answer, every_refused_write_has_teams_words. Drill with the words taken out: RED (run 51974464159, base 51970000105 green).
+- #2: desktop/tests/tst_new_meeting_options.qml test_a_refused_save_keeps_what_was_typed; its drill is red too.
+Open: #3, a captured refusal for Outlook and Graph (the middle tier's is a test). Needs slot s1174 (2026-12-27 07:40 UTC).
 <!-- SECTION:NOTES:END -->
