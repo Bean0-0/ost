@@ -68,7 +68,9 @@ Item {
             discardDialog: () => { form.openNew(at(3, 10), [], null); wait(100); form.dialogForTest("discardDialog").open() }
         })
 
-        readonly property var danger: ["Cancel meeting", "Discard"]
+        readonly property var danger: Table.danger
+        // (The danger names found in some dialog, test_dialogs on.)
+        property var dangerSeen: []
 
         function focused() {
             return root.Window.activeFocusItem
@@ -88,21 +90,33 @@ Item {
             return false
         }
 
-        // The dialog's visible, enabled buttons (and links), in tree order.
-        function buttons(d) {
+        readonly property var stopRoles: [Accessible.Button, Accessible.Link, Accessible.ComboBox, Accessible.CheckBox,
+                                          Accessible.RadioButton, Accessible.EditableText]
+
+        // The dialog's visible, enabled controls (a role a person acts
+        // on), in tree order; a disabled FormButton isn't one.
+        function stops(d) {
             const out = []
             const walk = it => {
                 if (!it || it.visible === false || it.enabled === false)
                     return
                 const role = it.Accessible ? it.Accessible.role : -1
-                if ((role === Accessible.Button || role === Accessible.Link) && it.width > 0 && it.height > 0
-                        && it.enabledState !== false && typeof it.clicked === "function")
+                if (stopRoles.indexOf(role) >= 0 && it.width > 0 && it.height > 0 && it.enabledState !== false)
                     out.push(it)
                 for (let i = 0; i < it.children.length; i++)
                     walk(it.children[i])
             }
             walk(d.contentItem)
             return out
+        }
+
+        // The ones pressed here: those with clicked().
+        function buttons(d) {
+            return stops(d).filter(it => typeof it.clicked === "function")
+        }
+
+        function elsewhere(id, it) {
+            return Table.pressedElsewhere.find(e => e.dialog === id && new RegExp(e.name).test(name(it)))
         }
 
         function open(id) {
@@ -139,6 +153,11 @@ Item {
             fail("Tab doesn't come round to " + name(first) + ": " + seen.map(name).join(" > "))
         }
 
+        // (Runs after test_dialogs: Qt Test runs the functions by name.)
+        function test_zz_every_danger_name_is_in_a_dialog() {
+            compare(danger.filter(n => dangerSeen.indexOf(n) < 0), [], "a danger name found in no dialog (renamed?): the check would be off")
+        }
+
         function test_every_dialog_is_in_the_table() {
             compare(Table.dialogs.filter(id => !form.dialogForTest(id)), [], "the table's dialogs are the form's")
             compare(Object.keys(openers).sort(), Table.dialogs.slice().sort(), "an opener for each, and none more")
@@ -151,15 +170,33 @@ Item {
         function test_dialogs(data) {
             const d = open(data.id)
             try {
-                const all = buttons(d)
-                verify(all.length > 0, data.id + " has buttons")
+                const all = stops(d)
+                verify(buttons(d).length > 0, data.id + " has buttons")
+                for (const it of all)
+                    if (danger.indexOf(name(it)) >= 0 && dangerSeen.indexOf(name(it)) < 0)
+                        dangerSeen = dangerSeen.concat([name(it)])
                 const first = focused()
                 verify(!within(first, d.contentItem.parent) || danger.indexOf(name(first)) < 0 || data.id === "discardDialog",
                        data.id + ": a danger button has the first focus: " + name(first))
+                // (Every stop not pressed here is pressed in a test named in the table.)
+                const unpressed = all.filter(it => typeof it.clicked !== "function" && it.Accessible.role !== Accessible.EditableText
+                                                   && it.Accessible.role !== Accessible.RadioButton && !elsewhere(data.id, it))
+                compare(unpressed.map(name), [], data.id + ": stops with no clicked() and no pressedElsewhere entry")
+                // (A radio group: the radios of one parent, one of them reached.)
+                const lone = all.filter(it => it.Accessible.role !== Accessible.RadioButton)
+                const radioParents = []
+                for (const it of all)
+                    if (it.Accessible.role === Accessible.RadioButton && radioParents.indexOf(it.parent) < 0)
+                        radioParents.push(it.parent)
+                if (radioParents.length)
+                    verify(Table.groups.some(g => g.dialog === data.id), data.id + ": a radio group not named in the table's groups")
                 for (const key of [Qt.Key_Tab, Qt.Key_Backtab]) {
-                    const seen = round(d, all[0], key)
-                    const missed = all.filter(b => seen.indexOf(b) < 0 && !seen.some(s => within(s, b)))
+                    const seen = round(d, buttons(d)[0], key)
+                    const reached = it => seen.indexOf(it) >= 0 || seen.some(s => within(s, it))
+                    const missed = lone.filter(b => !reached(b))
                     compare(missed.map(name), [], data.id + ": " + (key === Qt.Key_Tab ? "Tab" : "Shift+Tab") + " misses buttons")
+                    for (const p of radioParents)
+                        verify(all.some(it => it.parent === p && reached(it)), data.id + ": no radio of a group reached")
                     compare(seen.filter(f => f.enabledState === false).map(name), [], data.id + ": a disabled button is a stop")
                 }
             } finally {

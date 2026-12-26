@@ -5191,6 +5191,7 @@ Item {
                         onTextEdited: if (+text > 0) recDialog.interval = +text
                         // (A Tab stop, TASK-0857.01.)
                         activeFocusOnTab: true
+                        Accessible.role: Accessible.EditableText
                         Accessible.name: qsTr("Repeat every")
                     }
                 }
@@ -5487,6 +5488,9 @@ Item {
                         Keys.onEscapePressed: e => { e.accepted = fwdSuggest.visible; if (fwdSuggest.visible) fwdSuggest.shutFor = text }
                         Keys.onEnterPressed: fwdSuggest.pickFirst()
                         Keys.onPressed: e => { if (e.key === Qt.Key_Backspace && !text && forwardDialog.people.length) { forwardDialog.people = forwardDialog.people.slice(0, -1); e.accepted = true } }
+                        // (A Tab stop of the dialog, TASK-0857.03.)
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.EditableText
                         Accessible.name: qsTr("Add people")
                         Text { visible: !forwardInput.text && forwardDialog.people.length === 0; anchors.verticalCenter: parent.verticalCenter; x: 4; text: qsTr("Add people"); color: theme.textSecondary; font: forwardInput.font }
                     }
@@ -5504,7 +5508,11 @@ Item {
                     wrapMode: TextEdit.Wrap
                     font.family: theme.font; font.pixelSize: 14; color: theme.text
                     selectByMouse: true
-                    Keys.onTabPressed: e => { nextItemInFocusChain().forceActiveFocus(); e.accepted = true }
+                    // (A Tab stop that Tab and Shift+Tab leave, no tab
+                    // character typed, TASK-0857.03.)
+                    activeFocusOnTab: true
+                    Keys.onTabPressed: e => { const n = nextItemInFocusChain(true); if (n) n.forceActiveFocus(Qt.TabFocusReason); e.accepted = true }
+                    Keys.onBacktabPressed: e => { const n = nextItemInFocusChain(false); if (n) n.forceActiveFocus(Qt.BacktabFocusReason); e.accepted = true }
                     Accessible.role: Accessible.EditableText
                     Accessible.name: qsTr("Add an optional note")
                     Text { visible: !forwardNote.text; text: qsTr("Add an optional note"); color: theme.textSecondary; font: forwardNote.font }
@@ -5577,6 +5585,11 @@ Item {
                         id: ocNote
                         width: ocFlick.width; wrapMode: TextEdit.Wrap
                         font.family: theme.font; font.pixelSize: 14; color: theme.text; selectByMouse: true
+                        // (A Tab stop that Tab and Shift+Tab leave, no tab
+                        // character typed, TASK-0857.03.)
+                        activeFocusOnTab: true
+                        Keys.onTabPressed: e => { const n = ocNote.nextItemInFocusChain(true); if (n) n.forceActiveFocus(Qt.TabFocusReason); e.accepted = true }
+                        Keys.onBacktabPressed: e => { const n = ocNote.nextItemInFocusChain(false); if (n) n.forceActiveFocus(Qt.BacktabFocusReason); e.accepted = true }
                         onCursorRectangleChanged: if (cursorRectangle.y + cursorRectangle.height > ocFlick.contentY + ocFlick.height) ocFlick.contentY = cursorRectangle.y + cursorRectangle.height - ocFlick.height
                         Accessible.role: Accessible.EditableText
                         Accessible.name: ocHead.text + ", " + qsTr("Add an optional message.")

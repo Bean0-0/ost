@@ -15,6 +15,29 @@ export const dialogs = [
     "editSeriesDialog", "rsvpDialog", "rsvpPop", "discardDialog"
 ];
 
+/// A dialog's stops that have no clicked() to press: where their keys are
+/// tested instead. {dialog, name: a pattern for the accessible name, test}.
+/// A stop of a dialog with neither is red (tst_meeting_form_dialogs).
+export const pressedElsewhere = [
+    { dialog: "recDialog", name: "^Repeat unit$", test: "tst_dialog_field_keys.qml test_repeat_unit_by_keyboard" },
+    { dialog: "recDialog", name: "^(Sun|Mon|Tues|Wednes|Thurs|Fri|Satur)day$", test: "tst_dialog_field_keys.qml test_weekday_dots_by_keyboard" },
+    { dialog: "recDialog", name: "^End date", test: "tst_dialog_field_keys.qml test_end_date_by_keyboard" },
+    { dialog: "rsvpDialog", name: "^Response$", test: "tst_dialog_field_keys.qml test_rsvp_note_by_keyboard" },
+    { dialog: "rsvpPop", name: "^Notify organizer$", test: "tst_rsvp_keys.qml test_space_switches_notify_and_the_box_goes_with_it" }
+];
+
+/// Groups that are one Tab stop with arrows inside (a radio group): at
+/// least one of each is reached. Each is named here; the test takes the
+/// radios (RadioButton) that share a parent as one group.
+export const groups = [
+    { dialog: "recDialog", name: "the day choices of a month or year (RepeatChoiceList)" }
+];
+
+/// The danger buttons: never the first focus unless Teams gives it to
+/// them. English names (the tests run in English); each must be found in
+/// some dialog, else the check would be off without a word.
+export const danger = ["Cancel meeting", "Discard"];
+
 /// Dialogs of the form in files of their own, still without their stops:
 /// the task's next pull request (TASK-0857.03).
 export const nextPr = ["meetingTabDialog", "emailReminderDialog", "newCategoryDialog"];
