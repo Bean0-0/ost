@@ -7,10 +7,11 @@ status: To Do
 assignee:
   - '@coverage-agent'
 created_date: '2026-12-26T16:49:00Z'
+updated_date: '2026-12-26T17:04:00Z'
 labels:
   - privacy
 dependencies: []
-priority: medium
+priority: high
 ---
 
 ## Description
@@ -30,4 +31,13 @@ Not settled (coordinator, 2026-12-26, for the joined call as much as the pre-joi
 - [ ] #2 An end for what's kept (by age or count, or why none is needed), written in the task and the code
 - [ ] #3 PRIVACY.md names meeting-masks with what it holds and when it goes
 - [ ] #4 Tests for whatever is decided (sign-out, the end), each red-drilled
+- [ ] #5 A mask lifted for a presenter's pre-join (State::lifted, memory only, at most PREJOIN_ASKED_KEPT = 64) survives a restart, or a demotion afterwards hides at least as much as before
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Since #803 (Mask.names_by_id) the file holds every participant's names, not only the hidden people's: that makes the sign-out and end questions weightier (priority high).
+
+State::lifted (from #803's table of where names leave a masking): when a presenter's pre-join lifts a meeting's kept mask, it moves off the file into memory, at most 64. A restart, or a 65th lift, loses it; a later demotion in that meeting then starts from its roster alone, so the names seen as a presenter and the people who had left are not known. No test yet.
+<!-- SECTION:NOTES:END -->
