@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-22T18:08:00Z'
-updated_date: '2026-12-25T22:30:00Z'
+updated_date: '2026-12-26T13:09:00Z'
 labels:
   - calls
   - video
@@ -181,4 +181,11 @@ The separating experiment is in slot cbr11 (2026-12-24 05:50–06:50 UTC). Build
 - Every leg: video check VALID (longest gap 0.1 s), no 429s, no renegotiation lines in Teams' log. Reports with fraction lost > 0: CTL 3/64, F 3/102, R 6/107, F2 6/102. Teams desktop's call-health readout was empty on every leg.
 - Both legs at a higher rate (F, F2) got Teams' first 3600 at once and then only 1 dip. That fits the rate being what matters, but it only counts once a control repeats the earlier control.
 - Clean-up: linuxlt is clean (no OST, test camera or camguard units left) and testpc2's Teams hung up, with CDP off. Both are muted. ostcast.sh wasn't on linuxlt (not found), so there was nothing to disable.
+
+2026-12-26 (calls, main 4fea2bbf1), #4 on main: OST's part was fixed on 0.6.x only. c43c04bf6 (a 1:1 call's camera at 30 fps) and c78f15cef (a camera that gives fewer than 30 fps filled up to 30 with its last picture, for a second at most after it stops) went to 0.6.3 through #897 and are in every 0.6 release since. They never reached main: the 0.6.3 merge into main (115cea05a) kept main's video sender without a word on the rate, and the 0.6.5 merge (88193514a) says only that the fill sender, which main never took, stays out. On main a camera slower than its send limit goes out at its own rate (Cadence::camera_fps), so a 15 fps camera is sent at 15, the case that reached the 99. #911's camera-off near 99 is only the safety net.
+What else 0.6.x's sender does that main's doesn't:
+- A 1:1 camera at 640x360, 30 fps, 800 kbit/s: main sends 1280x720 at 30 fps (600 kbit/s without a send-side estimate, up to 2500 with one), its own later design with the rate kept at 30. Not a loss.
+- A meeting's camera at 15 fps: main sends at 30 and the meeting's media processor asks for less (vdclc). Not a loss.
+- The fill: lost. It goes back to main in its own PR, for a 1:1 camera only, with the encoder set for the send limit while it fills, at most 1 s of repeats after the camera stops, no repeat counted as a new frame in Call health, a repeated picture's cost in bits measured, and 0.6.x's five tests under their old names.
+Live for #4 once it's built: linuxlt (its camera gives 16.5 fps in dim light), with the drawn test picture held at 15 fps, a 1:1 call to Teams desktop for 10 minutes.
 <!-- SECTION:NOTES:END -->
