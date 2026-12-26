@@ -1782,7 +1782,7 @@ Item {
                     Keys.onSpacePressed: e => { if (KeyPress.acts(e)) tabItem.press() }
                     // (The Menu key and Shift+F10: the right click's menu.)
                     Keys.onPressed: e => { if (tabItem.added && (e.key === Qt.Key_Menu || e.key === Qt.Key_F10 && e.modifiers === Qt.ShiftModifier)) { e.accepted = true; if (KeyPress.acts(e)) tabItem.contextMenu(0, tabItem.height) } }
-                    FocusRing {}
+                    FocusRing { th: root.th }
                     Accessible.role: Accessible.PageTab
                     Accessible.name: modelData[1]
                     Accessible.selected: on
@@ -1799,7 +1799,7 @@ Item {
                 property bool tabStop: true
                 Accessible.focusable: true
                 Keys.onPressed: e => root.pressKey(e, () => tabMoreMenu.open())
-                FocusRing {}
+                FocusRing { th: root.th }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("%1 more tabs.").arg(tabRow.hidden.length)
                 // (An added tab has its menu beside its row: Teams'
@@ -1835,7 +1835,7 @@ Item {
                 property bool tabStop: true
                 Accessible.focusable: true
                 Keys.onPressed: e => root.pressKey(e, () => root.addTabRequested(root.tabHome))
-                FocusRing {}
+                FocusRing { th: root.th }
                 ToolTip.visible: addTabHover.hovered
                 ToolTip.delay: 500
                 ToolTip.text: qsTr("Add a tab")
@@ -2643,7 +2643,7 @@ Item {
                         Keys.onSpacePressed: e => { if (KeyPress.acts(e)) invNotes.retryCommit() }
                         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) invNotes.retryCommit() }
                         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) invNotes.retryCommit() }
-                        FocusRing {}
+                        FocusRing { th: root.th }
                         Accessible.focusable: true
                         Accessible.role: Accessible.Button; Accessible.name: text; Accessible.onPressAction: invNotes.retryCommit()
                     }
@@ -2683,7 +2683,7 @@ Item {
                         property bool tabStop: true
                         Accessible.focusable: true
                         Keys.onPressed: e => root.pressKey(e, () => { root.noticeClosed = true; root.tabStep(1) })
-                        FocusRing {}
+                        FocusRing { th: root.th }
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Dismiss notice bar")
                     }
                 }
@@ -2768,7 +2768,7 @@ Item {
                     property bool tabStop: true
                     Accessible.focusable: true
                     Keys.onPressed: e => { if (e.key === Qt.Key_Down && (e.modifiers & Qt.AltModifier)) { calPickMenu.open(); e.accepted = true } else root.pressKey(e, () => calPickMenu.open()) }
-                    FocusRing {}
+                    FocusRing { th: root.th }
                     Accessible.role: Accessible.ComboBox
                     Accessible.name: calendarRow.picked ? qsTr("%1 (%2)").arg(calendarRow.picked.name).arg(root.mailbox) : ""
                     MenuPopup {
@@ -2863,7 +2863,7 @@ Item {
                         property bool tabStop: true
                         Accessible.focusable: true
                         Keys.onPressed: e => root.pressKey(e, () => { root.guests = root.guests.concat([{ name: "", email: "" }]) })
-                        FocusRing {}
+                        FocusRing { th: root.th }
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Add additional external guest")
                     }
                 }
@@ -3128,7 +3128,7 @@ Item {
                             Keys.onReturnPressed: e => { if (KeyPress.acts(e)) sugg.take() }
                             Keys.onEnterPressed: e => { if (KeyPress.acts(e)) sugg.take() }
                             Keys.onSpacePressed: e => { if (KeyPress.acts(e)) sugg.take() }
-                            FocusRing {}
+                            FocusRing { th: root.th }
                             Accessible.role: Accessible.Button
                             Accessible.name: text
                         }
@@ -3158,7 +3158,7 @@ Item {
                     property bool tabStop: root.repeatEditable
                     Accessible.focusable: root.repeatEditable
                     Keys.onPressed: e => { if (e.key === Qt.Key_Down && (e.modifiers & Qt.AltModifier)) { repeatMenu.open(); e.accepted = true } else root.pressKey(e, () => repeatMenu.open()) }
-                    FocusRing {}
+                    FocusRing { th: root.th }
                     Accessible.role: Accessible.ComboBox
                     Accessible.name: qsTr("Recurrence")
                     // (The chosen value apart from the name, as Teams' form
@@ -3230,7 +3230,7 @@ Item {
                         property bool tabStop: true
                         Accessible.focusable: true
                         Keys.onPressed: e => root.pressKey(e, () => { root.channel = null; root.markDirty(); channelInput.forceActiveFocus(Qt.TabFocusReason) })
-                        FocusRing {}
+                        FocusRing { th: root.th }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Remove channel")
                     }
@@ -3325,7 +3325,7 @@ Item {
                                 Keys.onReturnPressed: e => { if (KeyPress.acts(e)) locRemove.removeIt(true) }
                                 Keys.onEnterPressed: e => { if (KeyPress.acts(e)) locRemove.removeIt(true) }
                                 Keys.onSpacePressed: e => { if (KeyPress.acts(e)) locRemove.removeIt(true) }
-                                FocusRing {}
+                                FocusRing { th: root.th }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: locChip.modelData.room ? qsTr("Remove %1, availability %2").arg(locChip.modelData.name).arg(root.placeStatus(locChip.modelData)) : qsTr("Remove %1").arg(locChip.modelData.name)
                             }
@@ -3404,7 +3404,7 @@ Item {
                         property bool tabStop: true
                         Accessible.focusable: true
                         Keys.onPressed: e => root.pressKey(e, () => root.openPersonalOptions())
-                        FocusRing {}
+                        FocusRing { th: root.th }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Meeting options")
                         Accessible.onPressAction: root.openPersonalOptions()
@@ -3453,7 +3453,7 @@ Item {
                             property bool tabStop: true
                             Accessible.focusable: true
                             Keys.onPressed: e => { if (e.key === Qt.Key_Down && (e.modifiers & Qt.AltModifier)) { styleMenu.open(); e.accepted = true } else root.pressKey(e, () => styleMenu.open()) }
-                            FocusRing {}
+                            FocusRing { th: root.th }
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Rich style")
                             MenuPopup {
@@ -3572,7 +3572,7 @@ Item {
                     property bool tabStop: true
                     Accessible.focusable: true
                     Keys.onPressed: e => root.pressKey(e, () => root.addAgenda())
-                    FocusRing {}
+                    FocusRing { th: root.th }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Add an agenda")
                 }
@@ -4532,7 +4532,7 @@ Item {
             property bool tabStop: true
             Accessible.focusable: true
             Keys.onPressed: e => root.pressKey(e, () => root.togglePane())
-            FocusRing {}
+            FocusRing { th: root.th }
             Accessible.role: Accessible.Button
             Accessible.name: (root.existing ? qsTr("Tracking") : qsTr("Options")) + ", " + (root.paneShown ? qsTr("Visible", "calendar:k6nd3g73t") : qsTr("Hidden", "calendar:k3fucthaz"))
         }
@@ -5210,7 +5210,7 @@ Item {
                     Keys.onEnterPressed: e => { if (KeyPress.acts(e)) unitBox.openByKey() }
                     Keys.onSpacePressed: e => { if (KeyPress.acts(e)) unitBox.openByKey() }
                     Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted && KeyPress.acts(e)) unitBox.openByKey() }
-                    FocusRing {}
+                    FocusRing { th: root.th }
                     Accessible.focusable: true
                     Accessible.role: Accessible.ComboBox
                     Accessible.name: qsTr("Repeat unit")
@@ -5263,7 +5263,7 @@ Item {
                         // or Return switch the day the focus is on.)
                         Accessible.onPressAction: dayDot.toggle()
                         Accessible.onToggleAction: dayDot.toggle()
-                        FocusRing { radius: 18 }
+                        FocusRing { th: root.th; radius: 18 }
                         Accessible.focusable: true
                         Accessible.role: Accessible.CheckBox
                         Accessible.name: root.dayLabels[index]
@@ -5296,7 +5296,7 @@ Item {
                     Keys.onEnterPressed: e => { if (KeyPress.acts(e)) endPicker.openByKey() }
                     Keys.onSpacePressed: e => { if (KeyPress.acts(e)) endPicker.openByKey() }
                     Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted && KeyPress.acts(e)) endPicker.openByKey() }
-                    FocusRing {}
+                    FocusRing { th: root.th }
                     Accessible.focusable: true
                     Accessible.role: Accessible.Button
                     Accessible.name: recDialog.end ? qsTr("End date, %1").arg(root.fmtDate(recDialog.end)) : qsTr("End date")
@@ -5610,18 +5610,19 @@ Item {
     // #BDBDBD edge.
     component OutlookButton: Rectangle {
         id: ob
+        readonly property Theme th: theme
         property string icon
         property string label
         property bool primary: false
         signal clicked()
         width: obRow.implicitWidth + 33.33; height: 32; radius: 4
-        color: primary ? (obh.hovered ? theme.brandHover : theme.brandFill) : (obh.hovered ? theme.rowHover : theme.surface)
-        border.width: 0.67; border.color: primary ? theme.brandFill : theme.pick("#BDBDBD", "#666666", "#FFFFFF")
+        color: primary ? (obh.hovered ? ob.th.brandHover : ob.th.brandFill) : (obh.hovered ? ob.th.rowHover : ob.th.surface)
+        border.width: 0.67; border.color: primary ? ob.th.brandFill : ob.th.pick("#BDBDBD", "#666666", "#FFFFFF")
         Row {
             id: obRow
             anchors.centerIn: parent; spacing: 8
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: ob.icon; size: 20; color: theme.onFill(ob, ob.primary ? "white" : theme.textSecondary) }
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ob.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ob, ob.primary ? "white" : theme.textSecondary) }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: ob.icon; size: 20; color: ob.th.onFill(ob, ob.primary ? "white" : ob.th.textSecondary) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ob.label; font.family: ob.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: ob.th.onFill(ob, ob.primary ? "white" : ob.th.textSecondary) }
         }
         HoverHandler { id: obh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ob.clicked() }
@@ -5634,7 +5635,7 @@ Item {
         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) ob.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) ob.clicked() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e)) ob.clicked() }
-        FocusRing { visible: ob.activeFocus && ob.ring }
+        FocusRing { th: ob.th; visible: ob.activeFocus && ob.ring }
         Accessible.role: Accessible.Button
         Accessible.name: ob.label
     }
@@ -5737,7 +5738,7 @@ Item {
                 Keys.onEnterPressed: e => { if (KeyPress.acts(e)) respBox.openByKey() }
                 Keys.onSpacePressed: e => { if (KeyPress.acts(e)) respBox.openByKey() }
                 Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted && KeyPress.acts(e)) respBox.openByKey() }
-                FocusRing {}
+                FocusRing { th: root.th }
                 Accessible.focusable: true
                 Accessible.role: Accessible.ComboBox
                 Accessible.name: qsTr("Response")
@@ -6934,18 +6935,19 @@ Item {
     // at the right (greyed: #F0F0F0 with a #BDBDBD knob).
     component OutlookSwitch: Rectangle {
         id: osw
+        readonly property Theme th: theme
         property bool on: false
         property bool enabledState: true
         property string accessible
         signal toggled()
         width: 40; height: 20; radius: 10
-        color: osw.on ? (osw.enabledState ? theme.checkedFill : theme.pick("#F0F0F0", "#3D3D3D", "#000000")) : "transparent"
+        color: osw.on ? (osw.enabledState ? osw.th.checkedFill : osw.th.pick("#F0F0F0", "#3D3D3D", "#000000")) : "transparent"
         border.width: osw.on ? 0 : 0.67
-        border.color: osw.enabledState ? theme.textSecondary : theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+        border.color: osw.enabledState ? osw.th.textSecondary : osw.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
         Rectangle {
             x: osw.on ? 23 : 3; anchors.verticalCenter: parent.verticalCenter
             width: 14; height: 14; radius: 7
-            color: !osw.enabledState ? theme.disabled : osw.on ? theme.onFill(osw, "white") : theme.textSecondary
+            color: !osw.enabledState ? osw.th.disabled : osw.on ? osw.th.onFill(osw, "white") : osw.th.textSecondary
         }
         HoverHandler { enabled: osw.enabledState; cursorShape: Qt.PointingHandCursor }
         // ReleaseWithinBounds: the click is the switch's alone, not also its
@@ -6962,7 +6964,7 @@ Item {
         Keys.onReturnPressed: e => { if (KeyPress.acts(e, osw.enabledState)) osw.toggled() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e, osw.enabledState)) osw.toggled() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e, osw.enabledState)) osw.toggled() }
-        FocusRing { radius: 12; visible: osw.activeFocus && osw.ring }
+        FocusRing { th: osw.th; radius: 12; visible: osw.activeFocus && osw.ring }
         Accessible.role: Accessible.CheckBox
         Accessible.name: osw.accessible
         Accessible.checked: osw.on
@@ -7456,14 +7458,6 @@ Item {
         FluentIcon { visible: !!fr.icon; x: root.outlookPage ? 18 : 38; y: Math.min(fr.height, root.outlookPage ? 40 : 32) / 2 - 10; name: fr.icon; size: 20; color: theme.textSecondary }
         Item { id: slot; x: root.outlookPage ? 52 : 74; width: fr.width - (root.outlookPage ? 52 : 74); height: fr.height }
     }
-    // The keyboard's focus outline on a stop (as FormButton's): 2 px,
-    // 2 outside it, shown while it has the focus (TASK-1095).
-    component FocusRing: Rectangle {
-        anchors.fill: parent; anchors.margins: -2
-        radius: 6
-        color: "transparent"; border.width: 2; border.color: theme.text
-        visible: !!parent && parent.activeFocus
-    }
     // Teams' filled input: #F5F5F5, radius 4, a 2 px brand line when focused.
     component FieldBox: Rectangle {
         id: fb
@@ -7476,16 +7470,17 @@ Item {
     // Enter, Return or Space press once, with the focus ring (TASK-0857.03).
     component DialogClose: Item {
         id: dc
+        readonly property Theme th: theme
         signal clicked()
         width: 24; height: 28
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.textStrong }
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: dc.th.textStrong }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: dc.clicked() }
         activeFocusOnTab: true
         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) dc.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dc.clicked() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dc.clicked() }
-        FocusRing {}
+        FocusRing { th: dc.th }
         Accessible.focusable: true
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Close")
@@ -7541,8 +7536,9 @@ Item {
     // A command bar button: icon, label (14), an optional chevron.
     component BarButton2: Rectangle {
         id: bb
+        readonly property Theme th: theme
         property string icon: ""
-        property color iconColor: theme.textSecondary
+        property color iconColor: bb.th.textSecondary
         property string label
         property string accessible: ""
         property bool chevron: false
@@ -7554,22 +7550,22 @@ Item {
         property bool enabledState: true
         signal clicked()
         width: bbRow.implicitWidth + 18; height: 40; radius: 4
-        color: bbHover.hovered ? theme.rowHover : "transparent"
+        color: bbHover.hovered ? bb.th.rowHover : "transparent"
         Row {
             id: bbRow
             x: 9; anchors.verticalCenter: parent.verticalCenter
             spacing: 6
-            FluentIcon { visible: !!bb.icon; anchors.verticalCenter: parent.verticalCenter; name: bb.icon; size: bb.strong ? 16 : 20; color: theme.onFill(bb, bb.strong ? theme.brandLink : bb.iconColor) }
+            FluentIcon { visible: !!bb.icon; anchors.verticalCenter: parent.verticalCenter; name: bb.icon; size: bb.strong ? 16 : 20; color: bb.th.onFill(bb, bb.strong ? bb.th.brandLink : bb.iconColor) }
             Text {
                 visible: !!bb.label
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: bb.label
-                font.family: theme.font; font.pixelSize: 14; font.weight: bb.strong || bb.checked ? Font.DemiBold : Font.Normal
-                color: theme.onFill(bb, !bb.enabledState ? theme.disabled : bb.strong ? theme.brandLink : theme.textSecondary)
+                font.family: bb.th.font; font.pixelSize: 14; font.weight: bb.strong || bb.checked ? Font.DemiBold : Font.Normal
+                color: bb.th.onFill(bb, !bb.enabledState ? bb.th.disabled : bb.strong ? bb.th.brandLink : bb.th.textSecondary)
             }
-            FluentIcon { visible: bb.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 16; color: theme.onFill(bb, bb.enabledState ? theme.textSecondary : theme.disabled) }
-            FluentIcon { visible: bb.checked; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-12"; size: 12; color: theme.onFill(bb, theme.brand) }
+            FluentIcon { visible: bb.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 16; color: bb.th.onFill(bb, bb.enabledState ? bb.th.textSecondary : bb.th.disabled) }
+            FluentIcon { visible: bb.checked; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-12"; size: 12; color: bb.th.onFill(bb, bb.th.brand) }
         }
         HoverHandler { id: bbHover; enabled: bb.enabledState; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: bb.enabledState; onTapped: bb.clicked() }
@@ -7579,7 +7575,7 @@ Item {
         Keys.onEnterPressed: e => { if (KeyPress.acts(e, bb.enabledState)) bb.clicked() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e, bb.enabledState)) bb.clicked() }
         Keys.onDownPressed: e => { e.accepted = bb.chevron && !!(e.modifiers & Qt.AltModifier); if (e.accepted) bb.clicked() }
-        FocusRing {}
+        FocusRing { th: bb.th }
         Accessible.role: Accessible.Button
         Accessible.name: bb.accessible || bb.label
         Accessible.checkable: bb.toggle
@@ -7690,14 +7686,15 @@ Item {
     }
     component LinkButton: Text {
         id: lb
+        readonly property Theme th: theme
         property string label
         property bool bold: false
         signal clicked()
         textFormat: Text.PlainText
         text: lb.label
-        font.family: theme.font; font.pixelSize: 14; font.weight: lb.bold ? Font.DemiBold : Font.Normal
+        font.family: lb.th.font; font.pixelSize: 14; font.weight: lb.bold ? Font.DemiBold : Font.Normal
         font.underline: lbHover.hovered
-        color: theme.brandLink
+        color: lb.th.brandLink
         HoverHandler { id: lbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: lb.clicked() }
         property bool tabStop: true
@@ -7705,7 +7702,7 @@ Item {
         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) lb.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) lb.clicked() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e)) lb.clicked() }
-        FocusRing {}
+        FocusRing { th: lb.th }
         Accessible.role: Accessible.Link
         Accessible.name: lb.label
     }
@@ -7713,17 +7710,18 @@ Item {
     // All day / Send personal invites (white with a grey ring).
     component SwitchBox: Rectangle {
         id: sw
+        readonly property Theme th: theme
         property bool on: false
         property bool outline: false
         property string accessible
         signal toggled()
         width: 40; height: 20; radius: 10
-        color: on ? theme.checkedFill : theme.surface
-        border.color: on ? "transparent" : theme.textSecondary
+        color: on ? sw.th.checkedFill : sw.th.surface
+        border.color: on ? "transparent" : sw.th.textSecondary
         Rectangle {
             x: sw.on ? sw.width - 17 : 3; anchors.verticalCenter: parent.verticalCenter
             width: 14; height: 14; radius: 7
-            color: sw.on ? theme.onFill(sw, "white") : theme.textSecondary
+            color: sw.on ? sw.th.onFill(sw, "white") : sw.th.textSecondary
             Behavior on x { NumberAnimation { duration: 100 } }
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -7733,7 +7731,7 @@ Item {
         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) sw.toggled() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) sw.toggled() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e)) sw.toggled() }
-        FocusRing { radius: 12 }
+        FocusRing { th: sw.th; radius: 12 }
         Accessible.role: Accessible.CheckBox
         Accessible.name: sw.accessible
         Accessible.checked: sw.on
@@ -7745,6 +7743,7 @@ Item {
     // under it, then a 30 wide ✕ (11 px).
     component FieldPersonChip: Item {
         id: fpc
+        readonly property Theme th: theme
         property string name
         property string mail
         property string status
@@ -7757,14 +7756,14 @@ Item {
             id: fpcPill
             x: 8; y: 5; height: 34; radius: 15
             width: 44 + Math.ceil(Math.max(fpcName.implicitWidth, fpcStatus.visible ? fpcStatus.implicitWidth : 0)) + 1 + (fpc.removable ? 30 : 11)
-            color: theme.surface
+            color: fpc.th.surface
             Avatar { x: 0; y: 0; size: 32; name: fpc.name }
-            Text { id: fpcName; x: 44; y: 1; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: fpc.name; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
-            Text { id: fpcStatus; visible: !!fpc.status; x: 44; y: 15; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: fpc.status; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: fpc.statusColor }
+            Text { id: fpcName; x: 44; y: 1; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: fpc.name; font.family: fpc.th.font; font.pixelSize: 12; color: fpc.th.textStrong }
+            Text { id: fpcStatus; visible: !!fpc.status; x: 44; y: 15; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: fpc.status; font.family: fpc.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: fpc.statusColor }
             Item {
                 visible: fpc.removable
                 anchors.right: parent.right; width: 30; height: parent.height
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 11; color: theme.text }
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 11; color: fpc.th.text }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: fpc.remove(false) }
                 property bool tabStop: true
@@ -7772,7 +7771,7 @@ Item {
                 Keys.onReturnPressed: e => { if (KeyPress.acts(e)) fpc.remove(true) }
                 Keys.onEnterPressed: e => { if (KeyPress.acts(e)) fpc.remove(true) }
                 Keys.onSpacePressed: e => { if (KeyPress.acts(e)) fpc.remove(true) }
-                FocusRing {}
+                FocusRing { th: fpc.th }
                 Accessible.role: Accessible.Button
                 Accessible.name: fpc.status ? qsTr("Remove %1, availability %2").arg(fpc.name).arg(fpc.status) : qsTr("Remove %1").arg(fpc.name)
             }
@@ -7784,6 +7783,7 @@ Item {
     // availability (10/600), a dismiss.
     component PersonChip: Rectangle {
         id: pc
+        readonly property Theme th: theme
         property string name
         property string mail
         property string status
@@ -7793,7 +7793,7 @@ Item {
         signal remove(bool byKey)
         width: pcRow.implicitWidth + (removable ? 34 : 12); height: 42; radius: 4
         color: "transparent"
-        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 36; radius: 18; color: theme.surface }
+        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 36; radius: 18; color: pc.th.surface }
         Row {
             id: pcRow
             x: 2; anchors.verticalCenter: parent.verticalCenter
@@ -7801,15 +7801,15 @@ Item {
             Avatar { anchors.verticalCenter: parent.verticalCenter; size: 32; name: pc.name }
             Column {
                 anchors.verticalCenter: parent.verticalCenter
-                Text { textFormat: Text.PlainText; text: pc.name; font.family: theme.font; font.pixelSize: 12; color: theme.text }
-                Text { visible: !!pc.status; textFormat: Text.PlainText; text: pc.status; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: pc.statusColor }
+                Text { textFormat: Text.PlainText; text: pc.name; font.family: pc.th.font; font.pixelSize: 12; color: pc.th.text }
+                Text { visible: !!pc.status; textFormat: Text.PlainText; text: pc.status; font.family: pc.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: pc.statusColor }
             }
         }
         Item {
             visible: pc.removable
             anchors.right: parent.right; anchors.rightMargin: 6
             width: 20; height: parent.height
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 12; color: theme.textSecondary }
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 12; color: pc.th.textSecondary }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: pc.remove(false) }
             property bool tabStop: true
@@ -7817,7 +7817,7 @@ Item {
             Keys.onReturnPressed: e => { if (KeyPress.acts(e)) pc.remove(true) }
             Keys.onEnterPressed: e => { if (KeyPress.acts(e)) pc.remove(true) }
             Keys.onSpacePressed: e => { if (KeyPress.acts(e)) pc.remove(true) }
-            FocusRing {}
+            FocusRing { th: pc.th }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Remove %1").arg(pc.name)
         }
@@ -7860,13 +7860,14 @@ Item {
     }
     component FmtButton: Rectangle {
         id: fbt
+        readonly property Theme th: theme
         property string icon
         property string tip
         property bool enabledState: true
         signal clicked()
         width: 32; height: 32; radius: 4
-        color: fbtHover.hovered ? theme.rowHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: fbt.icon; size: 16; color: theme.onFill(fbt, fbt.enabledState ? theme.textStrong : theme.disabled) }
+        color: fbtHover.hovered ? fbt.th.rowHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: fbt.icon; size: 16; color: fbt.th.onFill(fbt, fbt.enabledState ? fbt.th.textStrong : fbt.th.disabled) }
         HoverHandler { id: fbtHover; enabled: fbt.enabledState; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: fbt.enabledState; onTapped: fbt.clicked() }
         property bool tabStop: fbt.enabledState
@@ -7874,7 +7875,7 @@ Item {
         Keys.onReturnPressed: e => { if (KeyPress.acts(e, fbt.enabledState)) fbt.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e, fbt.enabledState)) fbt.clicked() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e, fbt.enabledState)) fbt.clicked() }
-        FocusRing {}
+        FocusRing { th: fbt.th }
         ToolTip.visible: fbtHover.hovered
         ToolTip.text: fbt.tip
         ToolTip.delay: 600
@@ -7919,6 +7920,7 @@ Item {
     // The Options pane's dropdowns: 244 x 32, white with a #D1D1D1 border.
     component PaneDropdown: Rectangle {
         id: pd
+        readonly property Theme th: theme
         /// Tab out of its menu: MenuPopup's tabOut.
         property var tabOut: null
         property string value
@@ -7927,9 +7929,9 @@ Item {
         property string accessible
         signal chosen(string value)
         width: 244; height: 32; radius: 4
-        color: theme.surface; border.color: theme.stroke
-        Text { id: pdText; x: 12; width: parent.width - 44; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: (pd.options.find(o => o[0] === pd.value) || [pd.value, pd.value])[1]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.textSecondary }
+        color: pd.th.surface; border.color: pd.th.stroke
+        Text { id: pdText; x: 12; width: parent.width - 44; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: (pd.options.find(o => o[0] === pd.value) || [pd.value, pd.value])[1]; font.family: pd.th.font; font.pixelSize: 14; color: pd.th.text }
+        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: pd.th.textSecondary }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pdMenu.open() }
         property bool tabStop: true
@@ -7938,7 +7940,7 @@ Item {
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) pdMenu.open() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e)) pdMenu.open() }
         Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted) pdMenu.open() }
-        FocusRing {}
+        FocusRing { th: pd.th }
         Accessible.role: Accessible.ComboBox
         Accessible.name: pd.accessible
         Accessible.description: pdText.text
