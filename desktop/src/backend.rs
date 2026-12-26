@@ -17610,6 +17610,13 @@ fn seed_roster(
             let Some(named_since) = named_since.filter(|_| same_call) else {
                 return;
             };
+            // (Its names noted for the masking first, everyone's: the real
+            // ones go below for an attendee, and someone an update named
+            // meanwhile is filtered out, but names only add to what is
+            // masked; Codex.)
+            if calling::note_call_names_of(&people) {
+                calling::remask_call_views();
+            }
             // (Not a presenter now: the list's real names go; Codex.)
             let mut people = people;
             teams_cli::calling::roster::list_names_for_role(
@@ -17922,6 +17929,10 @@ async fn catch_up_roster(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
             return;
         };
         let me = core_user_mri().to_ascii_lowercase();
+        // (Its names noted for the masking first, as seed_roster's are.)
+        if calling::note_call_names_of(&people) {
+            calling::remask_call_views();
+        }
         // (Not a presenter now: the list's real names go; Codex.)
         let mut people = people;
         teams_cli::calling::roster::list_names_for_role(&this.rust().roster, &me, &mut people);

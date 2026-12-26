@@ -331,6 +331,60 @@ pub(crate) fn learn_names_shown(mask: Mask, shown: &HashMap<String, Vec<String>>
     learned(before, mask)
 }
 
+/// The names `people` (id, name) give the joined call's people in
+/// `thread`, noted before anything filters or drops them: a participant
+/// list's answer (its names, real ones included, for people a newer
+/// update named meanwhile too, and before a list for an attendee loses
+/// its real names), and an update's before a demotion drops its real
+/// names. The call's masking learns them as the pre-join's are learned
+/// ([`learn_names_shown`], in [`set`]): each whose person it hides goes
+/// out of the text (Codex). True when a name was new: the call's views
+/// are to be masked again.
+pub(crate) fn note_call_names<'a>(
+    thread: &str,
+    people: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> bool {
+    if thread.is_empty() {
+        return false;
+    }
+    let mut s = state();
+    if !s
+        .call_names
+        .as_ref()
+        .is_some_and(|(t, _)| t.eq_ignore_ascii_case(thread))
+    {
+        s.call_names = Some((thread.to_string(), HashMap::new()));
+    }
+    let Some((_, names)) = s.call_names.as_mut() else {
+        return false;
+    };
+    let mut new = false;
+    for (id, n) in people {
+        let id = canon(id);
+        if n.is_empty() || id.is_empty() || names.get(&id).is_some_and(|l| l.iter().any(|x| x == n))
+        {
+            continue;
+        }
+        note_name(names, &id, n);
+        new = true;
+    }
+    new
+}
+
+/// A person's names to note before anything drops them, the real one
+/// first ([`note_name`]'s first place): their real name given you, then
+/// the name beside it unless it is the generic one of a hidden identity.
+pub(crate) fn names_given<'a>(
+    unmasked: Option<&'a str>,
+    name: &'a str,
+    identity_masked: bool,
+) -> impl Iterator<Item = &'a str> {
+    unmasked
+        .into_iter()
+        .chain((!identity_masked).then_some(name))
+        .filter(|n| !n.is_empty())
+}
+
 /// The most names kept for one person ([`Mask::names_by_id`]). (Someone
 /// first seen hidden, whose real name you're given only later, as a new
 /// presenter, has the generic name first: only their own further renames
@@ -2162,6 +2216,11 @@ struct State {
     /// joining, or in the call), the meeting's masking starts from it, so
     /// the people it hid who left meanwhile stay hidden (TASK-0901, Codex).
     lifted: Vec<(String, Mask)>,
+    /// The names the joined call's people were given you before anything
+    /// filtered or dropped them ([`note_call_names`]): the call's thread
+    /// and the names by person, as [`note_name`] keeps them. This run
+    /// only; another thread's call starts them again.
+    call_names: Option<(String, HashMap<String, Vec<String>>)>,
 }
 
 impl State {
@@ -2196,6 +2255,7 @@ static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
         bare_before: None,
         known: false,
         lifted: Vec::new(),
+        call_names: None,
     })
 });
 
@@ -3023,6 +3083,15 @@ pub(crate) fn set(mut mask: Mask) -> bool {
             .cloned()
             .or_else(|| s.kept.get(&key).cloned())
             .or_else(|| s.take_lifted(&key));
+        // (The names the call's people were given you, as the pre-join's
+        // are learned: note_call_names; Codex.)
+        if let Some((_, names)) = s
+            .call_names
+            .as_ref()
+            .filter(|(t, _)| t.eq_ignore_ascii_case(&mask.thread))
+        {
+            mask = learn_names_shown(mask, names);
+        }
         if let Some(before) = before {
             mask = learned(before, mask);
         }
@@ -3295,6 +3364,7 @@ pub(crate) fn forget() {
     s.known = false;
     s.bare_before = None;
     s.lifted.clear();
+    s.call_names = None;
     drop(s);
     PREJOIN_ASKED
         .lock()

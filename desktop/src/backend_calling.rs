@@ -1768,6 +1768,19 @@ pub(crate) fn raw_transcript() -> std::sync::MutexGuard<'static, String> {
     raw(&RAW_TRANSCRIPT)
 }
 
+/// `people`'s names noted for the joined call's masking before anything
+/// drops or filters them (identity_mask::note_call_names): true when one
+/// was new.
+pub(crate) fn note_call_names_of(people: &[teams_cli::calling::roster::Participant]) -> bool {
+    identity_mask::note_call_names(
+        call_thread_id().to_string().as_str(),
+        people.iter().flat_map(|p| {
+            identity_mask::names_given(p.unmasked_name.as_deref(), &p.name, p.identity_masked)
+                .map(move |n| (p.id.as_str(), n))
+        }),
+    )
+}
+
 /// The meeting's masking (identity_mask) from the roster as the backend
 /// made it and whether the meeting masks identities, and every view of
 /// the call that names people published again through it: the roster
@@ -1939,15 +1952,29 @@ impl PrejoinMasking {
         self
     }
 
-    /// The real names `people` give for others (unmasked_name), noted
-    /// ([`Self::shown`]) before anything takes them out.
-    fn note_shown(&mut self, people: &[teams_cli::calling::roster::Participant]) {
+    /// The names `people` give for others (their real names, and the
+    /// names beside identities not hidden: a participant list's name is
+    /// one), noted ([`Self::shown`]) before anything takes them out or
+    /// filters them (identity_mask::names_given; Codex). True when one
+    /// was new.
+    fn note_shown(&mut self, people: &[teams_cli::calling::roster::Participant]) -> bool {
+        let mut new = false;
         for p in people {
-            let Some(n) = p.unmasked_name.as_deref().filter(|n| !n.is_empty()) else {
-                continue;
-            };
-            identity_mask::note_name(&mut self.shown, &p.id.to_ascii_lowercase(), n);
+            let id = p.id.to_ascii_lowercase();
+            for n in
+                identity_mask::names_given(p.unmasked_name.as_deref(), &p.name, p.identity_masked)
+            {
+                if !self
+                    .shown
+                    .get(&id)
+                    .is_some_and(|l| l.iter().any(|x| x == n))
+                {
+                    identity_mask::note_name(&mut self.shown, &id, n);
+                    new = true;
+                }
+            }
         }
+        new
     }
 
     /// A call event of the preheated meeting (`v`, its text `json`) for
@@ -1998,13 +2025,15 @@ impl PrejoinMasking {
     /// presenter now (made an attendee while it was asked for; by the
     /// roster's word, else the list's, else not known), its real names go
     /// first, as the joined call's do (roster::list_names_for_role; Codex).
-    /// True when it changed the roster.
+    /// Its names are noted first, everyone's: the filter keeps an older
+    /// answer from undoing newer state, but names only add to what is
+    /// masked (Codex). True when it changed the roster or noted a name.
     pub(crate) fn answered(
         &mut self,
         mut list: Vec<teams_cli::calling::roster::Participant>,
         me: &str,
     ) -> bool {
-        self.note_shown(&list);
+        let noted = self.note_shown(&list);
         if teams_cli::calling::roster::list_names_for_role(&self.roster, me, &mut list) {
             tracing::info!("pre-join: no presenter now; the participant list's real names go");
         }
@@ -2014,7 +2043,7 @@ impl PrejoinMasking {
             .filter(|p| !since.contains(&p.id.to_ascii_lowercase()))
             .collect();
         if fresh.is_empty() {
-            return false;
+            return noted;
         }
         self.apply_roster(fresh, me);
         true
@@ -11299,6 +11328,9 @@ impl qobject::CallBackend {
         }
         let viewer = core_user_mri();
         let before = teams_cli::calling::roster::role_of(&roster, &viewer);
+        // (Their names noted for the masking first: a demotion below drops
+        // the real ones; Codex.)
+        note_call_names_of(&delta);
         teams_cli::calling::roster::apply(&mut roster, delta);
         // Demoted to attendee: the real names given while privileged go
         // (Codex).

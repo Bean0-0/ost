@@ -823,6 +823,7 @@ fn the_starts_masks_are_known_only_when_read_for_the_account() {
         known: false,
         bare_before: None,
         lifted: Vec::new(),
+        call_names: None,
     };
     own(&mut s, "a".into(), Some(&path));
     assert!(s.known);
@@ -7774,6 +7775,132 @@ fn a_list_asked_for_as_a_presenter_shows_no_real_name_after_a_demotion() {
     );
 }
 
+/// A participant list's answer as `OutgoingCall::participants_from` makes
+/// it: each person (id, display name, whether hidden, real name) named
+/// by the list alone.
+fn list_answer(
+    people: &[(&str, &str, bool, &str)],
+) -> Vec<teams_cli::calling::roster::Participant> {
+    let mut map = serde_json::Map::new();
+    for (id, name, masked, real) in people {
+        let mut details = json!({ "displayName": name });
+        if !real.is_empty() {
+            details["nonMaskedDisplayName"] = json!(real);
+        }
+        map.insert(
+            id.to_string(),
+            json!({ "state": "active", "meetingRole": "attendee", "isIdentityMasked": masked, "details": details }),
+        );
+    }
+    let v =
+        json!({ "callAgentPath": "conversation/rosterUpdate/", "body": { "participants": map } });
+    let mut list = teams_cli::calling::roster::roster_delta(&v.to_string()).unwrap();
+    for p in &mut list {
+        p.listed_only = true;
+    }
+    list
+}
+
+/// Codex: someone an update names while the participant list is asked
+/// for is filtered out of its answer (older state mustn't undo newer),
+/// but the names it gives them are learned all the same: an attendee
+/// whose roster names Ann only as hidden, then whose list says "Ann
+/// Lee", has "Ann Lee" out of the text. The answer counts as a change
+/// when it only gave names (the masking is kept again), and a real name
+/// the list gives an attendee is learned before it is dropped. Made-up
+/// names.
+#[test]
+fn a_participant_lists_names_are_learned_whatever_its_filter_drops() {
+    use crate::backend::calling::{PrejoinMaskStep, PrejoinMasking};
+    let shows = |m: &PrejoinMasking, how: &str, t: &str| {
+        let Some(PrejoinMaskStep::Keep(_, _, people, shown)) = m.step(ME) else {
+            panic!("{how}: an attendee: masked");
+        };
+        let list = people.as_array().cloned().unwrap_or_default();
+        let mask = learn_names_shown(
+            mask_of(true, &list, ME, THREAD, "Attendee", "Attendee (%1)"),
+            &shown,
+        );
+        let mut v = json!({ "text": t });
+        mask.scrub(&mut v, false);
+        v["text"].as_str().unwrap_or_default().to_string()
+    };
+    let start = || {
+        let mut m = PrejoinMasking::new(THREAD, "0", Some(true), Vec::new());
+        let (v, j) = prejoin_roster(&[(ME, "attendee", false, ""), (ANN, "attendee", true, "")]);
+        assert!(m.note(&v, &j, ME));
+        m.asked();
+        // (An update names Ann, hidden, while the list is asked for.)
+        let (v, j) = prejoin_roster(&[(ANN, "attendee", true, "")]);
+        m.note(&v, &j, ME);
+        m
+    };
+    // Only Ann in the answer: nothing of it is applied, yet it changed
+    // what is masked.
+    let mut m = start();
+    assert!(
+        m.answered(list_answer(&[(ANN, "Ann Lee", false, "")]), ME),
+        "names only: published"
+    );
+    assert_eq!(
+        shows(&m, "names only", "Hi Ann Lee"),
+        "Hi Attendee",
+        "names only: the list's name"
+    );
+    // Ann and someone the list alone names: the same.
+    let mut m = start();
+    assert!(m.answered(
+        list_answer(&[(ANN, "Ann Lee", false, ""), (BOB, "Bob Ray", false, "")]),
+        ME
+    ));
+    assert_eq!(
+        shows(&m, "with another", "Hi Ann Lee"),
+        "Hi Attendee",
+        "with another: the list's name"
+    );
+    // A real name the list gives an attendee: learned before it goes.
+    let mut m = start();
+    m.answered(list_answer(&[(ANN, "Attendee", true, "Ann Lee")]), ME);
+    assert_eq!(
+        shows(&m, "order", "Hi Ann Lee"),
+        "Hi Attendee",
+        "order: the list's real name"
+    );
+}
+
+/// The same in a joined call: the names its lists and updates give
+/// (note_call_names, before anything filters or drops them) are learned
+/// by the call's masking when it is made again (set), and only a new
+/// name asks for that.
+#[test]
+fn a_joined_calls_names_are_learned_by_its_masking() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let roster = [
+        json!({ "id": ME, "name": "Me Self", "role": "attendee" }),
+        json!({ "id": ANN, "name": "Attendee", "role": "attendee", "identity_masked": true }),
+    ];
+    let of = || mask_of(true, &roster, ME, THREAD, "Attendee", "Attendee (%1)");
+    let shows = |t: &str| {
+        let msg = json!([{ "sender_mri": PRESENTER, "chat_id": THREAD, "text": t }]).to_string();
+        serde_json::from_str::<Value>(&scrub_chat_json(THREAD, &msg)).unwrap()[0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+    set(of());
+    assert!(note_call_names(THREAD, [(ANN, "Ann Lee")]), "a new name");
+    assert!(
+        !note_call_names(THREAD, [(ANN, "Ann Lee")]),
+        "the same again"
+    );
+    assert!(set(of()), "the masking made again changed");
+    assert_eq!(shows("Hi Ann Lee"), "Hi Attendee", "call: the list's name");
+    // (Another call's thread starts them again.)
+    assert!(note_call_names("19:other@thread.v2", [(ANN, "Ann Lee")]));
+    forget();
+}
+
 /// The joined call's participant lists (seed_roster's, and the one read
 /// after the push address changed) go through the same rule before they
 /// are applied.
@@ -7783,6 +7910,16 @@ fn the_joined_calls_lists_lose_their_real_names_unless_you_present() {
     let seed = &backend[backend.find("fn seed_roster(").unwrap()..];
     let strip = seed.find("list_names_for_role(").unwrap();
     assert!(strip < seed.find("roster::list_additions(").unwrap());
+    // (Its names noted for the masking before the real ones go and the
+    // filter drops anyone: Codex.)
+    let noted = seed
+        .find("note_call_names_of(&people)")
+        .expect("seed_roster notes the list's names");
+    assert!(noted < strip, "seed_roster: noted before the real names go");
+    assert!(
+        seed[noted..strip].contains("remask_call_views()"),
+        "seed_roster: masked again when a name was new"
+    );
     let reread = backend.find("roster::list_changes(").unwrap();
     let strip = backend[..reread].rfind("list_names_for_role(").unwrap();
     assert!(
@@ -7790,6 +7927,21 @@ fn the_joined_calls_lists_lose_their_real_names_unless_you_present() {
         "the list read after the push address changed"
     );
     assert!(!backend[strip..reread].contains("\nfn "));
+    let noted = backend[..strip]
+        .rfind("note_call_names_of(&people)")
+        .unwrap();
+    assert!(
+        !backend[noted..strip].contains("\nfn "),
+        "the list read after the push address changed: noted before the real names go"
+    );
+    // (An update's names too, before a demotion drops the real ones.)
+    let calling = include_str!("backend_calling.rs");
+    let apply = &calling[calling.find("pub(super) fn apply_roster(").unwrap()..];
+    let noted = apply
+        .find("note_call_names_of(&delta)")
+        .expect("apply_roster notes the update's names");
+    assert!(noted < apply.find("roster::apply(&mut roster, delta)").unwrap());
+    assert!(noted < apply.find("drop_unmasked_if_demoted(").unwrap());
 }
 
 fn channel_shows(text: &str) -> String {
