@@ -8112,9 +8112,10 @@ impl qobject::ChatBackend {
         // (Named back with its answer.)
         let asked = (target.clone(), text.clone());
         let qt = self.qt_thread();
-        // (A refusal's restart waits for it, SEND_HOLD_MAX at most:
-        // until its answer is shown, or what was sent is back, TASK-1188.)
-        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Send);
+        // (A refusal's restart waits for it until its answer is shown, or
+        // what was sent is back: SEND_HOLD_MAX into the wait at most,
+        // TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -8554,9 +8555,10 @@ impl qobject::ChatBackend {
             session: teams_cli::auth::session(),
             ..b
         });
-        // (A refusal's restart waits for it, SEND_HOLD_MAX at most:
-        // until its answer is shown, or what was sent is back, TASK-1188.)
-        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Send);
+        // (A refusal's restart waits for it until its answer is shown, or
+        // what was sent is back: SEND_HOLD_MAX into the wait at most,
+        // TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);
         runtime().spawn(async move {
             let changed = chat_id.clone();
             let result = match TeamsClient::new().await {
@@ -10247,9 +10249,10 @@ impl qobject::ChatBackend {
         );
         let went_to = o.conversation_id.clone();
         let qt = self.qt_thread();
-        // (A refusal's restart waits for it, SEND_HOLD_MAX at most:
-        // until its answer is shown, or what was sent is back, TASK-1188.)
-        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Send);
+        // (A refusal's restart waits for it until its answer is shown, or
+        // what was sent is back: SEND_HOLD_MAX into the wait at most,
+        // TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);
         runtime().spawn(async move {
             let mut o = o;
             let result = async {
@@ -10309,9 +10312,10 @@ impl qobject::ChatBackend {
         back: Option<RichBack>,
     ) {
         let qt = self.qt_thread();
-        // (A refusal's restart waits for it, SEND_HOLD_MAX at most:
-        // until its answer is shown, or what was sent is back, TASK-1188.)
-        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Send);
+        // (A refusal's restart waits for it until its answer is shown, or
+        // what was sent is back: SEND_HOLD_MAX into the wait at most,
+        // TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);
         runtime().spawn(async move {
             let mut o = o;
             let result = async {
@@ -12120,9 +12124,10 @@ impl qobject::ChatBackend {
             serde_json::from_str(&targets_json.to_string()).unwrap_or_default();
         let group_chats = group_chat_ids(&self.rust().chats_json.to_string());
         let qt = self.qt_thread();
-        // (A refusal's restart waits for it, SEND_HOLD_MAX at most:
-        // until its answer is shown, or what was sent is back, TASK-1188.)
-        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Send);
+        // (A refusal's restart waits for it until its answer is shown, or
+        // what was sent is back: SEND_HOLD_MAX into the wait at most,
+        // TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -12304,9 +12309,10 @@ impl qobject::ChatBackend {
             return;
         }
         let qt = self.qt_thread();
-        // (A refusal's restart waits for it, SEND_HOLD_MAX at most:
-        // until its answer is shown, or what was sent is back, TASK-1188.)
-        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Send);
+        // (A refusal's restart waits for it until its answer is shown, or
+        // what was sent is back: SEND_HOLD_MAX into the wait at most,
+        // TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);
         runtime().spawn(async move {
             let mut o = o;
             let result = async {
@@ -16259,10 +16265,10 @@ impl qobject::ChatBackend {
         let in_channel =
             self.is_channel_conversation(conversation.split(';').next().unwrap_or_default());
         let qt = self.qt_thread();
-        // (A refusal's restart waits for it, SEND_HOLD_MAX at most: from
-        // the press until its answer is shown or its message is back in
-        // its box, TASK-1188.)
-        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Send);
+        // (A refusal's restart waits for it from the press until its answer
+        // is shown or its message is back in its box: SEND_HOLD_MAX into
+        // the wait at most, TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);
         runtime().spawn(async move {
             // The records made so far, and whether the message itself was
             // posted (its answer lost or not).
@@ -16452,11 +16458,11 @@ impl qobject::ChatBackend {
         // (The sign-in the pictures go under: their references are for a
         // message under it only.)
         let session = teams_cli::auth::session();
-        // (A refusal's restart waits for it, SEND_HOLD_MAX at most: from
-        // the press until the message goes on (`then`: the outbox, or a
-        // send holding the restart itself) or is back in its box
-        // (`failed`), TASK-1188.)
-        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Send);
+        // (A refusal's restart waits for it from the press until the
+        // message goes on (`then`: the outbox, or a send holding the
+        // restart itself) or is back in its box (`failed`): SEND_HOLD_MAX
+        // into the wait at most, TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);
         runtime().spawn(async move {
             // (Where it stopped, for the log line if it does.)
             let mut stage = "sign-in";
