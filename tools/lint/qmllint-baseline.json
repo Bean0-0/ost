@@ -560,7 +560,7 @@
   },
   "desktop/qml/MeetingForm.qml": {
    "missing-property": 13,
-   "unqualified": 980,
+   "unqualified": 916,
    "use-proper-function": 1
   },
   "desktop/qml/MeetingInfoPane.qml": {

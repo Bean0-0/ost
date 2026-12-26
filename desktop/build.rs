@@ -260,6 +260,7 @@ fn main() {
         "qml/AppIcon.qml",
         "qml/TabAboutDialog.qml",
         "qml/MeetingTabDialog.qml",
+        "qml/FocusRing.qml",
         "qml/TabConfigDialog.qml",
         "qml/TaskModuleDialog.qml",
         "qml/ShareToOutlookDialog.qml",
