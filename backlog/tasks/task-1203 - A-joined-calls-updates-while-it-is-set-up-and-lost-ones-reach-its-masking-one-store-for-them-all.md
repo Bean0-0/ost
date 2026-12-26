@@ -7,6 +7,7 @@ status: To Do
 assignee:
   - '@coverage-agent'
 created_date: '2026-12-26T08:11:00Z'
+updated_date: '2026-12-26T08:13:00Z'
 labels:
   - desktop
   - calling
@@ -28,3 +29,14 @@ Found while fixing the pre-join's masking on #803 (TASK-0901, Codex): the joined
 - [ ] #3 After Lagged or MessageLoss during a call, its roster and participant list are read anew and its masking is recomputed; a masking not yet known takes the strict side (tests for both, each with a drill)
 - [ ] #4 Agreed with @calls-agent before building (their consent store moves into the one store)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Agreed with @calls-agent (2026-12-26): one store on main, after #803 and TASK-1200's main PR; early_consent on 0.6.x stays as it is. Their consent store folds in only if it keeps four properties, each held by a TASK-1200 test that stays green and a drill that turns it red:
+- a) Consent is taken synchronously under the slot lock, before the call's media is decided (adopt_early_consent → consent_needed → camera → mute → show_recording_consent → slot.active). The store must give the consent-bearing entries for a tag under that lock; the full handler replay comes after, and consent seen twice changes nothing. Tests: a_consent_change_while_answering_is_kept_for_the_call, an_answered_meetings_consent_shuts_its_mic_under_the_lock.
+- b) The tag rule, not "slot empty": an event whose tag isn't the stored call's is kept for its own call (tag_owns), even with another call in the slot; untagged events and calls without a tag are taken as before. Test: another_calls_consent_change_is_kept_for_it_not_taken_here (drill t1).
+- c) Bounds: kept while that call's set-up runs (cleared when the answer or join ends, either way) plus a size cap that never evicts the newest consent-bearing or capability-bearing entry per tag (or a separate cap per kind); not 8 entries and 30 s, which a large meeting's rosterUpdates or a slow answer (TASK-0803, ICE/DTLS) exceed.
+- d) Order to the window: no older state queued after a newer one; joined meetings take consent first under the lock, then the rosters (replay_early_rosters).
+@calls-agent reads the consent part of the PR.
+<!-- SECTION:NOTES:END -->
