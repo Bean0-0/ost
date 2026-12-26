@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls'
 created_date: '2026-12-25T17:40:00Z'
-updated_date: '2026-12-26T05:36:00Z'
+updated_date: '2026-12-26T12:35:00Z'
 labels:
   - calls
 dependencies: []
@@ -40,4 +40,6 @@ The meeting lifting its mute (the Unmute turn of the meeting's mute, in show_mee
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-26: the code is on the answered-call mute stack (branch calls-1149-on-mb067, 14ad26e85 "Calls: the meeting's unmute shows the mic open only once it is"), not on main; its drills (u1-u3, u5, k3) run in the stack's J1c groups. Nothing is ticked until it is on main with its tests and drills judged. (The description's "Built so far" is TASK-1155's earlier key check, not this task's work.)
+
+State check 2026-12-26 (main e61ddf69b): nothing ticked, rightly. The code (the meeting's unmute decided under the slot's lock, with its drills) is in the answered-call mute stack, PR #1034, not on main. Ticks come with #1034's merge, with that PR's test run as evidence.
 <!-- SECTION:NOTES:END -->

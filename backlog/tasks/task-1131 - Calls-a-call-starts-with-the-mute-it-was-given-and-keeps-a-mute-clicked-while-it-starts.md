@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-25T04:05:00Z'
-updated_date: '2026-12-25T21:00:00Z'
+updated_date: '2026-12-26T12:35:00Z'
 labels:
   - calls
   - privacy
@@ -45,4 +45,6 @@ Proof, each test passed in #996's Build and test (run 51835516864, job 160256275
 - #5: backend::calling_logic::tests::a_call_taking_over_starts_with_the_old_calls_mic_shut, calling::incoming::net_tests::a_webrtc_calls_no_audio_hands_a_shut_mic_to_the_call_after_it.
 
 #6 waits: live1143 (2026-12-25 19:50 UTC, linuxlt and testpc1, Teams desktop 26334) showed an answered call's mute clicks reaching the caller's tile, but its "while connecting" click landed while the call still rang, so it proved nothing for #6. live1143c (2026-12-25 23:38 UTC) clicks from the call's own change to "connecting" and is read for #6. A mute while the call rings isn't offered anywhere (the toast has Accept and Decline only, the call window opens from "calling"/"connecting", Ctrl+Shift+M and a headset's mute act only on a connected call).
+
+State check 2026-12-26 (main e61ddf69b): #1-#5 are ticked here. #6's tick (the live run of 2026-12-26) is on calls-backlog-1226d: its caller's-tile half needs the answered call to tell its mute (PR #1034's code). It comes to main with #1034, and the task is Done then.
 <!-- SECTION:NOTES:END -->

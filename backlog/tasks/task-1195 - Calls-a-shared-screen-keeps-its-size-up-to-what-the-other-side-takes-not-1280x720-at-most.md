@@ -7,7 +7,7 @@ status: To Do
 assignee:
   - '@calls'
 created_date: '2026-12-26T05:26:00Z'
-updated_date: '2026-12-26T06:45:00Z'
+updated_date: '2026-12-26T12:35:00Z'
 labels:
   - calls
   - parity
@@ -44,4 +44,10 @@ Small text on a 1920x1080 or larger screen scaled to 1280x720 loses strokes; the
 - The pictures were drawn test patterns, which can be much harder than real text: measure again with a captured slide and a code window first.
 - First levers, one at a time: frame skipping on for shares (skip_frames is false today), the QP ceiling, and fewer frames per second for shares as Teams does (1.6-2 fps read on 12-03).
 - Order (coordinator): right after the 1149 stack's first PR, before TASK-1010; a share at three times its target can also hurt the call's audio on a slow line.
+
+2026-12-26, the levers measured on our own box (OpenH264 0.9.10, 10 s each; a captured letter, slide and code window at 1280x720 and 1920x1080, 500 and 1500 kbit/s; the baseline twice, spread 0): frame skipping, QP range 12-51, 5 and 2 fps, bitrate rate control, screen-content mode.
+- No setting holds a page change of small text at 500 kbit/s: the first frame of a readable page is 99-209 kB (1.6-3.7 s on the wire at 500 kbit/s), against 62 kB for 1 s. Frame skipping did best (18 of 24 cases against 16 for today's settings) but leaves a 1920x1080 letter below 30 dB for 2.7 s.
+- The QP ceiling isn't the cause, unlike the note above: in today's quality mode the highest QP used was 40, under OpenH264's 42, and a range of 12-51 changed nothing. (The crate's default QpRange(0, 51) is quietly turned into 12..42 by OpenH264; reported upstream as ralfbiedert/openh264-rs#101.)
+- Today's settings stay. Next: a page change in two steps (a coarse first picture, then refinement), measured locally.
+Proposed wording for #5 (coordinator; not applied, the criterion stays as written until it's agreed): A share of text or slides keeps to its target rate over 10 s (measured at 500 and 1500 kbit/s, 1280x720 and 1920x1080); after a full-picture change its small text is readable at least as soon as in Teams' share at the same limits, from the page change until the text is readable.
 <!-- SECTION:NOTES:END -->
