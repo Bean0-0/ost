@@ -268,11 +268,9 @@ fn learned(before: Mask, mut now: Mask) -> Mask {
             now.hidden_names.push(n);
         }
     }
-    for (id, names) in before.names_by_id {
-        for n in names {
-            note_name(&mut now.names_by_id, &id, &n);
-        }
-    }
+    // (Each person's names as known before, then the new ones.)
+    let (names, dropped) = noted_after(before.names_by_id, std::mem::take(&mut now.names_by_id));
+    now.names_by_id = names;
     // (Not a name the roster now shows as it is: someone made a presenter,
     // Codex.)
     for name in before.hidden_names {
@@ -288,6 +286,7 @@ fn learned(before: Mask, mut now: Mask) -> Mask {
             now.listed_names.push(name);
         }
     }
+    forget_dropped(&mut now, dropped);
     now
 }
 
@@ -310,12 +309,72 @@ pub(crate) fn learn_names_shown(mut mask: Mask, shown: &[(String, String)]) -> M
     mask
 }
 
-/// `name` noted for person `id` in `names` (each form once).
-fn note_name(names: &mut HashMap<String, Vec<String>>, id: &str, name: &str) {
+/// The most names kept for one person ([`Mask::names_by_id`]).
+const NAMES_KEPT: usize = 16;
+
+/// `name` noted for person `id` in `names` (each form once), the only
+/// place a name is added. At most [`NAMES_KEPT`] a person: when full, the
+/// first known for them (as a rule the real one) and the latest stay, the
+/// second-oldest goes, so someone renaming themselves over and over can
+/// push out only their own earlier made-up names, never somebody else's
+/// (Codex security review). The name that went, if one did.
+fn note_name(names: &mut HashMap<String, Vec<String>>, id: &str, name: &str) -> Option<String> {
     let list = names.entry(id.to_string()).or_default();
-    if !list.iter().any(|n| n == name) {
-        list.push(name.to_string());
+    if list.iter().any(|n| n == name) {
+        return None;
     }
+    let dropped = (list.len() >= NAMES_KEPT).then(|| list.remove(1));
+    list.push(name.to_string());
+    dropped
+}
+
+/// `newer`'s names noted after `older`'s, person by person (so each
+/// person's first name stays first); and the names that went.
+fn noted_after(
+    mut older: HashMap<String, Vec<String>>,
+    newer: HashMap<String, Vec<String>>,
+) -> (HashMap<String, Vec<String>>, Vec<String>) {
+    let mut dropped = Vec::new();
+    for (id, names) in newer {
+        for n in names {
+            dropped.extend(note_name(&mut older, &id, &n));
+        }
+    }
+    (older, dropped)
+}
+
+/// The names [`note_name`] let go of (`dropped`) out of `m.hidden_names`
+/// too, unless someone `m` still knows has that name, or it is a real name
+/// given you or one only a list named: so hidden_names grows no more than
+/// names_by_id does (Codex security review).
+fn forget_dropped(m: &mut Mask, dropped: Vec<String>) {
+    if dropped.is_empty() {
+        return;
+    }
+    let still = |f: &str| {
+        m.names_by_id.values().flatten().any(|x| fold(x) == f)
+            || m.revealed.values().any(|x| fold(x) == f)
+            || m.listed_names.iter().any(|x| fold(x) == f)
+    };
+    let gone: Vec<String> = dropped
+        .iter()
+        .map(|n| fold(n))
+        .filter(|f| !still(f))
+        .collect();
+    m.hidden_names.retain(|h| !gone.contains(&fold(h)));
+}
+
+/// A mask read from the kept file: each person's names cut to
+/// [`NAMES_KEPT`] as [`note_name`] keeps them (a file written before the
+/// bound can hold more), and those that went out of hidden_names too.
+fn bounded(mut m: Mask) -> Mask {
+    if m.names_by_id.values().all(|v| v.len() <= NAMES_KEPT) {
+        return m;
+    }
+    let (names, dropped) = noted_after(HashMap::new(), std::mem::take(&mut m.names_by_id));
+    m.names_by_id = names;
+    forget_dropped(&mut m, dropped);
+    m
 }
 
 /// Every name `m` knows for someone: whose it is, the name, and whether
@@ -1825,11 +1884,8 @@ fn union(mut a: Mask, b: Mask) -> Mask {
     for (id, n) in b.revealed {
         a.revealed.entry(id).or_insert(n);
     }
-    for (id, names) in b.names_by_id {
-        for n in names {
-            note_name(&mut a.names_by_id, &id, &n);
-        }
-    }
+    let (names, dropped) = noted_after(std::mem::take(&mut a.names_by_id), b.names_by_id);
+    a.names_by_id = names;
     // (A real name given you goes whatever else is shown; a roster name
     // stays where the union still shows it as someone's: a namesake shown
     // by both, as one masking alone leaves it.)
@@ -1855,6 +1911,7 @@ fn union(mut a: Mask, b: Mask) -> Mask {
             }
         }
     }
+    forget_dropped(&mut a, dropped);
     a.post.clear();
     a
 }
@@ -2113,8 +2170,20 @@ fn kept_path() -> Option<std::path::PathBuf> {
 fn read_kept(path: &std::path::Path) -> KeptFile {
     std::fs::read(path)
         .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
+        .and_then(|b| kept_from(&b).ok())
         .unwrap_or_default()
+}
+
+/// The kept file's bytes read, each mask [`bounded`] (a file written
+/// before the bound can hold more names a person).
+fn kept_from(bytes: &[u8]) -> Result<KeptFile, serde_json::Error> {
+    let mut file: KeptFile = serde_json::from_slice(bytes)?;
+    for kept in file.by_owner.values_mut() {
+        for m in kept.values_mut() {
+            *m = bounded(std::mem::take(m));
+        }
+    }
+    Ok(file)
 }
 
 /// Put `owner`'s kept masks in the file at `path` (other accounts' stay).
@@ -2278,7 +2347,7 @@ fn latest_writes(writes: impl Iterator<Item = KeptWrite>) -> Vec<KeptWrite> {
 /// read is left as it is (and nothing is known).
 fn load_kept_known(path: &std::path::Path, owner: &str) -> (HashMap<String, Mask>, bool) {
     let file = match std::fs::read(path) {
-        Ok(b) => match serde_json::from_slice::<KeptFile>(&b) {
+        Ok(b) => match kept_from(&b) {
             Ok(f) => f,
             Err(_) => return (HashMap::new(), false),
         },

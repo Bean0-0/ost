@@ -6971,6 +6971,120 @@ fn whoever_a_masking_hides_has_every_name_it_knew_for_them_taken_out_of_the_text
     }
 }
 
+/// Codex security review: someone renaming themselves over and over in a
+/// meeting that hides names. Each person keeps at most NAMES_KEPT names
+/// (the first known and the latest; only their own earlier made-up names
+/// go), hidden_names no more, and a name that went stays hidden while
+/// someone else still has it. Made-up names.
+fn rename_roster(ann: &str, dee: bool) -> Vec<Value> {
+    let hidden = |id: &str, name: &str| json!({ "id": id, "name": name, "role": "attendee", "identity_masked": true });
+    let mut r = vec![
+        json!({ "id": ME, "name": "Me Self", "role": "attendee" }),
+        hidden(ANN, ann),
+        hidden(BOB, "Bob Ray"),
+    ];
+    // (Someone else with one of Ann's made-up names, there at the start.)
+    if dee {
+        r.push(hidden(DEE, "Alias 5"));
+    }
+    r
+}
+
+const DEE: &str = "8:orgid:00000000-0000-0000-0000-0000000000d4";
+
+fn renamed_check(m: &Mask, how: &str) {
+    let shows = |t: &str| {
+        let mut v = json!({ "text": t });
+        m.scrub(&mut v, false);
+        v["text"].as_str().unwrap_or_default().to_string()
+    };
+    let ann = &m.names_by_id[&canon(ANN)];
+    assert_eq!(ann.len(), NAMES_KEPT, "{how}: 16 kept");
+    assert_eq!(ann[0], "Ann Lee", "{how}: the first stays");
+    assert_eq!(ann[NAMES_KEPT - 1], "Alias 999", "{how}: the latest");
+    assert!(
+        m.hidden_names.len() <= NAMES_KEPT + 4,
+        "{how}: hidden_names bounded ({})",
+        m.hidden_names.len()
+    );
+    assert_eq!(
+        shows("Hi Bob Ray"),
+        "Hi Attendee",
+        "{how}: another hidden person's"
+    );
+    assert_eq!(
+        shows("Hi Ann Lee and Alias 999"),
+        "Hi Attendee and Attendee",
+        "{how}: hers"
+    );
+    assert_eq!(
+        shows("Hi Alias 5"),
+        "Hi Attendee",
+        "{how}: someone else has it"
+    );
+}
+
+#[test]
+fn a_thousand_renames_keep_sixteen_names_through_learned() {
+    let of = |r: &[Value]| mask_of(true, r, ME, THREAD, "Attendee", "Attendee (%1)");
+    let mut m = of(&rename_roster("Ann Lee", true));
+    for i in 0..1000 {
+        m = learned(m, of(&rename_roster(&format!("Alias {i}"), false)));
+    }
+    renamed_check(&m, "learned");
+}
+
+#[test]
+fn a_thousand_renames_keep_sixteen_names_through_union() {
+    let of = |r: &[Value]| mask_of(true, r, ME, THREAD, "Attendee", "Attendee (%1)");
+    let mut m = of(&rename_roster("Ann Lee", true));
+    for i in 0..1000 {
+        m = union(m, of(&rename_roster(&format!("Alias {i}"), false)));
+    }
+    renamed_check(&m, "union");
+}
+
+#[test]
+fn a_kept_file_with_more_names_a_person_is_cut_when_read() {
+    let dir = std::env::temp_dir().join(format!("ost-mask-names-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("meeting-masks.json");
+    let mut big = mask_of(
+        true,
+        &rename_roster("Ann Lee", true),
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    for i in 0..40 {
+        let n = format!("Alias {i}");
+        big.names_by_id
+            .get_mut(&canon(ANN))
+            .unwrap()
+            .push(n.clone());
+        big.hidden_names.push(n);
+    }
+    let mut kept = serde_json::Map::new();
+    kept.insert(THREAD.to_string(), serde_json::to_value(&big).unwrap());
+    let file = json!({ "by_owner": { "a": kept } });
+    std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
+    let (kept, _) = load_kept_known(&path, "a");
+    let _ = std::fs::remove_dir_all(&dir);
+    let m = kept.values().next().unwrap();
+    let ann = &m.names_by_id[&canon(ANN)];
+    assert_eq!(ann.len(), NAMES_KEPT, "an old file's names, cut when read");
+    assert_eq!(
+        (ann[0].as_str(), ann[NAMES_KEPT - 1].as_str()),
+        ("Ann Lee", "Alias 39")
+    );
+    assert!(
+        !m.hidden_names.iter().any(|n| n == "Alias 20"),
+        "out of hidden_names too"
+    );
+    assert!(m.hidden_names.iter().any(|n| n == "Alias 5"), "Dee's stays");
+}
+
 /// TASK-0901 (Codex security review): the updates that come while the
 /// preheated call is still being placed are kept, in their order, and
 /// noted once it is, before its masking is first applied: a join answer
