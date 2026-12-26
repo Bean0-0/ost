@@ -39,8 +39,9 @@ export const groups = [
 export const danger = ["Cancel meeting", "Discard"];
 
 /// Dialogs of the form in files of their own, still without their stops:
-/// the task's next pull request (TASK-0857.03).
-export const nextPr = ["meetingTabDialog", "emailReminderDialog", "newCategoryDialog"];
+/// the task's next pull requests (TASK-0857.03).
+export const nextPr = ["meetingTabDialog", "emailReminderDialog", "newCategoryDialog", "meetingTabAbout", "oneDrivePicker",
+                       "meetingOptions", "acceptPop", "editorSettings", "uploadTo"];
 
 /// Popups that aren't dialogs, with the reason.
 export const notDialogs = {
@@ -63,8 +64,12 @@ export const notDialogs = {
 };
 
 /// The popup declarations in a QML source: their ids, in order. A popup is
-/// a Popup, a MenuPopup, a FileDialog or one of the form's dialog types.
-export const popupTypes = ["Popup", "MenuPopup", "FileDialog", "DiscardEventDialog", "MeetingTabDialog", "OutlookEmailReminder", "OutlookNewCategory"];
+/// a Popup, a FileDialog, or a type of a file of desktop/qml whose root is
+/// a popup (meeting_form_dialogs.test.mjs finds those in the files, so a
+/// new one used in the form is red until it's here).
+export const popupTypes = ["Popup", "FileDialog", "MenuPopup", "CloudPicker", "DiscardEventDialog", "MeetingOptionsDialog",
+                           "MeetingTabDialog", "OutlookAcceptableTimes", "OutlookEditorSettings", "OutlookEmailReminder",
+                           "OutlookNewCategory", "OutlookUploadTo", "TabAboutDialog"];
 export function popupIds(source) {
     const lines = source.split("\n");
     const ids = [];
