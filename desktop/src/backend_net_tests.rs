@@ -2829,22 +2829,34 @@ async fn a_chat_dropped_from_the_kept_timelines_opens_in_full() {
         200,
         json!({ "messages": messages, "_metadata": { "backwardLink": older } }),
     );
-    server.json("GET", &format!("{conv}?"), 200, json!({ "id": chat, "properties": {} }));
+    server.json(
+        "GET",
+        &format!("{conv}?"),
+        200,
+        json!({ "id": chat, "properties": {} }),
+    );
     server.json(
         "GET",
         &format!("{thread}/consumptionhorizons"),
         200,
         json!({ "id": chat, "version": "1", "consumptionhorizons": [] }),
     );
-    server.json("GET", &format!("{conv}/rcmetadata"), 200, json!({ "rcMetadataList": [] }));
+    server.json(
+        "GET",
+        &format!("{conv}/rcmetadata"),
+        200,
+        json!({ "rcMetadataList": [] }),
+    );
     server.json(
         "GET",
         &format!("{thread}?"),
         200,
         json!({ "members": [{ "id": "8:orgid:bbbb" }, { "id": format!("8:orgid:{ME_OID}") }], "properties": {} }),
     );
-    let dir =
-        std::env::temp_dir().join(format!("ost-kept-dropped-{}", uuid::Uuid::new_v4().simple()));
+    let dir = std::env::temp_dir().join(format!(
+        "ost-kept-dropped-{}",
+        uuid::Uuid::new_v4().simple()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     *crate::timeline_cache::TEST_DIR.lock().unwrap() = Some(dir.clone());
     let owner = format!("8:orgid:{ME_OID}");
@@ -2869,12 +2881,13 @@ async fn a_chat_dropped_from_the_kept_timelines_opens_in_full() {
     note_list_read(losses_now());
 
     // The first open reads in full, with the older link, kept on disk.
-    load_messages(chat.into(), false, false, row()).await.unwrap();
+    load_messages(chat.into(), false, false, row())
+        .await
+        .unwrap();
     assert_eq!(pages(), 1);
     assert_eq!(older_link().as_deref(), Some(older_token));
-    let kept_on_disk = || {
-        crate::timeline_cache::load_open(chat, &owner).is_some_and(|(_, open)| open.is_some())
-    };
+    let kept_on_disk =
+        || crate::timeline_cache::load_open(chat, &owner).is_some_and(|(_, open)| open.is_some());
     for _ in 0..50 {
         if kept_on_disk() {
             break;
@@ -2899,10 +2912,16 @@ async fn a_chat_dropped_from_the_kept_timelines_opens_in_full() {
         .or_insert(preview);
     kept_pages().lock().unwrap().remove(chat);
     // ... and the open reads in full: the older link is there again.
-    let json = load_messages(chat.into(), false, false, row()).await.unwrap().0;
+    let json = load_messages(chat.into(), false, false, row())
+        .await
+        .unwrap()
+        .0;
     assert_eq!(pages(), 2, "read in full, not warm from the copy on disk");
     assert_eq!(older_link().as_deref(), Some(older_token));
-    assert!(json.contains(&format!("m{}", 1_797_800_100_000u64)), "the oldest read");
+    assert!(
+        json.contains(&format!("m{}", 1_797_800_100_000u64)),
+        "the oldest read"
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }
