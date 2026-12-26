@@ -5,7 +5,7 @@ status: To Do
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-25T22:56:00Z'
-updated_date: '2026-12-26T14:52:00Z'
+updated_date: '2026-12-26T16:21:00Z'
 labels:
   - calendar
 dependencies: []
@@ -37,4 +37,6 @@ When the server refuses a calendar write, the status line shows the raw error: f
   - The form stays open with what was typed (tst_new_meeting_options' test_a_refused_save_keeps_what_was_typed).
   - For #3, the middle tier's captured refusal is a test (a_refused_middle_tier_create_is_an_http_error). Graph's and Outlook's come from slot s1174 (2026-12-26 18:04 UTC).
   - No criterion is ticked before the merge and the red drills.
+
+- #1063 at 5d1225332 (Codex review): every calendar writer that reads a status gives an HttpError, so a 408, 502 or 504 after sending is an open outcome on every path (Outlook's actions, the answers and proposals sent through Outlook, the middle tier, Teams free). An answer or proposed time that may already have been sent isn't sent a second time (the middle tier's answer isn't repeated through Outlook, a proposal isn't repeated through Graph). Tests: calendar_open_outcome_net_tests, each writer with 502 and 504.
 <!-- SECTION:NOTES:END -->
