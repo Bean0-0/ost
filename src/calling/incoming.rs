@@ -1558,7 +1558,8 @@ impl ActiveCall {
     }
 
     /// A meeting we were invited into, with no media, whose attach
-    /// answered `conversation` and `meeting_details` (for tests).
+    /// answered `conversation` and `meeting_details` (for tests; its
+    /// callback tag "a1b2c3d4e5f6").
     #[cfg(any(test, feature = "test-support"))]
     #[cfg_attr(ost_coverage, coverage(off))]
     pub fn invited_for_tests(
@@ -1587,7 +1588,7 @@ impl ActiveCall {
                 endpoint_id: "ep-1".into(),
                 participant_id: "pid-1".into(),
                 trouter_surl: String::new(),
-                call_tag: None,
+                call_tag: Some("a1b2c3d4e5f6".into()),
             }),
             hold_link: None,
             resume_link: None,
