@@ -1364,6 +1364,11 @@ impl qobject::CalendarBackend {
                             // the form's next Save is its first try again,
                             // Codex on #1080.)
                             json!({ "createRefused": true }).to_string()
+                        } else if op2 == "schedule" && api::calendar::update_maybe_taken(&e) {
+                            // (Its update had no clear answer: the form's
+                            // next Save compares with what this one sent
+                            // too, TASK-1214.)
+                            json!({ "updateMaybeTaken": true }).to_string()
                         } else {
                             failed
                         };

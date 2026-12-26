@@ -5400,6 +5400,12 @@ pub struct MeetingForm {
     /// it): a meeting made by that try and found again is compared with
     /// what the form holds now, its body and repeat by this.
     pub first_try: Option<Box<MeetingForm>>,
+    /// The body and repeat of Saves whose update failed with no clear
+    /// answer (a timeout, a lost connection, a 408, 502 or 504: [`update_maybe_taken`]):
+    /// the meeting may have any of them, so a body or repeat that differs
+    /// from one of these is sent too, not only one that differs from the
+    /// first try's (TASK-1214, after Codex on #1080).
+    pub maybe_sent: Vec<MeetingForm>,
 }
 
 /// What a new meeting's form says when the service answered that its
@@ -5452,6 +5458,41 @@ impl std::fmt::Display for UpdateTaken {
 /// Whether a failed Save's update went through first ([`UpdateTaken`]).
 pub fn update_taken(e: &anyhow::Error) -> bool {
     e.downcast_ref::<UpdateTaken>().is_some()
+}
+
+/// On a [`NOT_ALL_SAVED`] whose update was sent and failed with no clear
+/// answer (TASK-1214): the meeting may have that Save's body and repeat or
+/// the ones before, so the form's next Save sends its own when they differ
+/// from any of them ([`MeetingForm::maybe_sent`]).
+#[derive(Debug)]
+pub struct UpdateMaybeTaken;
+
+impl std::fmt::Display for UpdateMaybeTaken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the update may have gone through")
+    }
+}
+
+/// Whether a failed Save's update may have gone through
+/// ([`UpdateMaybeTaken`]).
+pub fn update_maybe_taken(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<UpdateMaybeTaken>().is_some()
+}
+
+/// Whether `e`, an update's failure, came after Outlook may have taken it:
+/// an open outcome ([`outcome_open`], the one rule for "definite" that a
+/// new meeting's create follows too: [`create_refused`]) of Outlook's own
+/// request. Outlook's own no (an Error class, a status other than 408, 502
+/// or 504) and a failure of the read before it are not.
+fn outlook_may_have_taken(e: &anyhow::Error) -> bool {
+    let outlook = |u: &str| u.contains("/owa/service.svc");
+    let at_outlook = e.chain().any(|c| {
+        c.downcast_ref::<crate::api::client::HttpError>()
+            .is_some_and(|h| outlook(&h.url))
+            || c.downcast_ref::<reqwest::Error>()
+                .is_some_and(|r| r.url().is_some_and(|u| outlook(u.as_str())))
+    });
+    at_outlook && outcome_open(e)
 }
 
 /// Whether `e` is [`MAY_EXIST`].
@@ -6093,9 +6134,14 @@ async fn made_before(
     // (Its body and repeat as the first try sent them: the made event's
     // body has Teams' join block added and its repeat Outlook's shape.)
     let mut now = form.clone();
+    // (And as a Save whose update had no clear answer may have left them:
+    // A, then B maybe taken, then A again is sent. TASK-1214.)
     if let Some(first) = &form.first_try {
-        now.body_changed = first.body_html != form.body_html;
-        now.recurrence_changed = first.recurrence != form.recurrence;
+        let maybe = &form.maybe_sent;
+        now.body_changed = first.body_html != form.body_html
+            || maybe.iter().any(|m| m.body_html != form.body_html);
+        now.recurrence_changed = first.recurrence != form.recurrence
+            || maybe.iter().any(|m| m.recurrence != form.recurrence);
     }
     now.scope = String::new();
     now.target_audience = 0;
@@ -6114,7 +6160,15 @@ async fn made_before(
     };
     let mut updated = update_from_form(client, &target, &now, false)
         .await
-        .map_err(not_saved)?;
+        .map_err(|e| {
+            let maybe = outlook_may_have_taken(&e);
+            let e = not_saved(e);
+            if maybe {
+                e.context(UpdateMaybeTaken)
+            } else {
+                e
+            }
+        })?;
     // Categories, reminder and Private, which the update doesn't send: as
     // the event page saves them (patch_event), those that differ from the
     // made meeting as read back, so a patch that may have gone through
