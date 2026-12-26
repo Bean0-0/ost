@@ -5,7 +5,7 @@ status: To Do
 assignee:
   - '@shell-agent'
 created_date: '2026-12-25T22:04:00Z'
-updated_date: '2026-12-25T23:27:00Z'
+updated_date: '2026-12-26T15:23:00Z'
 labels:
   - calls
   - bug
@@ -28,9 +28,15 @@ MUST BE IN before the next feature release from main.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A call notes its account (object id and tenant) and its own Skype token when its invitation arrives, when it is placed or joined and when a meeting's conversation is kept; one place hands out every token its requests go with: the stored one only while the store holds the call's account, account and token from one read of the store; else the call's own while it is valid; else none, and nothing is sent. A signed-out store counts as another account
-- [ ] #2 The leave before the restart for another account goes with the call's own token, or not at all when that isn't valid any more; local clean-up doesn't wait for it
-- [ ] #3 A renewal begun for the call's account that ends after another account signed in neither saves over that sign-in nor hands its token to the call
-- [ ] #4 The same account signing in again keeps its call, which goes on with the new tokens
-- [ ] #5 Tests with two accounts on the stand-in: no request about the first account's call carries the second's token (accept, decline, keep-alive, hang-up, a conversation request); the store swapped between reading the account and the token; the renewal; the same account again; and a source check that call paths read the stored tokens only through that one place. Each red-drilled
+- [x] #1 A call notes its account (object id and tenant) and its own Skype token when its invitation arrives, when it is placed or joined and when a meeting's conversation is kept; one place hands out every token its requests go with: the stored one only while the store holds the call's account, account and token from one read of the store; else the call's own while it is valid; else none, and nothing is sent. A signed-out store counts as another account
+- [x] #2 The leave before the restart for another account goes with the call's own token, or not at all when that isn't valid any more; local clean-up doesn't wait for it
+- [x] #3 A renewal begun for the call's account that ends after another account signed in neither saves over that sign-in nor hands its token to the call
+- [x] #4 The same account signing in again keeps its call, which goes on with the new tokens
+- [x] #5 Tests with two accounts on the stand-in: no request about the first account's call carries the second's token (accept, decline, keep-alive, hang-up, a conversation request); the store swapped between reading the account and the token; the renewal; the same account again; and a source check that call paths read the stored tokens only through that one place. Each red-drilled
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built (#1052, head after the push): CallKey in src/calling/call_account.rs hands out every token a call's request goes with (#1). The leave before the restart for another account goes with the call's own token or none (#2). A renewal ending after another sign-in is read again with the call's account and never hands over its token (#3). The same account again keeps its call (#4). src/calling/call_account_tests.rs: two accounts on the stand-in, the store swapped between the reads, the renewal, the same account again, the source check; drills k1-k4 and the review rounds' drills red (#5).
+<!-- SECTION:NOTES:END -->
