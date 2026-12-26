@@ -1335,6 +1335,9 @@ impl qobject::CalendarBackend {
             }
             .await;
             let _ = qt.queue(move |mut this| {
+                // (Teams' title for a refusal's code, where Teams gives one:
+                // TASK-1214.)
+                let mut title = String::new();
                 let (text, error) = match result {
                     Ok(v) => (v.to_string(), String::new()),
                     // A refused write says so in words; its status code
@@ -1344,6 +1347,9 @@ impl qobject::CalendarBackend {
                     Err(e) if !refused.is_empty() => {
                         let detail = calendar_logic::refusal_detail(&e);
                         let (words, open) = calendar_logic::failed_write_shown(&e, refused, retry_safe);
+                        if !open {
+                            title = calendar_logic::refusal_title(&e).unwrap_or_default();
+                        }
                         // (A meeting that may exist, not read back: the
                         // form's next Save is a new create, TASK-1213.)
                         let failed = if op2 == "schedule" && api::calendar::may_exist(&e) {
@@ -1376,7 +1382,7 @@ impl qobject::CalendarBackend {
                     }
                 };
                 if calendar_logic::changes_events(&op2) {
-                    set_status(&error);
+                    set_status_titled(&error, &title);
                     if error.is_empty() {
                         // (Teams 26334 reads only the new item after its
                         // create, not the range: shown from the answer, the

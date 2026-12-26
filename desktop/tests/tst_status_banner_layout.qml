@@ -161,6 +161,25 @@ Item {
             root.forceActiveFocus()
         }
 
+        // TASK-1214: Teams' title for the error (its dialog's: "Limited
+        // storage"), semibold, before the text; none, the text from 12.
+        function test_a_title_goes_before_the_text() {
+            const title = findChild(statusBar, "statusTitle")
+            const text = findChild(statusBar, "statusText")
+            verify(title && text)
+            verify(!title.visible, "no title by default")
+            compare(text.x, 12)
+            statusBar.title = "Limited storage"
+            verify(title.visible)
+            compare(title.text, "Limited storage")
+            compare(title.font.weight, Font.DemiBold)
+            compare(title.x, 12)
+            compare(text.x, title.x + title.implicitWidth + 6)
+            verify(text.x + text.width <= findChild(statusBar, "dismissButton").x, "the text stops before the dismiss button")
+            statusBar.title = ""
+            compare(text.x, 12)
+        }
+
         function test_no_text_no_line() {
             statusBar.text = ""
             compare(statusBar.height, 0)

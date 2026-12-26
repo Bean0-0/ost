@@ -281,6 +281,12 @@ pub mod qobject {
         #[qproperty(QString, user_mail)]
         #[qproperty(QString, org_name)]
         #[qproperty(QString, status_text)]
+        /// Teams' title for the status line's error (its error dialog's:
+        /// "Limited storage", "System overload"; TASK-1214), and the
+        /// status_text it belongs to: shown only while that text is,
+        /// so every other change of the line drops it without clearing it.
+        #[qproperty(QString, status_title)]
+        #[qproperty(QString, status_title_for)]
         #[qproperty(bool, has_credentials)]
         /// Microsoft's sign-in page for the browser sign-in (Teams on the
         /// web's), shown in the sign-in screen's web view.
@@ -1483,6 +1489,9 @@ macro_rules! either {
 mod app_host;
 #[path = "backend_calendar.rs"]
 mod calendar;
+#[cfg(test)]
+#[path = "calendar_error_words_net_tests.rs"]
+mod calendar_error_words_net_tests;
 #[path = "backend_calendar_logic.rs"]
 mod calendar_logic;
 #[cfg(test)]
@@ -1564,6 +1573,15 @@ pub(crate) fn with_core<R>(f: impl FnOnce(Pin<&mut qobject::Backend>) -> R) -> O
 /// on the Qt thread.
 pub(crate) fn set_status(text: &str) {
     core_status(QString::from(text));
+}
+
+/// [`set_status`] with Teams' title for it (TASK-1214); "" for none.
+pub(crate) fn set_status_titled(text: &str, title: &str) {
+    with_core(|mut b| {
+        b.as_mut().set_status_title(QString::from(title));
+        b.as_mut().set_status_title_for(QString::from(text));
+        b.set_status_text(QString::from(text));
+    });
 }
 
 /// A value read from the core Backend, from a domain's code on the Qt
@@ -1716,6 +1734,8 @@ pub struct BackendRust {
     user_mail: QString,
     org_name: QString,
     status_text: QString,
+    status_title: QString,
+    status_title_for: QString,
     has_credentials: bool,
     sign_in_page: QString,
     device_sign_in_json: QString,

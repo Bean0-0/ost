@@ -12,6 +12,9 @@ import QtQuick.Controls.Basic
 //
 // API (shared with #671, which decides what goes in the line):
 //   text         what it says; "" hides it (height 0)
+//   title        a title before it, semibold, as Fluent's message bar's
+//                (Teams' error dialog's title for the error: "Limited
+//                storage", "System overload"; TASK-1214); "" for none
 //   kind         "error" (Teams' error tint, the text in danger red; the
 //                default) or "info" (neutral, the text in secondary)
 //   dismissible  shows a 16 px dismiss button at the right (a Tab stop;
@@ -20,6 +23,7 @@ import QtQuick.Controls.Basic
 Rectangle {
     id: root
     property string text: ""
+    property string title: ""
     property string kind: "error"
     property bool dismissible: false
     signal dismissRequested()
@@ -30,7 +34,19 @@ Rectangle {
     visible: height > 0
     color: root.error ? root.th.unreadTint : root.th.pick("#F5F5F5", "#292929", "#000000")
     Text {
+        id: titleText
+        objectName: "statusTitle"
+        visible: !!root.title
         x: 12; anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: root.title
+        font.family: root.th.font; font.pixelSize: root.th.small; font.weight: Font.DemiBold
+        color: root.error ? root.th.danger : root.th.text
+    }
+    Text {
+        objectName: "statusText"
+        x: root.title ? titleText.x + titleText.implicitWidth + 6 : 12
+        anchors.verticalCenter: parent.verticalCenter
         width: (root.dismissible ? dismiss.x - 8 : parent.width - 12) - x; elide: Text.ElideRight
         textFormat: Text.PlainText
         text: root.text

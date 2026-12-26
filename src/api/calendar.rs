@@ -4303,7 +4303,12 @@ pub async fn owa_action(action: &str, body: &serde_json::Value) -> Result<serde_
             })
             .context(format!("{action}: {status} {msg}")));
         }
-        bail!("{action}: {status} {msg}");
+        // (Its code kept, for Teams' sentence for it: TASK-1214.)
+        return Err(OutlookRefused {
+            code: owa_code(&v).unwrap_or_default().to_string(),
+            words: format!("{action}: {status} {msg}"),
+        }
+        .into());
     }
     Ok(v)
 }
@@ -4321,12 +4326,7 @@ pub(crate) fn owa_confirmed(v: &serde_json::Value, what: &str) -> Result<()> {
             .iter()
             .find_map(|p| v.pointer(p).and_then(|c| c.as_str()))
     };
-    let code = first(&[
-        "/Body/ResponseMessages/Items/0/ResponseCode",
-        "/Body/ResponseCode",
-        "/ResponseMessages/Items/0/ResponseCode",
-        "/ResponseCode",
-    ]);
+    let code = owa_code(v);
     let class = first(&[
         "/Body/ResponseMessages/Items/0/ResponseClass",
         "/Body/ResponseClass",
@@ -4335,7 +4335,11 @@ pub(crate) fn owa_confirmed(v: &serde_json::Value, what: &str) -> Result<()> {
     ]);
     match (code, class) {
         (Some("NoError"), _) | (None, Some("Success")) => Ok(()),
-        (Some(code), _) => bail!("Outlook didn't {what}: {code}"),
+        (Some(code), _) => Err(OutlookRefused {
+            code: code.to_string(),
+            words: format!("Outlook didn't {what}: {code}"),
+        }
+        .into()),
         (None, _) => bail!("Outlook didn't confirm that it could {what}"),
     }
 }
@@ -7241,6 +7245,38 @@ impl std::fmt::Display for ForThePerson {
 }
 
 impl std::error::Error for ForThePerson {}
+
+/// Outlook's own no to an action it answered (TASK-1214): its answer's
+/// ResponseCode (EWS's, e.g. ErrorItemNotFound, ErrorQuotaExceeded,
+/// ErrorCalendarIsCancelledForAccept) kept as data, so the desktop can say
+/// Teams' sentence for it; `words` are what the error always said ("Outlook
+/// didn't update the event: ErrorItemNotFound").
+#[derive(Debug)]
+pub struct OutlookRefused {
+    pub code: String,
+    pub words: String,
+}
+
+impl std::fmt::Display for OutlookRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.words)
+    }
+}
+
+impl std::error::Error for OutlookRefused {}
+
+/// An Outlook answer's ResponseCode: in its first response message, or on
+/// the body itself (some actions answer either way).
+fn owa_code(v: &serde_json::Value) -> Option<&str> {
+    [
+        "/Body/ResponseMessages/Items/0/ResponseCode",
+        "/Body/ResponseCode",
+        "/ResponseMessages/Items/0/ResponseCode",
+        "/ResponseCode",
+    ]
+    .iter()
+    .find_map(|p| v.pointer(p).and_then(|c| c.as_str()))
+}
 
 /// [`ForThePerson`] as an error.
 pub fn for_the_person(text: impl Into<String>) -> anyhow::Error {

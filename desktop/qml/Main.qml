@@ -6130,6 +6130,8 @@ Window {
         id: statusBar
         anchors { top: appBanner.bottom; left: parent.left; right: parent.right }
         text: backend.statusText
+        // (Teams' title for this text's error, while it's the one shown.)
+        title: backend.statusTitleFor === backend.statusText ? backend.statusTitle : ""
         th: theme
         // An error line (issue #671): it can be dismissed, and goes by itself
         // once a load or a read of the chat list works.
