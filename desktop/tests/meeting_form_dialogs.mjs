@@ -38,10 +38,13 @@ export const groups = [
 /// some dialog, else the check would be off without a word.
 export const danger = ["Cancel meeting", "Discard"];
 
-/// Dialogs of the form in files of their own, still without their stops:
-/// the task's next pull requests (TASK-0857.03).
-export const nextPr = ["meetingTabDialog", "emailReminderDialog", "newCategoryDialog", "meetingTabAbout", "oneDrivePicker",
-                       "meetingOptions", "acceptPop", "editorSettings", "uploadTo"];
+/// Dialogs of the form in files of their own, still without their stops,
+/// and the task each comes with.
+export const nextPr = {
+    meetingTabDialog: "TASK-0857.03", newCategoryDialog: "TASK-0857.03", meetingTabAbout: "TASK-0857.03",
+    emailReminderDialog: "TASK-0857.03", acceptPop: "TASK-0857.03", editorSettings: "TASK-0857.03", uploadTo: "TASK-0857.03",
+    meetingOptions: "TASK-0857.04", oneDrivePicker: "TASK-0857.05"
+};
 
 /// Popups that aren't dialogs, with the reason.
 export const notDialogs = {
@@ -91,7 +94,7 @@ export function popupIds(source) {
 /// no list, and listed names that aren't there.
 export function mismatches(source) {
     const ids = popupIds(source);
-    const listed = dialogs.concat(nextPr, Object.keys(notDialogs));
+    const listed = dialogs.concat(Object.keys(nextPr), Object.keys(notDialogs));
     return {
         unlisted: ids.filter(id => listed.indexOf(id) < 0),
         gone: listed.filter(id => ids.indexOf(id) < 0)

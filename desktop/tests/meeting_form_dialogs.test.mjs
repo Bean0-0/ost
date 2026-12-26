@@ -19,7 +19,7 @@ test("every popup of the meeting form is in one list", () => {
 });
 
 test("no popup is in two lists", () => {
-    const all = dialogs.concat(nextPr, Object.keys(notDialogs));
+    const all = dialogs.concat(Object.keys(nextPr), Object.keys(notDialogs));
     assert.deepEqual(all.filter((id, i) => all.indexOf(id) !== i), []);
 });
 
