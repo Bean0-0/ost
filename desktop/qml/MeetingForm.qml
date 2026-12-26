@@ -7150,6 +7150,9 @@ Item {
         property bool chevron: false
         property bool strong: false
         property bool checked: false
+        // An on/off button (none of the bar's are yet): assistive tech then
+        // hears whether it is on (TASK-1206).
+        property bool toggle: false
         property bool enabledState: true
         signal clicked()
         width: bbRow.implicitWidth + 18; height: 40; radius: 4
@@ -7181,6 +7184,7 @@ Item {
         FocusRing {}
         Accessible.role: Accessible.Button
         Accessible.name: bb.accessible || bb.label
+        Accessible.checkable: bb.toggle
         Accessible.checked: bb.checked
     }
     // Outlook's command bar button: 31 tall, padding 0 7, a 20 px glyph,
