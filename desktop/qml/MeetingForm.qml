@@ -7527,7 +7527,10 @@ Item {
         /// false only where Teams reaches the button another way, with the
         /// reason beside it (TASK-0857.03). A disabled button is no stop.
         property bool tabbable: true
-        activeFocusOnTab: tabbable && enabledState
+        // (Or while it has the focus: Qt keeps the active focus item a
+        // stop, so a button turned off by its own press stays one until
+        // the focus moves on, and then it goes.)
+        activeFocusOnTab: tabbable && (enabledState || btn.activeFocus)
         Keys.onReturnPressed: e => { if (KeyPress.acts(e, btn.enabledState)) btn.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e, btn.enabledState)) btn.clicked() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e, btn.enabledState)) btn.clicked() }

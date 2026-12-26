@@ -177,6 +177,29 @@ Item {
             fail("Tab doesn't come round to " + name(first) + ": " + seen.map(name).join(" > "))
         }
 
+        // A button turned off while it has the focus is no stop once the
+        // focus has moved on (Qt keeps the active focus item a stop, and a
+        // plain `enabledState` binding would stay stale).
+        function test_a_button_turned_off_with_the_focus_is_no_stop_after() {
+            const d = open("rsvpDialog")
+            try {
+                d.response = "accept"
+                const confirm = buttons(d).find(b => name(b) === "Confirm")
+                verify(confirm, "Confirm, on once an answer is picked")
+                confirm.forceActiveFocus(Qt.TabFocusReason)
+                verify(confirm.activeFocus)
+                d.response = ""
+                compare(confirm.enabledState, false, "off now")
+                keyClick(Qt.Key_Tab)
+                verify(!confirm.activeFocus, "Tab moved on")
+                compare(confirm.activeFocusOnTab, false, "and it's no stop any more")
+                const seen = round(d, buttons(d)[0], Qt.Key_Tab)
+                verify(seen.indexOf(confirm) < 0, "a Tab round passes it")
+            } finally {
+                shut(d)
+            }
+        }
+
         // (Runs after test_dialogs: Qt Test runs the functions by name.)
         function test_zz_every_danger_name_is_in_a_dialog() {
             compare(danger.filter(n => dangerSeen.indexOf(n) < 0), [], "a danger name found in no dialog (renamed?): the check would be off")
