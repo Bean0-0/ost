@@ -7,8 +7,8 @@
 // `node --test desktop/tests/`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { mismatches, popupIds, dialogs, nextPr, notDialogs, pressedElsewhere } from "./meeting_form_dialogs.mjs";
+import { readFileSync, readdirSync } from "node:fs";
+import { mismatches, popupIds, popupTypes, dialogs, nextPr, notDialogs, pressedElsewhere } from "./meeting_form_dialogs.mjs";
 
 const form = readFileSync(new URL("../qml/MeetingForm.qml", import.meta.url), "utf8");
 
@@ -31,8 +31,8 @@ test("a new dialog missing from the lists is red", () => {
     assert.ok(mismatches(oneLine).unlisted.includes("secondDiscard"), "the one-line one too");
 });
 
-test("the count: 50 popups today", () => {
-    assert.equal(popupIds(form).length, 50);
+test("the count: 56 popups today", () => {
+    assert.equal(popupIds(form).length, 56);
 });
 
 test("every test named in pressedElsewhere exists", () => {
@@ -42,4 +42,27 @@ test("every test named in pressedElsewhere exists", () => {
         return !src.includes(`function ${fn}(`);
     });
     assert.deepEqual(missing.map(e => e.test), []);
+});
+
+// The files of desktop/qml whose root object is a popup, directly or
+// through another such file: the form's own dialog types.
+function popupFileTypes() {
+    const dir = new URL("../qml/", import.meta.url);
+    const roots = {};
+    for (const f of readdirSync(dir).filter(f => /^[A-Z]\w*\.qml$/.test(f))) {
+        const body = readFileSync(new URL(f, dir), "utf8").split("\n")
+            .filter(l => l.trim() && !/^\s*(\/\/|import\b|pragma\b)/.test(l));
+        const m = body.length ? body[0].match(/^([A-Z][\w.]*)\s*\{/) : null;
+        if (m) roots[f.slice(0, -4)] = m[1];
+    }
+    const isPopup = (t, seen = []) => t === "Popup" || t === "Dialog" || t === "FileDialog"
+        || (roots[t] !== undefined && seen.indexOf(t) < 0 && isPopup(roots[t], seen.concat([t])));
+    return Object.keys(roots).filter(t => isPopup(t));
+}
+
+test("every popup type the form uses is in popupTypes", () => {
+    const used = [...new Set([...form.matchAll(/^\s*([A-Z]\w*)\s*\{/gm)].map(m => m[1]))];
+    const types = popupFileTypes();
+    assert.ok(types.includes("MenuPopup") && types.includes("TabAboutDialog"), "the root scan finds the form's popup types");
+    assert.deepEqual(used.filter(t => types.includes(t) && !popupTypes.includes(t)), []);
 });
