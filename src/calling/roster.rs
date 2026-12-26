@@ -66,6 +66,11 @@ pub struct Participant {
     /// names them "Attendee" whatever their role (170402's
     /// `dt(mask,…,self&&attendee,callParticipant.isIdentityMasked)`).
     pub identity_masked: bool,
+    /// Known only from a participant list (getAllParticipants), which
+    /// doesn't say whether the service hides their identity: masking
+    /// treats that as not said, never as shown, until a roster update
+    /// names them (TASK-0901, Codex). Any roster update for them clears it.
+    pub listed_only: bool,
     /// Still in the meeting.
     pub active: bool,
     /// Waiting in the meeting's lobby: every endpoint is in the lobby
@@ -470,6 +475,7 @@ fn delta_on(json: &str, prefix: &str) -> Option<Vec<Participant>> {
                     identity_masked: ["/isIdentityMasked", "/details/isIdentityMasked"]
                         .iter()
                         .any(|k| p.pointer(k).and_then(|v| v.as_bool()) == Some(true)),
+                    listed_only: false,
                     // Someone waiting in the lobby (endpoints only in the
                     // lobby modality) isn't in the meeting yet.
                     active: s("/state") == "active" && !lobby_only(p),
@@ -1115,6 +1121,9 @@ pub fn apply(roster: &mut Vec<Participant>, delta: Vec<Participant>) {
     for mut p in delta {
         match roster.iter_mut().find(|x| x.id == p.id) {
             Some(x) => {
+                // (Listed only while neither says more: a roster update,
+                // or a list naming someone the roster has, names them.)
+                p.listed_only &= x.listed_only;
                 if !p.streams_known {
                     p.room = x.room;
                     p.meeting_room = x.meeting_room.take();
@@ -1229,8 +1238,10 @@ pub fn prejoin_people(roster: &[Participant], own_endpoint: Option<&str>) -> ser
         "organizers": here.iter().filter(|p| p.role.eq_ignore_ascii_case("organizer")).count(),
         "lobby": roster.iter().filter(|p| p.in_lobby).count(),
         // (Whom the service masks, for the masking the pre-join screen
-        // applies before the meeting's own is known: TASK-0642.)
-        "people": here.iter().map(|p| serde_json::json!({ "id": p.id, "name": p.name, "role": p.role, "identity_masked": p.identity_masked, "unmasked_name": p.unmasked_name })).collect::<Vec<_>>(),
+        // applies before the meeting's own is known: TASK-0642; and who
+        // only a participant list names, which says nothing of it:
+        // TASK-0901.)
+        "people": here.iter().map(|p| serde_json::json!({ "id": p.id, "name": p.name, "role": p.role, "identity_masked": p.identity_masked, "listed_only": p.listed_only, "unmasked_name": p.unmasked_name })).collect::<Vec<_>>(),
     })
 }
 
@@ -1563,6 +1574,39 @@ mod tests {
         assert!(drop_unmasked_if_demoted(&before, &mut roster, "8:orgid:me"));
         assert_eq!(roster[1].unmasked_name, None);
         assert!(privileged("Organizer") && privileged("coorganizer") && !privileged("attendee"));
+    }
+
+    /// Someone only a participant list names stays "listed only" (the list
+    /// doesn't say whether their identity is hidden) until a roster update
+    /// names them; a list naming someone the roster has doesn't make them
+    /// listed only (TASK-0901, Codex).
+    #[test]
+    fn listed_only_lasts_until_a_roster_update_names_them() {
+        let listed = |id: &str, name: &str| {
+            let mut p = roster_delta(&update(id, name, "active", ""))
+                .unwrap()
+                .remove(0);
+            p.role.clear();
+            p.listed_only = true;
+            p
+        };
+        let mut roster = Vec::new();
+        apply(
+            &mut roster,
+            roster_delta(&update("8:orgid:ann", "Ann", "active", "attendee")).unwrap(),
+        );
+        apply(
+            &mut roster,
+            vec![listed("8:orgid:ann", "Ann"), listed("8:orgid:lee", "Lee")],
+        );
+        let of = |r: &[Participant], id: &str| r.iter().find(|p| p.id == id).unwrap().listed_only;
+        assert!(!of(&roster, "8:orgid:ann"), "the roster had Ann");
+        assert!(of(&roster, "8:orgid:lee"), "only the list names Lee");
+        apply(
+            &mut roster,
+            roster_delta(&update("8:orgid:lee", "Lee", "active", "presenter")).unwrap(),
+        );
+        assert!(!of(&roster, "8:orgid:lee"), "a roster update named Lee");
     }
 
     #[test]

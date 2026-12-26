@@ -824,7 +824,7 @@ impl OutgoingCall {
     }
 
     /// A getAllParticipants reply in roster form.
-    fn participants_from(reply: &serde_json::Value) -> Vec<super::roster::Participant> {
+    pub fn participants_from(reply: &serde_json::Value) -> Vec<super::roster::Participant> {
         let list = reply
             .pointer("/response/participants")
             .or_else(|| reply.get("participants"))
@@ -854,7 +854,13 @@ impl OutgoingCall {
             })
             .collect();
         let event = serde_json::json!({ "callAgentPath": "conversation/rosterUpdate/", "body": { "participants": by_mri } });
-        super::roster::roster_delta(&event.to_string()).unwrap_or_default()
+        // (A list says nothing of whose identity the meeting hides: not
+        // said, until a roster update says; TASK-0901, Codex.)
+        let mut people = super::roster::roster_delta(&event.to_string()).unwrap_or_default();
+        for p in &mut people {
+            p.listed_only = true;
+        }
+        people
     }
 
     /// Who is waiting in the meeting's lobby: (MRI, name), as Teams asks

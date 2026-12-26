@@ -1808,7 +1808,9 @@ pub(crate) fn remask_call_views() {
 /// organizer or presenter sees names, and a role not yet known (you not in
 /// it, or no role) masks nothing (Codex).
 pub(crate) fn keep_prejoin_mask(thread: &str, post: &str, roster: serde_json::Value, request: u64) {
-    identity_mask::prejoin_step_counts(thread, post, request, false);
+    // (A Keep from an older request than the newest that asked about the
+    // meeting only adds hiding: identity_mask::keep_prejoin_stale; Codex.)
+    let current = identity_mask::prejoin_step_counts(thread, post, request, false);
     let list = roster.as_array().cloned().unwrap_or_default();
     let me = crate::backend::core_user_mri();
     let attendee = list.iter().any(|p| {
@@ -1831,7 +1833,12 @@ pub(crate) fn keep_prejoin_mask(thread: &str, post: &str, roster: serde_json::Va
         &tr("Attendee (%1)"),
     );
     mask.post = post.to_string();
-    if identity_mask::keep_prejoin(mask) {
+    let kept = if current {
+        identity_mask::keep_prejoin(mask)
+    } else {
+        identity_mask::keep_prejoin_stale(mask)
+    };
+    if kept {
         tracing::info!("pre-join: the meeting hides names; its chat is masked before joining");
         crate::backend::republish_people_views();
     }
@@ -1863,6 +1870,10 @@ pub(crate) enum PrejoinMaskStep {
     Keep(String, String, serde_json::Value),
     /// The meeting says it doesn't hide names ([`forget_prejoin_mask`]).
     Forget(String, String),
+    /// It hides names but names you organizer, co-organizer or presenter:
+    /// what's kept stops masking the chat, held for a demotion
+    /// ([`lift_prejoin_mask`]; Codex).
+    Lift(String, String),
 }
 
 impl PrejoinMasking {
@@ -1977,9 +1988,11 @@ impl PrejoinMasking {
     /// What to do now for you (`me`). (Only a word on the masking either way
     /// changes what was kept: silence keeps it; Codex. No thread: nothing.)
     /// A meeting that hides names but names you as its organizer,
-    /// co-organizer or presenter lets go of what was kept for it a moment
-    /// ago, as a word that it doesn't hide them would: you see the names
-    /// there (Codex). A role not known yet keeps what was kept.
+    /// co-organizer or presenter lifts what was kept for it a moment ago:
+    /// you see the names there, as a word that it doesn't hide them would
+    /// let you (Codex), but what was kept is held, so a demotion before
+    /// joining starts from it (people who left meanwhile stay hidden;
+    /// Codex). A role not known yet keeps what was kept.
     pub(crate) fn step(&self, me: &str) -> Option<PrejoinMaskStep> {
         if self.thread.is_empty() {
             return None;
@@ -1990,7 +2003,7 @@ impl PrejoinMasking {
                 &teams_cli::calling::roster::role_of(&self.roster, me),
             ) =>
             {
-                Some(PrejoinMaskStep::Forget(t, p))
+                Some(PrejoinMaskStep::Lift(t, p))
             }
             true => Some(PrejoinMaskStep::Keep(
                 t,
@@ -2020,6 +2033,9 @@ impl PrejoinMasking {
             }
             Some(PrejoinMaskStep::Forget(t, p)) => {
                 let _ = qt.queue(move |_| forget_prejoin_mask(&t, &p, request));
+            }
+            Some(PrejoinMaskStep::Lift(t, p)) => {
+                let _ = qt.queue(move |_| lift_prejoin_mask(&t, &p, request));
             }
             None => {}
         }
@@ -2103,6 +2119,19 @@ impl PrejoinMaskFeed {
 pub(crate) fn forget_prejoin_mask(thread: &str, post: &str, request: u64) {
     if identity_mask::forget_prejoin(thread, post, request) {
         tracing::info!("pre-join: the meeting no longer hides names; its chat's masking goes");
+        crate::backend::republish_people_views();
+    }
+}
+
+/// A meeting the pre-join preheated, whose capability hides names but
+/// which names you organizer, co-organizer or presenter (TASK-0901): the
+/// masking kept for it stops masking its chat and is held for a demotion
+/// (identity_mask::lift_prejoin; Codex), unless its call's own masking is
+/// up or a newer pre-join asked about it; every view that names people
+/// goes out again without it.
+pub(crate) fn lift_prejoin_mask(thread: &str, post: &str, request: u64) {
+    if identity_mask::lift_prejoin(thread, post, request) {
+        tracing::info!("pre-join: you present in the meeting; its chat's masking is lifted");
         crate::backend::republish_people_views();
     }
 }

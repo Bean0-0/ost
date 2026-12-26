@@ -137,6 +137,14 @@ pub(crate) fn mask_of(
             continue;
         }
         let masked = p["identity_masked"].as_bool().unwrap_or(false);
+        // Someone only a participant list names: the list doesn't say
+        // whether their identity is hidden, so they get no entry (an
+        // attendee's view hides them by default, Mask::hide) and their name
+        // isn't one the roster shows, until a roster update names them
+        // (TASK-0901, Codex).
+        if id != me && !masked && p["listed_only"].as_bool() == Some(true) {
+            continue;
+        }
         if (id == me || !masked)
             && let Some(n) = p["name"].as_str().filter(|n| !n.is_empty())
         {
@@ -1916,9 +1924,22 @@ struct State {
     /// post wasn't known yet: the channel's key and what was kept there
     /// before, put back once the post is known ([`note_call_post`]).
     bare_before: Option<(String, Option<Mask>)>,
+    /// Meetings whose pre-join let go of their kept masking because it
+    /// named you organizer, co-organizer or presenter ([`lift_prejoin`]):
+    /// what was kept, by [`meeting_key`], the latest last, at most
+    /// `PREJOIN_ASKED_KEPT`, this run only. Named attendee again (before
+    /// joining, or in the call), the meeting's masking starts from it, so
+    /// the people it hid who left meanwhile stay hidden (TASK-0901, Codex).
+    lifted: Vec<(String, Mask)>,
 }
 
 impl State {
+    /// The masking lifted for meeting `key` ([`State::lifted`]), taken.
+    fn take_lifted(&mut self, key: &str) -> Option<Mask> {
+        let i = self.lifted.iter().position(|(k, _)| k == key)?;
+        Some(self.lifted.remove(i).1)
+    }
+
     /// `thread`'s kept masks bounded ([`bound_thread`]); while a channel
     /// call's masking stands in for the channel's own entry
     /// (`bare_before`), what is folded goes into the entry put back too,
@@ -1943,6 +1964,7 @@ static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
         owner: String::new(),
         bare_before: None,
         known: false,
+        lifted: Vec::new(),
     })
 });
 
@@ -1986,39 +2008,48 @@ fn save_kept(path: &std::path::Path, owner: &str, kept: &HashMap<String, Mask>) 
 /// One owner's kept masks for the file at a path, to be written.
 type KeptWrite = (std::path::PathBuf, String, HashMap<String, Mask>);
 
-/// What the kept masks' writer is asked: a write, or word back once every
-/// write asked before it is done ([`flush_kept`]).
-enum KeptJob {
-    Write(KeptWrite),
-    Flush(std::sync::mpsc::Sender<()>),
+/// What waits for the kept masks' writer: the newest masks asked to be
+/// written for each file and owner (one copy each, however fast they're
+/// asked for: Codex security review), and who waits for word that every
+/// write asked before them is done ([`flush_kept`]).
+#[derive(Default)]
+struct KeptQueue {
+    pending: Vec<KeptWrite>,
+    flushes: Vec<std::sync::mpsc::Sender<()>>,
 }
 
-/// The kept masks' writer (None: its thread couldn't start; written where
-/// asked).
-fn kept_writer() -> &'static Option<std::sync::mpsc::Sender<KeptJob>> {
-    static WRITER: std::sync::OnceLock<Option<std::sync::mpsc::Sender<KeptJob>>> =
-        std::sync::OnceLock::new();
-    WRITER.get_or_init(|| {
-        let (tx, rx) = std::sync::mpsc::channel::<KeptJob>();
+static KEPT_QUEUE: Mutex<KeptQueue> = Mutex::new(KeptQueue {
+    pending: Vec::new(),
+    flushes: Vec::new(),
+});
+static KEPT_WAKE: std::sync::Condvar = std::sync::Condvar::new();
+
+/// Whether the kept masks' writer thread runs (false: its thread couldn't
+/// start; written where asked).
+fn kept_writer() -> bool {
+    static WRITER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *WRITER.get_or_init(|| {
         std::thread::Builder::new()
             .name("meeting-masks".into())
-            .spawn(move || {
-                while let Ok(first) = rx.recv() {
-                    let mut waiting = Vec::new();
-                    for job in std::iter::once(first).chain(rx.try_iter()) {
-                        match job {
-                            KeptJob::Write(w) => waiting.push(w),
-                            KeptJob::Flush(done) => {
-                                write_kept(std::mem::take(&mut waiting));
-                                let _ = done.send(());
-                            }
+            .spawn(|| {
+                loop {
+                    let (writes, flushes) = {
+                        let mut q = KEPT_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+                        while q.pending.is_empty() && q.flushes.is_empty() {
+                            q = KEPT_WAKE.wait(q).unwrap_or_else(|e| e.into_inner());
                         }
+                        (
+                            std::mem::take(&mut q.pending),
+                            std::mem::take(&mut q.flushes),
+                        )
+                    };
+                    write_kept(writes);
+                    for done in flushes {
+                        let _ = done.send(());
                     }
-                    write_kept(waiting);
                 }
             })
-            .ok()
-            .map(|_| tx)
+            .is_ok()
     })
 }
 
@@ -2038,38 +2069,57 @@ fn write_kept(writes: Vec<KeptWrite>) {
 #[cfg(test)]
 static WRITER_HELD: Mutex<()> = Mutex::new(());
 
+/// How many writes for the file at `path` wait for the writer (a test's
+/// count).
+#[cfg(test)]
+fn kept_pending(path: &std::path::Path) -> usize {
+    KEPT_QUEUE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .pending
+        .iter()
+        .filter(|w| w.0 == path)
+        .count()
+}
+
 /// [`save_kept`], off every lock (TASK-0901): the write is synced, too
 /// slow for the call slot, where a call's post becomes known. One thread
-/// writes them in the order they were asked for; of several waiting for
-/// the same file and owner only the last is written. (No thread: written
-/// here.) What reads the file, or ends the process, waits for them first
+/// writes them; what waits for it is the newest set per file and owner,
+/// which replaces an older one not yet taken, so a burst of changes
+/// faster than the disk holds one copy, not one per change (Codex
+/// security review), and never makes the caller wait. (No thread: written
+/// here.) What reads the file, or ends the process, waits for it first
 /// ([`flush_kept`]).
 fn save_kept_later(path: std::path::PathBuf, owner: String, kept: HashMap<String, Mask>) {
-    let job = (path, owner, kept);
-    let job = match kept_writer() {
-        Some(tx) => match tx.send(KeptJob::Write(job)) {
-            Ok(()) => return,
-            Err(std::sync::mpsc::SendError(KeptJob::Write(job))) => job,
-            Err(_) => return,
-        },
-        None => job,
-    };
-    save_kept(&job.0, &job.1, &job.2);
+    if !kept_writer() {
+        save_kept(&path, &owner, &kept);
+        return;
+    }
+    let mut q = KEPT_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+    match q.pending.iter_mut().find(|w| w.0 == path && w.1 == owner) {
+        Some(w) => w.2 = kept,
+        None => q.pending.push((path, owner, kept)),
+    }
+    KEPT_WAKE.notify_one();
 }
 
 /// Wait until every kept mask asked to be written so far is written, at
 /// most `limit` (None: as long as it takes). True when they are. (Before
 /// the file is read: a load must not overtake a write, or the next save
 /// would write the older set over it for good. And at quit, and before a
-/// restart: what is still queued would be lost; Codex, TASK-0901.)
+/// restart: what is still waiting would be lost; Codex, TASK-0901.) The
+/// writer answers once it has written what waited when it was asked, and
+/// whatever it was writing then.
 pub(crate) fn flush_kept(limit: Option<std::time::Duration>) -> bool {
-    let Some(tx) = kept_writer() else {
-        return true;
-    };
-    let (done, wait) = std::sync::mpsc::channel();
-    if tx.send(KeptJob::Flush(done)).is_err() {
+    if !kept_writer() {
         return true;
     }
+    let (done, wait) = std::sync::mpsc::channel();
+    {
+        let mut q = KEPT_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+        q.flushes.push(done);
+    }
+    KEPT_WAKE.notify_one();
     match limit {
         Some(limit) => wait.recv_timeout(limit).is_ok(),
         None => wait.recv().is_ok(),
@@ -2726,7 +2776,8 @@ pub(crate) fn set(mut mask: Mask) -> bool {
             .as_ref()
             .filter(|m| m.active && meeting_key(&m.thread, &m.post) == key)
             .cloned()
-            .or_else(|| s.kept.get(&key).cloned());
+            .or_else(|| s.kept.get(&key).cloned())
+            .or_else(|| s.take_lifted(&key));
         if let Some(before) = before {
             mask = learned(before, mask);
         }
@@ -2791,11 +2842,62 @@ pub(crate) fn keep_prejoin(mask: Mask) -> bool {
     {
         return false;
     }
-    let before = s.kept.get(&key).cloned();
+    // (What a presenter's pre-join let go of comes back to learn from.)
+    let kept = s.kept.get(&key).cloned();
+    let before = kept.clone().or_else(|| s.take_lifted(&key));
     let mask = match before.clone() {
         Some(b) => learned(b, mask),
         None => mask,
     };
+    if kept.as_ref() == Some(&mask) {
+        return false;
+    }
+    if tightens(before.as_ref(), &mask) {
+        TIGHTENED.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    let thread = mask.thread.clone();
+    s.kept.insert(key, mask);
+    s.bound(&thread);
+    if !s.owner.is_empty()
+        && let Some(path) = kept_path()
+    {
+        save_kept_later(path, s.owner.clone(), s.kept.clone());
+    }
+    true
+}
+
+/// [`keep_prejoin`] for a Keep from an older pre-join request than the
+/// newest that asked about the meeting ([`prejoin_step_counts`]): its
+/// roster is older than what's kept, so it isn't taken as the meeting's
+/// people now; it is merged in strictly ([`union`]: whatever either hides
+/// stays hidden), into what a presenter's pre-join lifted if that is where
+/// the meeting's masking is (Codex, TASK-0901). True when what's kept
+/// changed.
+pub(crate) fn keep_prejoin_stale(mask: Mask) -> bool {
+    let mut s = state();
+    let key = meeting_key(&mask.thread, &mask.post);
+    if !mask.active
+        || key.is_empty()
+        || (!mask.from_roster && mask.people.is_empty())
+        || s.call
+            .as_ref()
+            .is_some_and(|m| m.active && meeting_key(&m.thread, &m.post) == key)
+    {
+        return false;
+    }
+    // (union forgets the post: the meeting's, as given.)
+    let post = mask.post.clone();
+    if let Some((_, lifted)) = s.lifted.iter_mut().find(|(k, _)| *k == key) {
+        *lifted = union(std::mem::take(lifted), mask);
+        lifted.post = post;
+        return false;
+    }
+    let before = s.kept.get(&key).cloned();
+    let mut mask = match before.clone() {
+        Some(b) => union(b, mask),
+        None => mask,
+    };
+    mask.post = post;
     if before.as_ref() == Some(&mask) {
         return false;
     }
@@ -2813,6 +2915,53 @@ pub(crate) fn keep_prejoin(mask: Mask) -> bool {
     true
 }
 
+/// The meeting with post `post` in chat `thread` names you organizer,
+/// co-organizer or presenter in its pre-join (TASK-0901): what was kept
+/// for it stops masking its chat, as a word that it doesn't hide names
+/// would, but is held ([`State::lifted`]) for a demotion before or after
+/// joining to start from (Codex). Only from the newest pre-join request
+/// that asked about it, and not over the call's own masking for it. True
+/// when something stopped masking.
+pub(crate) fn lift_prejoin(thread: &str, post: &str, request: u64) -> bool {
+    if !prejoin_step_counts(thread, post, request, true) {
+        tracing::info!("pre-join: an older answer for the meeting, its masking stays");
+        return false;
+    }
+    let call = current();
+    if call.active && meeting_key(&call.thread, &call.post) == meeting_key(thread, post) {
+        return false;
+    }
+    let Some(key) = unkeep_key(thread, Some(post)) else {
+        return false;
+    };
+    let mut s = state();
+    let Some(mask) = s.kept.remove(&key) else {
+        return false;
+    };
+    s.lifted.retain(|(k, _)| *k != key);
+    s.lifted.push((key, mask));
+    if s.lifted.len() > PREJOIN_ASKED_KEPT {
+        s.lifted.remove(0);
+    }
+    if !s.owner.is_empty()
+        && let Some(path) = kept_path()
+    {
+        save_kept_later(path, s.owner.clone(), s.kept.clone());
+    }
+    true
+}
+
+/// The key [`unkeep`] removes for chat `thread` and post `post`: the
+/// meeting's, or a meeting chat's own thread when its post isn't known.
+fn unkeep_key(thread: &str, post: Option<&str>) -> Option<String> {
+    let t = thread.to_ascii_lowercase();
+    match post {
+        Some(p) if real_post(p) => Some(meeting_key(&t, p)),
+        _ if t.starts_with("19:meeting_") => Some(t),
+        _ => None,
+    }
+}
+
 /// The meeting with post `post` in chat `thread` says it no longer hides
 /// names (its own capability, explicitly): the masking kept for that
 /// meeting goes, on disk too (Codex). Only that meeting's: another meeting
@@ -2821,13 +2970,12 @@ pub(crate) fn keep_prejoin(mask: Mask) -> bool {
 /// in). A meeting whose post isn't known removes nothing, unless its chat
 /// is a meeting's own (`19:meeting_…`). True when there was one.
 pub(crate) fn unkeep(thread: &str, post: Option<&str>) -> bool {
-    let t = thread.to_ascii_lowercase();
-    let key = match post {
-        Some(p) if real_post(p) => meeting_key(&t, p),
-        _ if t.starts_with("19:meeting_") => t,
-        _ => return false,
+    let Some(key) = unkeep_key(thread, post) else {
+        return false;
     };
     let mut s = state();
+    // (Nor is what a presenter's pre-join lifted held for it any more.)
+    s.lifted.retain(|(k, _)| *k != key);
     if s.kept.remove(&key).is_none() {
         return false;
     }
@@ -2846,15 +2994,17 @@ static PREJOIN_ASKED: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
 const PREJOIN_ASKED_KEPT: usize = 64;
 
 /// Pre-join request `request` heard about the meeting with post `post` in
-/// chat `thread` (TASK-0901): notes it, and says whether its step counts.
-/// A Keep counts from any request (it only hides more); a Forget only from
-/// the newest request that asked about that meeting, so an older answer
-/// ("shows names") coming in after a newer one ("hides") drops nothing.
+/// chat `thread` (TASK-0901): notes it, and says whether it is the newest
+/// request that asked about that meeting. A Forget or a lift counts only
+/// then, so an older answer ("shows names") coming in after a newer one
+/// ("hides") drops nothing; an older Keep is merged in strictly
+/// ([`keep_prejoin_stale`]: it only hides more; Codex).
 pub(crate) fn prejoin_step_counts(thread: &str, post: &str, request: u64, forget: bool) -> bool {
     let key = meeting_key(thread, post);
     let mut asked = PREJOIN_ASKED.lock().unwrap_or_else(|e| e.into_inner());
     let newest = asked.iter().find(|(k, _)| *k == key).map(|&(_, r)| r);
-    if forget && newest.is_some_and(|n| n > request) {
+    let stale = newest.is_some_and(|n| n > request);
+    if forget && stale {
         return false;
     }
     asked.retain(|(k, _)| *k != key);
@@ -2862,7 +3012,7 @@ pub(crate) fn prejoin_step_counts(thread: &str, post: &str, request: u64, forget
     if asked.len() > PREJOIN_ASKED_KEPT {
         asked.remove(0);
     }
-    true
+    !stale
 }
 
 /// A pre-join's Forget (calling::forget_prejoin_mask): the meeting's kept
@@ -2897,6 +3047,7 @@ pub(crate) fn forget() {
     s.owner.clear();
     s.known = false;
     s.bare_before = None;
+    s.lifted.clear();
     drop(s);
     PREJOIN_ASKED
         .lock()

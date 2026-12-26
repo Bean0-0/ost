@@ -719,6 +719,31 @@ fn the_quit_flush_writes_what_is_queued() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Changes faster than the disk (a slow disk, a roster churning a
+/// masking meeting's people) hold one copy of the masks waiting, not one
+/// per change: the newest replaces the one not yet written, and it is the
+/// one written (Codex security review, TASK-0901).
+#[test]
+fn masks_asked_faster_than_the_disk_writes_wait_as_one_copy() {
+    let dir = std::env::temp_dir().join(format!("ost-mask-burst-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("meeting-masks.json");
+    let kept = |i: usize| HashMap::from([(format!("19:m{i}@thread.v2"), mask(true, "attendee"))]);
+    let held = WRITER_HELD.lock().unwrap_or_else(|e| e.into_inner());
+    for i in 0..200 {
+        save_kept_later(path.clone(), "a".into(), kept(i));
+    }
+    assert!(
+        kept_pending(&path) <= 1,
+        "one copy waits, not {}",
+        kept_pending(&path)
+    );
+    drop(held);
+    assert!(flush_kept(None));
+    assert_eq!(load_kept_known(&path, "a").0, kept(199));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn of_the_writes_waiting_the_last_per_file_and_owner_goes_in_first_order() {
     let at = |p: &str| std::path::PathBuf::from(p);
@@ -797,6 +822,7 @@ fn the_starts_masks_are_known_only_when_read_for_the_account() {
         owner: String::new(),
         known: false,
         bare_before: None,
+        lifted: Vec::new(),
     };
     own(&mut s, "a".into(), Some(&path));
     assert!(s.known);
@@ -6354,12 +6380,16 @@ fn a_hidden_name_meetings_chat_is_masked_before_joining() {
     let forget_it = body(calling, "pub(crate) fn forget_prejoin_mask(");
     assert!(forget_it.contains("if identity_mask::forget_prejoin(thread, post, request) {"));
     assert!(keep.contains("identity_mask::prejoin_step_counts(thread, post, request, false);"));
+    let lift = body(calling, "pub(crate) fn lift_prejoin_mask(");
+    assert!(lift.contains("if identity_mask::lift_prejoin(thread, post, request) {"));
     assert!(keep.contains("mask.post = post.to_string();"));
-    assert!(keep.contains("if identity_mask::keep_prejoin(mask) {"));
+    assert!(keep.contains("identity_mask::keep_prejoin(mask)"));
+    assert!(keep.contains("if kept {"));
     assert!(keep.contains("crate::backend::republish_people_views();"));
     let apply = body(calling, "pub(crate) fn apply(&mut self, qt:");
     assert!(apply.contains("keep_prejoin_mask(&t, &p, roster, request)"));
     assert!(apply.contains("forget_prejoin_mask(&t, &p, request)"));
+    assert!(apply.contains("lift_prejoin_mask(&t, &p, request)"));
     let backend = include_str!("backend.rs");
     assert!(backend.contains("let mut m = calling::PrejoinMasking::of(&call);"));
     assert!(backend.contains("m.apply(&qt, request.id());"));
@@ -6468,8 +6498,9 @@ fn an_older_pre_joins_forget_after_a_newer_keep_leaves_the_meeting_masked() {
     // Request 1's Forget comes in after it: the meeting stays masked.
     assert!(!forget_prejoin(CHANNEL, POST_A, 1));
     assert!(state().kept.contains_key(&meeting_key(CHANNEL, POST_A)));
-    // An older Keep still counts (it only hides more).
-    assert!(prejoin_step_counts(CHANNEL, POST_A, 1, false));
+    // An older Keep isn't the newest (it is merged in strictly:
+    // keep_prejoin_stale).
+    assert!(!prejoin_step_counts(CHANNEL, POST_A, 1, false));
     // Another meeting in the channel is its own: request 1 is its newest.
     assert!(prejoin_step_counts(CHANNEL, POST_B, 1, true));
     // The newest request's own Forget drops it.
@@ -6660,7 +6691,7 @@ fn a_preheat_that_names_you_presenter_lets_go_of_its_chats_mask() {
         assert!(m.note(&v, &j, ME));
         assert_eq!(
             m.step(ME),
-            Some(PrejoinMaskStep::Forget(THREAD.into(), "0".into())),
+            Some(PrejoinMaskStep::Lift(THREAD.into(), "0".into())),
             "{r}"
         );
         // (Another's role is theirs: Ann's view is still masked.)
@@ -6746,7 +6777,7 @@ fn a_preheat_that_demotes_you_masks_by_no_real_name_it_showed() {
     ]);
     assert!(m.note(&v, &j, ME));
     assert!(
-        matches!(m.step(ME), Some(PrejoinMaskStep::Forget(..))),
+        matches!(m.step(ME), Some(PrejoinMaskStep::Lift(..))),
         "a presenter sees names"
     );
     let (v, j) = prejoin_roster(&[(ME, "attendee", false, "")]);
@@ -7881,4 +7912,148 @@ fn the_ascii_path_masks_as_the_full_pass_does() {
         assert!(masked("Hi Nick Moss", html).contains("Attendee"));
     }
     forget();
+}
+
+/// Someone only the meeting's participant list names (getAllParticipants,
+/// read as OutgoingCall::participants_from reads it): the list doesn't say
+/// whether their identity is hidden, so an attendee's kept masking hides
+/// them by default and doesn't take their name as one the roster shows,
+/// until a roster update names them; someone the roster masks stays masked
+/// when the list names them too (Codex, TASK-0901). The joined call's
+/// masking reads the same roster form (remask_call_views).
+#[test]
+fn a_person_only_the_participant_list_names_stays_hidden_until_the_roster_says() {
+    use crate::backend::calling::{PrejoinMaskStep, PrejoinMasking};
+    use teams_cli::calling::outgoing::OutgoingCall;
+    const LISTED: &str = "8:orgid:00000000-0000-0000-0000-0000000000e5";
+    let kept_of = |m: &PrejoinMasking| {
+        let Some(PrejoinMaskStep::Keep(_, _, people)) = m.step(ME) else {
+            panic!("an attendee in a meeting that hides names: masked");
+        };
+        let list = people.as_array().cloned().unwrap_or_default();
+        mask_of(true, &list, ME, THREAD, "Attendee", "Attendee (%1)")
+    };
+    let mut m = PrejoinMasking::new(THREAD, "0", Some(true), Vec::new());
+    let (v, j) = prejoin_roster(&[(ME, "attendee", false, ""), (ANN, "attendee", true, "")]);
+    assert!(m.note(&v, &j, ME));
+    m.asked();
+    // The list as the service answers it: ids and display names only.
+    let answer = json!({ "participants": [
+        { "id": ME, "displayName": "Me Self" },
+        { "id": ANN, "displayName": "Ann Lee" },
+        { "id": LISTED, "displayName": "Lee Listed" },
+    ] });
+    let list = OutgoingCall::participants_from(&answer);
+    assert!(list.iter().all(|p| p.listed_only && !p.identity_masked));
+    assert!(m.answered(list, ME));
+    let kept = kept_of(&m);
+    assert_eq!(kept.hide(LISTED), Some(hidden()), "listed only: not said");
+    assert!(
+        kept.identity_hidden(ANN),
+        "the roster masks Ann: still masked"
+    );
+    assert!(
+        !kept.named.contains(&fold("Lee Listed")),
+        "{:?}",
+        kept.named
+    );
+    // A roster update that names them as shown shows them.
+    let (v, j) = prejoin_roster(&[(LISTED, "presenter", false, "")]);
+    assert!(m.note(&v, &j, ME));
+    assert_eq!(kept_of(&m).hide(LISTED), None, "the roster says: shown");
+}
+
+/// A presenter before joining (TASK-0901, Codex): the meeting's kept
+/// masking stops masking its chat, but is held; someone it hid who left
+/// meanwhile stays hidden once a demotion masks the chat again, before
+/// joining or in the call. A meeting that stops hiding names drops what is
+/// held too.
+#[test]
+fn a_mask_lifted_for_a_presenter_comes_back_with_the_people_who_left() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let mut with_gil = roster("attendee");
+    with_gil.push(
+        json!({ "id": GONE, "name": "Gil Gone", "role": "attendee", "identity_masked": true }),
+    );
+    let attendee =
+        |people: &[Value]| mask_of(true, people, ME, THREAD, "Attendee", "Attendee (%1)");
+    let text = || {
+        let msg = json!([{ "sender_mri": PRESENTER, "chat_id": THREAD, "text": "Hi Gil Gone" }])
+            .to_string();
+        serde_json::from_str::<Value>(&scrub_chat_json(THREAD, &msg)).unwrap()[0]["text"].clone()
+    };
+    assert!(keep_prejoin(attendee(&with_gil)));
+    assert_eq!(text(), "Hi Attendee");
+    // Made a presenter: the chat shows names.
+    assert!(lift_prejoin(THREAD, "0", 1));
+    assert!(for_chat(THREAD).is_none());
+    assert_eq!(text(), "Hi Gil Gone");
+    // Gil left; made an attendee again: what was held comes back with him.
+    assert!(keep_prejoin(attendee(&roster("attendee"))));
+    let kept = for_chat(THREAD).expect("masked again");
+    assert!(kept.identity_hidden(GONE));
+    assert_eq!(text(), "Hi Attendee");
+    // The same through the joined call's masking.
+    assert!(lift_prejoin(THREAD, "0", 1));
+    let mut call = attendee(&roster("attendee"));
+    call.post = "0".into();
+    assert!(set(call));
+    assert!(current().identity_hidden(GONE), "the call starts from it");
+    forget();
+    // A meeting that stops hiding names lets go of what's held too.
+    assert!(keep_prejoin(attendee(&with_gil)));
+    assert!(lift_prejoin(THREAD, "0", 1));
+    assert!(!unkeep(THREAD, None));
+    assert!(state().lifted.is_empty());
+    forget();
+}
+
+/// An older pre-join's Keep after a newer one's (TASK-0901, Codex): it
+/// only adds hiding, so someone the newer roster hides stays hidden and
+/// their name stays out of the text; in the other order the newer roster
+/// is the meeting's people, as before.
+#[test]
+fn an_older_keep_after_a_newer_one_only_adds_hiding() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let of = |people: &[Value]| {
+        let mut m = mask_of(true, people, ME, CHANNEL, "Attendee", "Attendee (%1)");
+        m.post = POST_A.into();
+        m
+    };
+    // Older: Pat presents, shown. Newer: Pat made an attendee, hidden.
+    let older = of(&roster("attendee"));
+    let mut people = roster("attendee");
+    people[3] = json!({ "id": PRESENTER, "name": "Pat Presenter", "role": "attendee", "identity_masked": true });
+    let newer = of(&people);
+    let hides_pat = || {
+        let kept = state()
+            .kept
+            .get(&meeting_key(CHANNEL, POST_A))
+            .cloned()
+            .unwrap();
+        kept.identity_hidden(PRESENTER) && kept.hidden_names.contains(&"Pat Presenter".to_string())
+    };
+    // The newer first, then the older.
+    assert!(prejoin_step_counts(CHANNEL, POST_A, 2, false));
+    assert!(keep_prejoin(newer.clone()));
+    assert!(!prejoin_step_counts(CHANNEL, POST_A, 1, false), "older");
+    keep_prejoin_stale(older.clone());
+    assert!(hides_pat(), "the older roster doesn't show Pat again");
+    forget();
+    // The older first, then the newer: the newer is the meeting's people.
+    assert!(prejoin_step_counts(CHANNEL, POST_A, 1, false));
+    assert!(keep_prejoin(older));
+    assert!(prejoin_step_counts(CHANNEL, POST_A, 2, false));
+    assert!(keep_prejoin(newer));
+    assert!(hides_pat());
+    forget();
+    // The caller takes an older request's Keep as one.
+    let calling = include_str!("backend_calling.rs");
+    let keep = body(calling, "pub(crate) fn keep_prejoin_mask(");
+    assert!(keep.contains("identity_mask::keep_prejoin_stale(mask)"));
+    assert!(keep.contains(
+        "let current = identity_mask::prejoin_step_counts(thread, post, request, false);"
+    ));
 }
