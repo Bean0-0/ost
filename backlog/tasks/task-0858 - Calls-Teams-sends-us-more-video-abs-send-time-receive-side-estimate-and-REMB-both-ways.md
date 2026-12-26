@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-calls'
 created_date: '2026-12-17T03:04:00Z'
-updated_date: '2026-12-26T23:41:00Z'
+updated_date: '2026-12-26T23:56:00Z'
 labels:
   - calls
 dependencies: []
@@ -26,7 +26,7 @@ Live 2026-12-17 (testpc2, Teams desktop 26304.1215): Teams desktop's 1:1 offer c
 - [ ] #2 A receive-side estimator on abs-send-time (inter-arrival delay gradient, trendline, AIMD) sends REMB for the camera stream; tests with synthetic arrivals cover ramp-up, overuse and loss
 - [x] #3 Teams' REMB to us is parsed and bounds our send estimate; tests
 - [x] #4 Live, a 90 s 1:1 call with Teams desktop sending its camera to OST, before and after: received size and fps over time, and the REMB values sent; Teams goes above 640x360
-- [ ] #5 If Teams desktop ignores REMB: the fast_bandwidth_feedback#version_3 extension's format is documented from captured RTP and supported with transport-cc feedback
+- [x] #5 Not applicable: Teams desktop follows our REMB (#4), so its fast_bandwidth_feedback#version_3 extension isn't needed. (Was: if Teams desktop ignores REMB, that extension's format is documented from captured RTP and supported with transport-cc feedback)
 - [ ] #6 Once #860 is on main: ADDED_SHARE_MID, REOFFER_TOKENS and the added_share_line field in webrtc_audio.rs are built only with video, so `cargo clippy -p teams-cli --all-targets --features audio -- -D warnings` passes (voice isolation's part went with the VA-API frame_num fix)
 <!-- AC:END -->
 
@@ -49,4 +49,6 @@ Open:
 - #2: overuse and loss are tested (src/calling/recv_bwe.rs), but no test shows the estimate rising when more arrives. Needs a small unit test, no slot.
 - #5: Teams follows REMB (#4), so its condition doesn't hold. The coordinator decides whether it goes.
 - #6: not built: ADDED_SHARE_MID, REOFFER_TOKENS and added_share_line have no video gate. Needs the gates and a clippy run with --features audio on a build box.
+
+State check 2026-12-26 (main f7136c081): #5 is struck as not applicable: it was for the case that Teams desktop ignores REMB, and Teams follows it (live on 2026-12-22 at 17:25 UTC it went to 1280x720 within 10 s of OST's REMB rising from 759 to 1577 kbit/s). Open: #2 (a unit test of the estimate rising) and #6 (the video gates).
 <!-- SECTION:NOTES:END -->
