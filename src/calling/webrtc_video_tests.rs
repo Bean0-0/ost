@@ -563,6 +563,57 @@ fn a_held_calls_pictures_use_up_no_sequence_numbers() {
     tx.finish();
 }
 
+/// TASK-1220: nothing from before a hold goes out after it. A camera held
+/// in a gap and resumed: no picture leaves until the camera gives a new one
+/// (that one a keyframe), neither the repeat of a still picture nor a 1:1
+/// camera's fill sending the last one from before the hold. The repeat
+/// keeps its picture through any hold, so that part holds whatever the
+/// timing; the fill's shows only in a hold shorter than its gap.
+#[test]
+fn nothing_from_before_a_hold_goes_out_after_it() {
+    let (_, one_to_one) = camera_send(None, true);
+    // Each hold long enough for the loop to take the picture given in it,
+    // and short enough to end before the repeat (300 ms after the last
+    // picture) or the fill (half a frame past the next one) is due.
+    for (what, hold, cfg) in [
+        ("repeat", 100, TEST_CFG),
+        (
+            "fill",
+            25,
+            SendConfig {
+                preview: None,
+                effects: false,
+                ..one_to_one
+            },
+        ),
+    ] {
+        let held = Arc::new(AtomicBool::new(false));
+        let mut tx = start_sender_with(cfg, 0x0DD5, SendControl::for_call_held(held.clone()));
+        tx.frame(frame(1, W, H));
+        // Held, a picture dropped there, and resumed, inside the gap.
+        held.store(true, Ordering::Relaxed);
+        tx.frames.as_ref().unwrap().send(frame(2, W, H)).unwrap();
+        std::thread::sleep(Duration::from_millis(hold));
+        held.store(false, Ordering::Relaxed);
+        // Past the repeat's 300 ms and the fill's gaps.
+        std::thread::sleep(Duration::from_millis(700));
+        assert_eq!(
+            sent_so_far(&mut tx),
+            0,
+            "{what}: a picture from before the hold went out after it"
+        );
+        let after = tx.frame(frame(3, W, H));
+        let mut depack = Depacketizer::default();
+        let mut dec = super::super::codec::H264Decoder::new().unwrap();
+        assert_eq!(
+            decode(&mut depack, &mut dec, &after).map(|d| d.2),
+            Some(true),
+            "{what}: the new picture is a keyframe"
+        );
+        tx.finish();
+    }
+}
+
 /// SRTP keys from `seed`.
 fn srtp_material(seed: u8) -> super::super::srtp::SrtpKeyingMaterial {
     super::super::srtp::SrtpKeyingMaterial {
