@@ -6878,6 +6878,99 @@ fn real_names_a_presenters_prejoin_was_given_go_out_of_the_text_after_a_demotion
     forget();
 }
 
+/// Codex (security review, union): one masking hides Ann by the attendee
+/// fallback (it doesn't list her), another shows her. The union hides her,
+/// and the name the other knew for her goes out of the text; Bob, shown by
+/// both under two forms of his name, keeps both. The same in one masking
+/// over time (learned): shown before, hidden now, her name goes, every
+/// form it had; shown and gone, she stays shown. A mask from a file kept
+/// before the names were by person: the strict side.
+#[test]
+fn whoever_a_masking_hides_has_every_name_it_knew_for_them_taken_out_of_the_text() {
+    let of = |people: &[Value]| mask_of(true, people, ME, THREAD, "Attendee", "Attendee (%1)");
+    let me = json!({ "id": ME, "name": "Me Self", "role": "attendee" });
+    let pat = json!({ "id": PRESENTER, "name": "Pat Presenter", "role": "presenter" });
+    let without_ann = of(&[
+        me.clone(),
+        pat.clone(),
+        json!({ "id": BOB, "name": "Bob Ray", "role": "attendee" }),
+    ]);
+    let with_ann = of(&[
+        me.clone(),
+        pat.clone(),
+        json!({ "id": ANN, "name": "Ann Lee", "role": "attendee" }),
+        json!({ "id": BOB, "name": "Robert Ray", "role": "attendee" }),
+    ]);
+    let shows = |m: &Mask, t: &str| {
+        let mut v = json!({ "text": t });
+        m.scrub(&mut v, false);
+        v["text"].as_str().unwrap_or_default().to_string()
+    };
+    for u in [
+        union(without_ann.clone(), with_ann.clone()),
+        union(with_ann.clone(), without_ann.clone()),
+    ] {
+        assert_eq!(u.hide(ANN), Some(hidden()), "the stricter: hidden");
+        assert_eq!(
+            shows(&u, "Hi Ann Lee"),
+            "Hi Attendee",
+            "the name the other knew"
+        );
+        assert_eq!(
+            shows(&u, "Hi Bob Ray and Robert Ray"),
+            "Hi Bob Ray and Robert Ray",
+            "shown by both"
+        );
+    }
+    let hidden_now = of(&[
+        me.clone(),
+        pat.clone(),
+        json!({ "id": ANN, "name": "Attendee", "role": "attendee", "identity_masked": true }),
+    ]);
+    let l = learned(with_ann.clone(), hidden_now.clone());
+    assert!(l.identity_hidden(ANN));
+    assert_eq!(
+        shows(&l, "Hi Ann Lee"),
+        "Hi Attendee",
+        "shown before, hidden now"
+    );
+    // Shown, then gone from the roster: still shown as she was (not
+    // hidden by the attendee fallback), her name with her.
+    let gone = learned(with_ann.clone(), of(&[me.clone(), pat.clone()]));
+    assert_eq!(gone.hide(ANN), None);
+    assert_eq!(shows(&gone, "Hi Ann Lee"), "Hi Ann Lee", "shown, then left");
+    // A name that changed while shown, then hidden: every form goes.
+    let renamed = learned(
+        with_ann.clone(),
+        of(&[
+            me,
+            pat,
+            json!({ "id": ANN, "name": "Ann Leigh", "role": "attendee" }),
+        ]),
+    );
+    let l = learned(renamed, hidden_now);
+    assert_eq!(
+        shows(&l, "Hi Ann Lee and Ann Leigh"),
+        "Hi Attendee and Attendee",
+        "both forms"
+    );
+    // A mask kept before names_by_id (a file from before): whose its shown
+    // names are isn't known, so any the union no longer shows goes out of
+    // the text, Bob's other form too (the strict side).
+    let mut file = serde_json::to_value(&with_ann).unwrap();
+    file.as_object_mut().unwrap().remove("names_by_id");
+    let old: Mask = serde_json::from_value(file).unwrap();
+    assert!(old.names_by_id.is_empty());
+    for u in [
+        union(old.clone(), without_ann.clone()),
+        union(without_ann.clone(), old.clone()),
+    ] {
+        assert_eq!(shows(&u, "Hi Ann Lee"), "Hi Attendee", "an old file's");
+        assert_eq!(shows(&u, "Hi Robert Ray"), "Hi Attendee", "the strict side");
+        assert_eq!(shows(&u, "Hi Bob Ray"), "Hi Bob Ray");
+    }
+}
+
 /// TASK-0901 (Codex security review): the updates that come while the
 /// preheated call is still being placed are kept, in their order, and
 /// noted once it is, before its masking is first applied: a join answer

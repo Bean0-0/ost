@@ -86,6 +86,16 @@ pub(crate) struct Mask {
     /// and the name taken out of the text (learned; Codex).
     #[serde(default)]
     pub revealed: HashMap<String, String>,
+    /// Every name the roster gave each person (canonical id: their shown
+    /// name, the name beside a hidden identity, the real name given you),
+    /// every form it had: whoever a later masking ([`learned`]) or a
+    /// union ([`union`]) hides, by the roster or by the attendee fallback
+    /// ([`Mask::hide`]), has these taken out of the text (Codex). A mask
+    /// kept before this was (no map) knows its shown names only without
+    /// whose they are: a union takes any it no longer shows out of the
+    /// text (the strict side).
+    #[serde(default)]
+    pub names_by_id: HashMap<String, Vec<String>>,
     /// The meeting's post in its chat (a channel meeting's message id), when
     /// it has one: a channel's meetings share its thread, so what is kept
     /// for one is kept under the thread and its post (empty: the thread
@@ -138,6 +148,7 @@ pub(crate) fn mask_of(
     let mut listed_names = Vec::new();
     let mut named = Vec::new();
     let mut revealed = HashMap::new();
+    let mut names_by_id: HashMap<String, Vec<String>> = HashMap::new();
     let mut viewer_attendee = true;
     for p in roster {
         let id = canon(p["id"].as_str().unwrap_or_default());
@@ -156,6 +167,14 @@ pub(crate) fn mask_of(
                 listed_names.push(n.to_string());
             }
             continue;
+        }
+        // (Their names, whose they are: Mask::names_by_id.)
+        for n in [p["name"].as_str(), p["unmasked_name"].as_str()]
+            .into_iter()
+            .flatten()
+            .filter(|n| !n.is_empty())
+        {
+            note_name(&mut names_by_id, &id, n);
         }
         if (id == me || !masked)
             && let Some(n) = p["name"].as_str().filter(|n| !n.is_empty())
@@ -200,6 +219,7 @@ pub(crate) fn mask_of(
         named,
         from_roster: !roster.is_empty(),
         listed_names,
+        names_by_id,
         revealed,
         post: String::new(),
     }
@@ -218,6 +238,7 @@ fn learned(before: Mask, mut now: Mask) -> Mask {
         return before;
     }
     let demoted = now.viewer_attendee && !before.viewer_attendee;
+    let known = known_names(&before);
     for (id, entry) in before.people {
         if now.people.contains_key(&id) {
             continue;
@@ -239,16 +260,17 @@ fn learned(before: Mask, mut now: Mask) -> Mask {
     // Anyone whose real name you were given and whose identity is now
     // hidden (you were demoted, or the roster no longer gives it), still
     // in the meeting or gone: that name is taken out of the text (Codex).
-    for (id, n) in &before.revealed {
-        let hidden = matches!(
-            now.people.get(id),
-            Some(Some(Masked {
-                identity_shown: false,
-                ..
-            }))
-        );
-        if hidden && !now.hidden_names.contains(n) && !now.named.contains(&fold(n)) {
-            now.hidden_names.push(n.clone());
+    // (And any name the roster gave someone it showed then and hides now,
+    // or who is hidden now by the attendee fallback; Codex.)
+    for (id, n, _) in known {
+        if hidden_now(&now, &id) && !now.hidden_names.contains(&n) && !now.named.contains(&fold(&n))
+        {
+            now.hidden_names.push(n);
+        }
+    }
+    for (id, names) in before.names_by_id {
+        for n in names {
+            note_name(&mut now.names_by_id, &id, &n);
         }
     }
     // (Not a name the roster now shows as it is: someone made a presenter,
@@ -286,6 +308,35 @@ pub(crate) fn learn_names_shown(mut mask: Mask, shown: &[(String, String)]) -> M
         mask = learned(before, mask);
     }
     mask
+}
+
+/// `name` noted for person `id` in `names` (each form once).
+fn note_name(names: &mut HashMap<String, Vec<String>>, id: &str, name: &str) {
+    let list = names.entry(id.to_string()).or_default();
+    if !list.iter().any(|n| n == name) {
+        list.push(name.to_string());
+    }
+}
+
+/// Every name `m` knows for someone: whose it is, the name, and whether
+/// it is a real name given you ([`Mask::revealed`]) or the roster's
+/// ([`Mask::names_by_id`]).
+fn known_names(m: &Mask) -> Vec<(String, String, bool)> {
+    let mut out: Vec<(String, String, bool)> = m
+        .revealed
+        .iter()
+        .map(|(id, n)| (id.clone(), n.clone(), true))
+        .collect();
+    for (id, names) in &m.names_by_id {
+        out.extend(names.iter().map(|n| (id.clone(), n.clone(), false)));
+    }
+    out
+}
+
+/// Whether `m` hides `id`'s identity (by the roster, or by the attendee
+/// fallback for someone it doesn't list).
+fn hidden_now(m: &Mask, id: &str) -> bool {
+    m.hide(id).is_some_and(|x| !x.identity_shown)
 }
 
 /// Whether `s` names a person: an MRI ("8:…") or a masked token.
@@ -1719,6 +1770,13 @@ fn key_post_order(key: &str) -> u64 {
 /// role there). For the same reason a mask that doesn't mask shows every
 /// name, so only a masking one's `named` limits the union's.
 fn union(mut a: Mask, b: Mask) -> Mask {
+    let old_named = |m: &Mask| {
+        (m.active && m.from_roster && m.names_by_id.is_empty() && !m.named.is_empty())
+            .then(|| m.named.clone())
+    };
+    let (old_named_a, old_named_b) = (old_named(&a), old_named(&b));
+    let mut known = known_names(&a);
+    known.extend(known_names(&b));
     let masks_attendees = |m: &Mask| m.active && m.viewer_attendee;
     let ids: std::collections::HashSet<&String> = a.people.keys().chain(b.people.keys()).collect();
     let people: HashMap<String, Option<Masked>> = ids
@@ -1761,30 +1819,40 @@ fn union(mut a: Mask, b: Mask) -> Mask {
             a.listed_names.push(n);
         }
     }
-    // (Either's real name for someone, both if they differ.)
-    let mut real: Vec<(String, String)> = a
-        .revealed
-        .iter()
-        .map(|(id, n)| (id.clone(), n.clone()))
-        .collect();
+    // (Every name either knew for someone the union hides, by the roster
+    // or by the attendee fallback, their real name given you included:
+    // out of the text, and not shown as a bare name; Codex.)
     for (id, n) in b.revealed {
-        real.push((id.clone(), n.clone()));
         a.revealed.entry(id).or_insert(n);
     }
-    for (id, n) in real {
-        let hidden = matches!(
-            a.people.get(&id),
-            Some(Some(Masked {
-                identity_shown: false,
-                ..
-            }))
-        );
-        if hidden {
+    for (id, names) in b.names_by_id {
+        for n in names {
+            note_name(&mut a.names_by_id, &id, &n);
+        }
+    }
+    // (A real name given you goes whatever else is shown; a roster name
+    // stays where the union still shows it as someone's: a namesake shown
+    // by both, as one masking alone leaves it.)
+    for (id, n, real) in known {
+        if hidden_now(&a, &id) {
+            let f = fold(&n);
+            if !real && a.named.contains(&f) {
+                continue;
+            }
             if !a.hidden_names.contains(&n) {
                 a.hidden_names.push(n.clone());
             }
-            let f = fold(&n);
             a.named.retain(|x| *x != f);
+        }
+    }
+    // (A mask kept before names_by_id: whose its shown names are isn't
+    // known, so any of them the union no longer shows is taken out of the
+    // text: the strict side.)
+    for old in [old_named_a, old_named_b].into_iter().flatten() {
+        for n in old {
+            if !a.named.contains(&n) && !a.hidden_names.iter().any(|h| fold(h) == n) {
+                a.hidden_names.push(n);
+            }
         }
     }
     a.post.clear();
