@@ -1,11 +1,11 @@
 ---
 id: TASK-1172
 title: A call acts only with the account it came in on or was placed with
-status: To Do
+status: Done
 assignee:
   - '@shell-agent'
 created_date: '2026-12-25T22:04:00Z'
-updated_date: '2026-12-26T15:23:00Z'
+updated_date: '2026-12-26T15:35:00Z'
 labels:
   - calls
   - bug
@@ -38,5 +38,11 @@ MUST BE IN before the next feature release from main.
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Built (#1052, head after the push): CallKey in src/calling/call_account.rs hands out every token a call's request goes with (#1). The leave before the restart for another account goes with the call's own token or none (#2). A renewal ending after another sign-in is read again with the call's account and never hands over its token (#3). The same account again keeps its call (#4). src/calling/call_account_tests.rs: two accounts on the stand-in, the store swapped between the reads, the renewal, the same account again, the source check; drills k1-k4 and the review rounds' drills red (#5).
+Built so far (#1052, head after the push): CallKey in src/calling/call_account.rs hands out every token a call's request goes with (#1). The leave before the restart for another account goes with the call's own token or none (#2). A renewal ending after another sign-in is read again with the call's account and never hands over its token (#3). The same account again keeps its call (#4). src/calling/call_account_tests.rs: two accounts on the stand-in, the store swapped between the reads, the renewal, the same account again, the source check; drills k1-k4 and the review rounds' drills red (#5).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A call's requests go only with the account it began under: CallKey (src/calling/call_account.rs) hands out every token, the stored one only while the store holds the call's account, else the call's own while valid, else none. Renewals are read again with the account, the same account signing in again keeps its call, the leave before another account's restart goes with the call's own token. Tested with two accounts on the stand-in and a source check, each red-drilled (#1052).
+<!-- SECTION:FINAL_SUMMARY:END -->
