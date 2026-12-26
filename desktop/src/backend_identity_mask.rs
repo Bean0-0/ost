@@ -2078,6 +2078,7 @@ static WRITER_HELD: Mutex<()> = Mutex::new(());
 /// How many writes for the file at `path` wait for the writer (a test's
 /// count).
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 fn kept_pending(path: &std::path::Path) -> usize {
     KEPT_QUEUE
         .lock()
