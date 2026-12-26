@@ -3276,9 +3276,9 @@ impl WebRtcAudioSession {
         let keyframe_req: KeyframeSlot = Default::default();
         // What a meeting's processor asks our camera for.
         #[cfg(feature = "video")]
-        let send_control: Arc<super::webrtc_video::SendControl> = Arc::default();
+        let send_control = super::webrtc_video::SendControl::for_call_held(held.clone());
         #[cfg(feature = "video")]
-        let share_control: Arc<super::webrtc_video::SendControl> = Arc::default();
+        let share_control = super::webrtc_video::SendControl::for_call_held(held.clone());
         #[cfg(feature = "video")]
         let share_keyframe_req: KeyframeSlot = Default::default();
         // The peer's video, when the answer accepted it.
@@ -4701,6 +4701,8 @@ pub(crate) struct HoldGate {
     was: bool,
     /// Resumed: packets wait for a keyframe's first.
     want_key: bool,
+    /// A packet was dropped during this hold.
+    dropped: bool,
 }
 
 #[cfg(feature = "video")]
@@ -4713,6 +4715,7 @@ impl HoldGate {
             was,
             // A sender started while held starts with a keyframe anyway.
             want_key: false,
+            dropped: false,
         }
     }
 
@@ -4720,11 +4723,14 @@ impl HoldGate {
         self.held.load(Ordering::Relaxed)
     }
 
-    /// Looks at the hold: come off it, the keyframe is asked for.
+    /// Looks at the hold: come off it after dropping something, the
+    /// keyframe is asked for (the sender drops its pictures itself while
+    /// held, before they are numbered: this gate only catches what was
+    /// already on its way).
     fn look(&mut self) {
         let now = self.is_held();
         let was = std::mem::replace(&mut self.was, now);
-        if was && !now {
+        if was && !now && std::mem::take(&mut self.dropped) {
             self.want_key = true;
             if let Some(k) = &self.keyframe {
                 k.store(true, Ordering::Relaxed);
@@ -4737,6 +4743,7 @@ impl HoldGate {
     fn admits(&mut self, p: &[u8]) -> bool {
         self.look();
         if self.is_held() {
+            self.dropped = true;
             return false;
         }
         if self.want_key {

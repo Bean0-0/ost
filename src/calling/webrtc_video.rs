@@ -1130,9 +1130,28 @@ pub struct SendLimits {
 #[derive(Default)]
 pub struct SendControl {
     limits: std::sync::Mutex<Option<SendLimits>>,
+    /// The call's own hold (the session's `held`): while it's on, the
+    /// sender takes pictures and drops them before encoding, so no RTP
+    /// sequence number is used up (TASK-1220).
+    held: Option<Arc<AtomicBool>>,
 }
 
 impl SendControl {
+    /// A call's control whose senders follow the call's hold, `held`.
+    pub fn for_call_held(held: Arc<AtomicBool>) -> Arc<Self> {
+        Arc::new(Self {
+            held: Some(held),
+            ..Self::default()
+        })
+    }
+
+    /// Whether the call is on hold.
+    fn call_held(&self) -> bool {
+        self.held
+            .as_ref()
+            .is_some_and(|h| h.load(Ordering::Relaxed))
+    }
+
     pub fn set(&self, l: SendLimits) {
         *self.limits.lock().unwrap_or_else(|e| e.into_inner()) = Some(l);
     }
@@ -1399,6 +1418,8 @@ fn send_loop(
     // the last "video frames sent" line.
     let mut filled = 0u64;
     let (mut out_bytes, mut out_since) = (0usize, std::time::Instant::now());
+    // The call was on hold at the last picture.
+    let mut was_held = control.as_ref().is_some_and(|c| c.call_held());
     while !stop.load(Ordering::Relaxed) {
         // A meeting's processor may ask for less (Teams' vdclc).
         let limits = control.as_ref().and_then(|c| c.get());
@@ -1472,6 +1493,21 @@ fn send_loop(
             },
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
         };
+        // On hold (TASK-1220): the picture is dropped before it is encoded
+        // or numbered (a long hold would otherwise skip more sequence
+        // numbers than SRTP's rollover guess bridges, and our video
+        // wouldn't come back); the first one after it is a keyframe.
+        if control.as_ref().is_some_and(|c| c.call_held()) {
+            if !was_held {
+                tracing::info!(ssrc, "call held: our pictures aren't sent");
+            }
+            was_held = true;
+            continue;
+        }
+        if std::mem::take(&mut was_held) {
+            keyframe.store(true, Ordering::Relaxed);
+            tracing::info!(ssrc, "call resumed: a keyframe first");
+        }
         if f.data.len() < (f.width * f.height * 3 / 2) as usize {
             continue;
         }

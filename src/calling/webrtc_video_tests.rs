@@ -49,11 +49,15 @@ struct Sender {
 }
 
 fn start_sender(cfg: SendConfig, ssrc: u32) -> Sender {
+    start_sender_with(cfg, ssrc, Arc::new(SendControl::default()))
+}
+
+/// [`start_sender`] with the call's `control` (its hold, say).
+fn start_sender_with(cfg: SendConfig, ssrc: u32, control: Arc<SendControl>) -> Sender {
     let (ftx, frx) = mpsc::sync_channel(4);
     let (otx, out) = tokio::sync::mpsc::unbounded_channel();
     let stop = Arc::new(AtomicBool::new(false));
     let keyframe = Arc::new(AtomicBool::new(true));
-    let control = Arc::new(SendControl::default());
     let thread = {
         let (stop, keyframe, control) = (stop.clone(), keyframe.clone(), control.clone());
         std::thread::spawn(move || {
@@ -489,5 +493,81 @@ fn a_meetings_camera_is_sent_as_it_comes() {
             sent <= given && sent + 2 >= given,
             "{fps} fps in: {sent} pictures sent for {given} given"
         );
+    }
+}
+
+/// The RTP sequence number of `p`.
+fn seq_of(p: &[u8]) -> u16 {
+    u16::from_be_bytes([p[2], p[3]])
+}
+
+/// TASK-1220: while the call is held its pictures are dropped before they
+/// are encoded or numbered, however many come: the first packet after the
+/// hold is numbered right after the last one before it (a long hold would
+/// otherwise skip more numbers than SRTP's rollover guess bridges, and our
+/// video wouldn't come back), and it starts a keyframe. Through SRTP, a
+/// receiver that saw the packets before the hold opens it.
+#[test]
+fn a_held_calls_pictures_use_up_no_sequence_numbers() {
+    let held = Arc::new(AtomicBool::new(false));
+    let mut tx = start_sender_with(TEST_CFG, 0x5EED, SendControl::for_call_held(held.clone()));
+    let mut before = tx.frame(frame(0, W, H));
+    before.extend(tx.frame(frame(1, W, H)));
+    let last = seq_of(before.last().unwrap());
+
+    held.store(true, Ordering::Relaxed);
+    // Several thousand pictures, a millisecond apart: over three seconds,
+    // past many of the pacer's slots (each would have been encoded).
+    for n in 0..3000u32 {
+        tx.frames
+            .as_ref()
+            .unwrap()
+            .send(frame(n as u8, W, H))
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // Its repeat of a still picture is dropped too.
+    std::thread::sleep(Duration::from_millis(400));
+    let mut during = Vec::new();
+    while let Ok(p) = tx.out.try_recv() {
+        during.push(seq_of(&p));
+    }
+    assert!(
+        during.is_empty(),
+        "sent while held: {} packets",
+        during.len()
+    );
+
+    held.store(false, Ordering::Relaxed);
+    let after = tx.frame(frame(9, W, H));
+    assert_eq!(
+        seq_of(&after[0]).wrapping_sub(last),
+        1,
+        "numbers used up while held"
+    );
+    let mut depack = Depacketizer::default();
+    let mut dec = super::super::codec::H264Decoder::new().unwrap();
+    assert_eq!(
+        decode(&mut depack, &mut dec, &after).map(|d| d.2),
+        Some(true),
+        "a keyframe first"
+    );
+
+    let (ours, theirs) = (srtp_material(41), srtp_material(42));
+    let mut send = super::super::srtp::SrtpStreams::new(&ours, &theirs).unwrap();
+    let mut recv = super::super::srtp::SrtpStreams::new(&theirs, &ours).unwrap();
+    for p in before.iter().chain(&after) {
+        let sealed = send.protect(p).unwrap();
+        assert_eq!(&recv.unprotect(&sealed).unwrap(), p, "packet {}", seq_of(p));
+    }
+    tx.finish();
+}
+
+/// SRTP keys from `seed`.
+fn srtp_material(seed: u8) -> super::super::srtp::SrtpKeyingMaterial {
+    super::super::srtp::SrtpKeyingMaterial {
+        master_key: std::array::from_fn(|i| seed.wrapping_add(i as u8)),
+        master_salt: std::array::from_fn(|i| seed.wrapping_mul(7).wrapping_add(i as u8)),
+        tag: 1,
     }
 }
