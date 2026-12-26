@@ -3115,16 +3115,31 @@ pub(crate) fn set(mut mask: Mask) -> bool {
     // is a roster: that meeting's chat stays masked.)
     if mask.active && !mask.thread.is_empty() && (mask.from_roster || !mask.people.is_empty()) {
         // (A channel meeting whose post isn't known yet: kept for the whole
-        // channel until it is, what was there before noted.)
-        if is_channel(&mask.thread) && !real_post(&mask.post) {
+        // channel until it is, what was there before noted, and kept there
+        // together with it (union, the stricter of the two for each
+        // person): someone an earlier meeting in the channel hid and this
+        // one shows stays hidden in the channel's history whether the call
+        // ends before its post is known or OST stops while it runs, with
+        // the file holding only what's kept (Codex security review). The
+        // call itself reads its own masking, `call`.)
+        let kept = if is_channel(&mask.thread) && !real_post(&mask.post) {
             if s.bare_before.as_ref().is_none_or(|(k, _)| *k != key) {
                 let before = s.kept.get(&key).cloned();
                 s.bare_before = Some((key.clone(), before));
             }
+            match s.bare_before.as_ref().and_then(|(_, b)| b.clone()) {
+                Some(b) => Mask {
+                    thread: mask.thread.clone(),
+                    post: mask.post.clone(),
+                    ..union(b, mask.clone())
+                },
+                None => mask.clone(),
+            }
         } else {
             s.bare_before = None;
-        }
-        s.kept.insert(key, mask.clone());
+            mask.clone()
+        };
+        s.kept.insert(key, kept);
         s.bound(&mask.thread);
         if !s.owner.is_empty()
             && let Some(path) = kept_path()

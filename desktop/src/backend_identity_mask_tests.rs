@@ -7952,6 +7952,113 @@ fn channel_shows(text: &str) -> String {
         .to_string()
 }
 
+/// Codex security review: a channel call whose post isn't known yet keeps
+/// its masking for the whole channel together with what an earlier
+/// meeting kept there, so someone that meeting hid and this one shows
+/// (Cid) stays hidden in the channel's history: when the call ends before
+/// its post is known, when OST stops while it runs (the file holds only
+/// what's kept), and, once the post is known, the channel's own entry is
+/// as it was. Made-up names.
+const CID: &str = "8:orgid:00000000-0000-0000-0000-0000000000c7";
+
+fn cid_hidden_before() -> Mask {
+    mask_of(
+        true,
+        &[
+            json!({ "id": ME, "name": "Me Self", "role": "attendee" }),
+            json!({ "id": CID, "name": "Cid Real", "role": "attendee", "identity_masked": true }),
+        ],
+        ME,
+        CHANNEL,
+        "Attendee",
+        "Attendee (%1)",
+    )
+}
+
+/// The earlier meeting kept for the channel, then a call there that shows
+/// Cid, its post not known yet.
+fn cid_shown_in_a_call() {
+    forget();
+    assert!(keep_prejoin(cid_hidden_before()));
+    let mut r = roster("attendee");
+    r.push(json!({ "id": CID, "name": "Cid Real", "role": "presenter" }));
+    assert!(set(mask_of(
+        true,
+        &r,
+        ME,
+        CHANNEL,
+        "Attendee",
+        "Attendee (%1)"
+    )));
+    let mut v = json!({ "text": "Hi Cid Real" });
+    current().scrub(&mut v, false);
+    assert_eq!(v["text"], "Hi Cid Real", "the call itself shows Cid");
+}
+
+fn cid_hidden_in(m: &Mask, how: &str) {
+    let mut v = json!({ "text": "Hi Cid Real" });
+    m.scrub(&mut v, false);
+    assert_eq!(v["text"], "Hi Attendee", "{how}");
+}
+
+fn channel_entry() -> Mask {
+    state()
+        .kept
+        .get(CHANNEL)
+        .cloned()
+        .expect("the channel's own entry")
+}
+
+#[test]
+fn a_channel_call_ended_before_its_post_keeps_what_an_earlier_meeting_hid() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    cid_shown_in_a_call();
+    assert!(set(mask_of(
+        false,
+        &[],
+        ME,
+        "",
+        "Attendee",
+        "Attendee (%1)"
+    )));
+    cid_hidden_in(&channel_entry(), "ended: Cid stays hidden in the channel");
+    assert_eq!(
+        channel_shows("Hi Cid Real"),
+        "Hi Attendee",
+        "ended: the channel's chat"
+    );
+    forget();
+}
+
+#[test]
+fn a_channel_call_before_its_post_keeps_what_an_earlier_meeting_hid_on_disk() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    cid_shown_in_a_call();
+    let dir = std::env::temp_dir().join(format!("ost-mask-bare-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("meeting-masks.json");
+    save_kept(&path, "a", &state().kept.clone());
+    let (read, _) = load_kept_known(&path, "a");
+    let _ = std::fs::remove_dir_all(&dir);
+    forget();
+    cid_hidden_in(&read[CHANNEL], "restart: Cid stays hidden in the channel");
+}
+
+#[test]
+fn a_channel_calls_post_known_later_puts_back_what_an_earlier_meeting_kept() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    cid_shown_in_a_call();
+    note_call_post(Some((CHANNEL, POST_A)));
+    let entry = channel_entry();
+    forget();
+    assert_eq!(
+        entry,
+        cid_hidden_before(),
+        "post known: the channel's own entry as it was"
+    );
+    cid_hidden_in(&entry, "post known: Cid stays hidden in the channel");
+}
+
 /// TASK-0901: a joined channel meeting's masking written before the call
 /// slot named its post (the roster can come first) is kept for the whole
 /// channel only until the post is known: then it moves under the post, and
