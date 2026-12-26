@@ -3245,7 +3245,7 @@ fn every_name_like_field_is_classified() {
 
 /// Every name-like field the app builds, and how a meeting that hides
 /// attendees' names shows it (every_name_like_field_is_classified).
-const NAME_FIELDS: [(&str, Name); 159] = [
+const NAME_FIELDS: [(&str, Name); 160] = [
     ("__typename", NotPeople("a GraphQL type tag")),
     (
         "actor",
@@ -3464,6 +3464,10 @@ const NAME_FIELDS: [(&str, Name); 159] = [
         NotPeople(
             "a service field the app reads or asks for; what it holds goes out under the app's own keys",
         ),
+    ),
+    (
+        "listed_names",
+        NotPeople("the masking's own kept state, not a view"),
     ),
     ("loginName", NotPeople("a sharing link's login")),
     ("manufacturerName", NotPeople("a device")),
@@ -8115,4 +8119,82 @@ fn an_older_keep_after_a_newer_one_only_adds_hiding() {
     assert!(keep.contains(
         "let current = identity_mask::prejoin_step_counts(thread, post, request, false);"
     ));
+}
+
+/// Someone only the participant list names (TASK-0901, Codex): their name
+/// is out of the text an attendee sees, a shown person's message naming
+/// them included, until a roster update shows them; then it is theirs to
+/// show. A shown person of the same name doesn't bring it back into the
+/// text (the text can't tell the two apart), as for a hidden person's name.
+/// A presenter's view shows it.
+#[test]
+fn a_shown_persons_message_naming_a_listed_only_person_is_masked_until_the_roster_shows_them() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    const LISTED: &str = "8:orgid:00000000-0000-0000-0000-0000000000e5";
+    const NAMESAKE: &str = "8:orgid:00000000-0000-0000-0000-0000000000e6";
+    let attendee =
+        |people: &[Value]| mask_of(true, people, ME, THREAD, "Attendee", "Attendee (%1)");
+    let text = || {
+        let msg = json!([{ "sender_mri": PRESENTER, "chat_id": THREAD, "text": "Hi Lee Listed" }])
+            .to_string();
+        serde_json::from_str::<Value>(&scrub_chat_json(THREAD, &msg)).unwrap()[0]["text"].clone()
+    };
+    let mut listed = roster("attendee");
+    listed.push(json!({ "id": LISTED, "name": "Lee Listed", "role": "attendee", "identity_masked": false, "listed_only": true }));
+    assert!(keep_prejoin(attendee(&listed)));
+    assert_eq!(text(), "Hi Attendee", "before joining: only listed");
+    // Joined, the roster still not naming them: their name stays out.
+    let mut gone = roster("attendee");
+    assert!(set(attendee(&gone)));
+    assert_eq!(text(), "Hi Attendee", "in the call, no roster entry yet");
+    // A roster update that shows them: theirs to show.
+    gone.push(json!({ "id": LISTED, "name": "Lee Listed", "role": "attendee" }));
+    assert!(set(attendee(&gone)));
+    assert_eq!(text(), "Hi Lee Listed", "the roster shows them");
+    assert!(
+        current().listed_names.is_empty(),
+        "{:?}",
+        current().listed_names
+    );
+    forget();
+    // Listed only, and someone the roster shows has the same name.
+    let mut namesake = listed.clone();
+    namesake.push(json!({ "id": NAMESAKE, "name": "Lee Listed", "role": "attendee" }));
+    assert!(keep_prejoin(attendee(&namesake)));
+    assert_eq!(
+        text(),
+        "Hi Attendee",
+        "a shown person's name too: as for a hidden name"
+    );
+    // A presenter's view shows those only a list names.
+    forget();
+    let mut as_presenter = listed;
+    as_presenter[0]["role"] = json!("presenter");
+    assert!(set(attendee(&as_presenter)));
+    assert_eq!(text(), "Hi Lee Listed", "a presenter's view");
+    forget();
+}
+
+/// Made a presenter before joining, then an attendee again with the same
+/// people (TASK-0901, Codex): the chat showed names meanwhile, so masking it
+/// again hides what was shown, and what QML copied while it showed them
+/// goes (TIGHTENED), though nothing differs from what was held.
+#[test]
+fn masking_a_lifted_meeting_again_with_the_same_people_tightens() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let attendee =
+        |people: &[Value]| mask_of(true, people, ME, THREAD, "Attendee", "Attendee (%1)");
+    assert!(keep_prejoin(attendee(&roster("attendee"))));
+    assert!(lift_prejoin(THREAD, "0", 1));
+    assert!(for_chat(THREAD).is_none(), "names shown");
+    let _ = take_tightened();
+    assert!(keep_prejoin(attendee(&roster("attendee"))));
+    assert!(for_chat(THREAD).is_some_and(|m| m.identity_hidden(ANN)));
+    assert!(take_tightened(), "masked again: the shown names go");
+    // Kept again with nothing new: nothing tightens.
+    assert!(!keep_prejoin(attendee(&roster("attendee"))));
+    assert!(!take_tightened());
+    forget();
 }

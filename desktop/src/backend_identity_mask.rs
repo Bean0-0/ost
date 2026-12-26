@@ -73,6 +73,13 @@ pub(crate) struct Mask {
     /// nothing about the meeting's people or your role in it.
     #[serde(default)]
     pub from_roster: bool,
+    /// The names of people only a participant list names (no roster entry
+    /// yet: an attendee's view hides them by default, [`Mask::hide`]):
+    /// taken out of the text an attendee sees, as hidden names are, but not
+    /// a hidden person's name: kept on ([`learned`]) only until a roster
+    /// update shows that name (TASK-0901, Codex).
+    #[serde(default)]
+    pub listed_names: Vec<String>,
     /// The real names the roster gave you for people it masks (shown as
     /// "Attendee (name)"), by canonical id: should you lose the right to
     /// them while one of them is out of the roster, their entry is hidden
@@ -128,6 +135,7 @@ pub(crate) fn mask_of(
     }
     let mut people = HashMap::new();
     let mut hidden_names = Vec::new();
+    let mut listed_names = Vec::new();
     let mut named = Vec::new();
     let mut revealed = HashMap::new();
     let mut viewer_attendee = true;
@@ -141,8 +149,12 @@ pub(crate) fn mask_of(
         // whether their identity is hidden, so they get no entry (an
         // attendee's view hides them by default, Mask::hide) and their name
         // isn't one the roster shows, until a roster update names them
-        // (TASK-0901, Codex).
+        // (TASK-0901, Codex). Their name is kept for the text alone: a shown
+        // person's message naming them is masked too (Codex).
         if id != me && !masked && p["listed_only"].as_bool() == Some(true) {
+            if let Some(n) = p["name"].as_str().filter(|n| !n.is_empty()) {
+                listed_names.push(n.to_string());
+            }
             continue;
         }
         if (id == me || !masked)
@@ -187,6 +199,7 @@ pub(crate) fn mask_of(
         attendee: attendee.to_string(),
         named,
         from_roster: !roster.is_empty(),
+        listed_names,
         revealed,
         post: String::new(),
     }
@@ -243,6 +256,14 @@ fn learned(before: Mask, mut now: Mask) -> Mask {
     for name in before.hidden_names {
         if !now.hidden_names.contains(&name) && !now.named.contains(&fold(&name)) {
             now.hidden_names.push(name);
+        }
+    }
+    // Someone only a list named, gone from it or still only listed: their
+    // name stays out of the text until the roster shows it (then it is
+    // theirs to show, or a shown person's of the same name: Codex).
+    for name in before.listed_names {
+        if !now.listed_names.contains(&name) && !now.named.contains(&fold(&name)) {
+            now.listed_names.push(name);
         }
     }
     now
@@ -439,6 +460,10 @@ impl Mask {
             return;
         }
         let mut names = self.hidden_names.clone();
+        // (Only an attendee's view hides those only a list names: hide.)
+        if self.viewer_attendee {
+            names.extend(self.listed_names.iter().cloned());
+        }
         self.scrub_ids(v, keep_ids, &mut names);
         // (A one-letter name isn't looked for in text, but a one-character
         // name that isn't ASCII is: a CJK name; Codex.)
@@ -1712,6 +1737,11 @@ fn union(mut a: Mask, b: Mask) -> Mask {
             a.hidden_names.push(n);
         }
     }
+    for n in b.listed_names {
+        if !a.listed_names.contains(&n) {
+            a.listed_names.push(n);
+        }
+    }
     // (Either's real name for someone, both if they differ.)
     let mut real: Vec<(String, String)> = a
         .revealed
@@ -2761,7 +2791,8 @@ fn tightens(before: Option<&Mask>, now: &Mask) -> bool {
         || now
             .hidden_names
             .iter()
-            .any(|n| !before.hidden_names.contains(n))
+            .chain(&now.listed_names)
+            .any(|n| !before.hidden_names.contains(n) && !before.listed_names.contains(n))
         || before.named.iter().any(|n| !now.named.contains(n))
 }
 
@@ -2852,14 +2883,16 @@ pub(crate) fn keep_prejoin(mask: Mask) -> bool {
     // (What a presenter's pre-join let go of comes back to learn from.)
     let kept = s.kept.get(&key).cloned();
     let before = kept.clone().or_else(|| s.take_lifted(&key));
-    let mask = match before.clone() {
+    let mask = match before {
         Some(b) => learned(b, mask),
         None => mask,
     };
     if kept.as_ref() == Some(&mask) {
         return false;
     }
-    if tightens(before.as_ref(), &mask) {
+    // (Against what masked the chat until now: what was lifted masked
+    // nothing on screen, it only teaches; Codex.)
+    if tightens(kept.as_ref(), &mask) {
         TIGHTENED.store(true, std::sync::atomic::Ordering::SeqCst);
     }
     let thread = mask.thread.clone();
