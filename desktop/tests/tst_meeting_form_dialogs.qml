@@ -68,6 +68,29 @@ Item {
             discardDialog: () => { form.openNew(at(3, 10), [], null); wait(100); form.dialogForTest("discardDialog").open() }
         })
 
+        // A second row for a dialog that shows more in another state: the
+        // repeat dialog monthly, where the day choices (a radio group) show.
+        readonly property var variants: ({
+            // (Your own monthly series: a new meeting offers no day choice,
+            // relativeOffered.)
+            "recDialog, monthly": { id: "recDialog", group: true, open: () => {
+                const s = at(3, 10)
+                form.openEvent({
+                    id: "dialogs-series", subject: "OST-TEST dialogs", event_type: "seriesMaster", is_organizer: true,
+                    start_utc: s.toISOString(), end_utc: new Date(s.getTime() + 1800000).toISOString(),
+                    recurrence: { pattern: { type: "absoluteMonthly", interval: 1, dayOfMonth: s.getDate() },
+                                  range: { type: "noEnd", startDate: Qt.formatDate(s, "yyyy-MM-dd") } }
+                }, true, "series")
+                wait(100)
+                form.pickRepeatForTest(6)
+            } }
+        })
+
+        function rows() {
+            return Table.dialogs.map(id => ({ tag: id, id: id, open: openers[id] }))
+                .concat(Object.keys(variants).map(t => ({ tag: t, id: variants[t].id, open: variants[t].open, group: !!variants[t].group })))
+        }
+
         readonly property var danger: Table.danger
         // (The danger names found in some dialog, test_dialogs on.)
         property var dangerSeen: []
@@ -119,11 +142,12 @@ Item {
             return Table.pressedElsewhere.find(e => e.dialog === id && new RegExp(e.name).test(name(it)))
         }
 
-        function open(id) {
+        function open(id, how) {
             const d = form.dialogForTest(id)
             verify(d, id + ": the form has it")
-            verify(typeof openers[id] === "function", id + ": the table test has an opener for it")
-            openers[id]()
+            const opener = how || openers[id]
+            verify(typeof opener === "function", id + ": the table test has an opener for it")
+            opener()
             tryVerify(() => d.opened, 2000, id + " opens")
             wait(50)
             return d
@@ -164,11 +188,11 @@ Item {
         }
 
         function test_dialogs_data() {
-            return Table.dialogs.map(id => ({ tag: id, id: id }))
+            return rows()
         }
 
         function test_dialogs(data) {
-            const d = open(data.id)
+            const d = open(data.id, data.open)
             try {
                 const all = stops(d)
                 verify(buttons(d).length > 0, data.id + " has buttons")
@@ -188,6 +212,8 @@ Item {
                 for (const it of all)
                     if (it.Accessible.role === Accessible.RadioButton && radioParents.indexOf(it.parent) < 0)
                         radioParents.push(it.parent)
+                if (data.group)
+                    verify(radioParents.length > 0, data.tag + ": the radio group this row is for isn't shown")
                 if (radioParents.length)
                     verify(Table.groups.some(g => g.dialog === data.id), data.id + ": a radio group not named in the table's groups")
                 for (const key of [Qt.Key_Tab, Qt.Key_Backtab]) {
@@ -207,16 +233,16 @@ Item {
         // Enter and Space press each button once (it may close the dialog:
         // opened again for each).
         function test_keys_press_once_data() {
-            return Table.dialogs.map(id => ({ tag: id, id: id }))
+            return rows()
         }
 
         function test_keys_press_once(data) {
-            let d = open(data.id)
+            let d = open(data.id, data.open)
             const count = buttons(d).length
             shut(d)
             for (let i = 0; i < count; i++) {
                 for (const key of [Qt.Key_Return, Qt.Key_Space]) {
-                    d = open(data.id)
+                    d = open(data.id, data.open)
                     try {
                         const b = buttons(d)[i]
                         pressed.clear()
