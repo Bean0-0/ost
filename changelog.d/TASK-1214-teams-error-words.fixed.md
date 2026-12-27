@@ -6,3 +6,7 @@
   could not be updated. Contact your IT admin to resolve this.") and
   Outlook's overload, now titled "System overload". Outlook's own refusals
   are read by their code too.
+- A screen reader now reads OST's status line as an alert, its title and
+  text together ("Limited storage. …"), and says it again when it changes,
+  as Teams' message bar is announced. Before, only its Dismiss button had
+  a name.

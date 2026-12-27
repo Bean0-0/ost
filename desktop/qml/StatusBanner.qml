@@ -33,6 +33,14 @@ Rectangle {
     height: root.text ? 24 : 0
     visible: height > 0
     color: root.error ? root.th.unreadTint : root.th.pick("#F5F5F5", "#292929", "#000000")
+    // Read out as Teams' message bar is: an alert named "title. text",
+    // said once when it changes (title and text set together: one say).
+    readonly property string spoken: root.title ? root.title + ". " + root.text : root.text
+    property string lastAnnounce: ""
+    Accessible.role: Accessible.AlertMessage
+    Accessible.name: root.spoken
+    onSpokenChanged: Qt.callLater(root.say)
+    function say() { if (!root.text) root.lastAnnounce = ""; else if (root.spoken !== root.lastAnnounce) { root.lastAnnounce = root.spoken; root.Accessible.announce(root.spoken) } }
     Text {
         id: titleText
         objectName: "statusTitle"
