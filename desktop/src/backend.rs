@@ -1929,6 +1929,8 @@ fn is_new_call(json: &str) -> bool {
         || api::active_calls::is_user_call_push(json)
 }
 /// A call's callbacks registered again at a new push address (TASK-0914).
+#[path = "links_moves.rs"]
+mod links_moves;
 #[path = "links_update.rs"]
 mod links_update;
 #[path = "messages_loads.rs"]
@@ -5857,6 +5859,7 @@ impl Drop for CallSlotGuard<'_> {
                 .held_main
                 .as_ref()
                 .is_some_and(|(c, _, _)| c.callbacks_behind_live_session())
+            || links_moves::behind(&self.0)
         {
             links_update::nudge().notify_one();
         }
@@ -14710,7 +14713,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     if let Some(links) = teams_cli::calling::outgoing::leg_retarget(json) {
         let mut slot = call_slot().lock().await;
-        if let Some((call, sent)) = call_handover_logic::leg_moved(&mut slot, links) {
+        if let Some((call, sent)) = call_handover_logic::leg_moved(&mut slot, links, json) {
             let call_handover_logic::Sending { camera, sharing } = sent;
             tracing::info!(
                 camera,
@@ -17469,7 +17472,8 @@ async fn move_call_links(
     epid: String,
 ) {
     let _turn = links_update::turn().lock().await;
-    let (shown, held) = {
+    let wanted = || teams_cli::trouter::current_endpoint() == Some((surl.clone(), epid.clone()));
+    let (shown, held, mut moves) = {
         let mut slot = call_slot().lock().await;
         let ask = |c: &mut outgoing::OutgoingCall| {
             let (id, tag) = (c.call_id().to_string(), c.call_tag().to_string());
@@ -17477,7 +17481,7 @@ async fn move_call_links(
         };
         let shown = slot.outgoing.as_mut().and_then(&ask);
         let held = slot.held_main.as_mut().and_then(|(c, _, _)| ask(c));
-        (shown, held)
+        (shown, held, links_moves::take(&mut slot, &surl, &epid))
     };
     for (shown, ((call_id, tag), update)) in [(true, shown), (false, held)]
         .into_iter()
@@ -17489,14 +17493,15 @@ async fn move_call_links(
             "calls: the push address changed; registering the call's callbacks there (UpdateConversationLinks)"
         );
         let started = std::time::Instant::now();
-        let wanted =
-            || teams_cli::trouter::current_endpoint() == Some((surl.clone(), epid.clone()));
         // The answer recorded with the call as it comes, wherever the call
         // is then, even in neither slot (a breakout room being left:
         // resume_roster reads its list then). The pushes counted then: one
         // after it is one at the new address (roster_push_watch.rs).
         let answered = || update.answered(roster_pushes_of(&tag));
-        let reply = match links_update::send_recorded(|| update.send(), wanted, answered).await {
+        let sent = links_update::send_recorded(|| update.send(), wanted, answered).await;
+        // (Its leg right after it, taken or not, as Teams' does.)
+        moves.send_leg(&tag, wanted).await;
+        let reply = match sent {
             Ok(reply) => reply,
             Err(e) => {
                 // (The notice stays: the conversation still pushes to the
@@ -17543,6 +17548,7 @@ async fn move_call_links(
         }
         catch_up_roster(qt.clone(), call_id).await;
     }
+    moves.send_rest(wanted).await;
 }
 
 /// The call shown (`call_id`)'s participant list, read once after its
