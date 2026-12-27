@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "mark_key.mjs" as MarkKey
 
 // The title bar search's suggestions under the box, as Teams desktop draws
 // them (measured on winpc 2026-11-27, Teams 26304, from its DOM at 1x):
@@ -68,8 +69,39 @@ FluentSurface {
     /// Ask Copilot about the query (a licensed user, two words or more).
     property bool copilot: false
     property real maxHeight: 476
-    /// The keyboard's pick (an index into `options`), -1 for none.
-    property int current: -1
+    /// The keyboard's pick, by its row's kind and id ("": none): a later
+    /// answer for the same text, apps or people loaded late move the rows
+    /// under it, and Enter opens, calls or runs the one marked, not whoever
+    /// took its place (TASK-1272).
+    property string marked: ""
+    /// Its place among the options (-1: none; gone from a new answer, -1
+    /// with `lost`). A picker and go-to mode pick their first row, as Teams.
+    readonly property int current: marked ? MarkKey.at(options, marked, keyOf) : (pickFirst && options.length ? 0 : -1)
+    readonly property bool lost: marked !== "" && current < 0
+    /// What names a row of each kind (autosuggest.rs, TitleBar's own rows):
+    /// a chat by its thread, but a message by its thread and its id, an
+    /// image by its message and picture, a meeting by its chat and start (a
+    /// series' meetings share the chat): no two rows of one answer share a
+    /// key (Codex on #1125).
+    readonly property var keyFields: ({
+        person: ["mri", "oid"], pcs: ["mri", "oid", "title"],
+        chat: ["thread"], team: ["thread", "group"], channel: ["thread", "group"],
+        file: ["id", "url", "title"], event: ["id", "uid", "start"],
+        message: ["thread", "id", "parent"], image: ["thread", "id", "ams"],
+        community: ["id"], text: ["query", "title"], seemore: ["query", "from"],
+        copilot: ["title"], filetype: ["value"], scope: ["key"], slash: ["name", "app"],
+        "": ["mri", "oid", "thread", "id", "url", "key", "value", "name", "title", "query"]
+    })
+    /// A row's key: its kind and what names it (`keyFields`).
+    function keyOf(it) {
+        if (!it) return ""
+        return (it.kind || "") + ":" + (keyFields[it.kind] || keyFields[""]).map(n => {
+            var v = n === "app" ? (it.app ? it.app.id || it.app.name : "") : it[n]
+            return v === undefined || v === null ? "" : String(v)
+        }).join("\u001f")
+    }
+    /// The keyboard on row `i` (-1: none).
+    function mark(i) { marked = i >= 0 && options[i] ? keyOf(options[i]) : "" }
     signal activate(var item)
     signal pickScope(string key)
     signal pickPill(var pill)
@@ -121,7 +153,7 @@ FluentSurface {
     function picked(item) { return root.current >= 0 && !!item && item._i === root.current }
     function move(step) {
         if (!options.length) return
-        current = current < 0 ? (step > 0 ? 0 : options.length - 1) : (current + step + options.length) % options.length
+        mark(current < 0 ? (step > 0 ? 0 : options.length - 1) : (current + step + options.length) % options.length)
     }
     // Keep the keyboard's pick in view.
     onCurrentChanged: if (current >= 0) Qt.callLater(root.showCurrent)
@@ -145,13 +177,11 @@ FluentSurface {
     property string answered: ""
     // (A picker and go-to mode pick their first row, as Teams.)
     readonly property bool pickFirst: mode === "picker" || mode === "goto" || mode === "slash" || mode === "slashperson"
-    onKeyChanged: current = pickFirst ? 0 : -1
-    onModeChanged: current = pickFirst ? 0 : -1
+    onKeyChanged: marked = ""
+    onModeChanged: marked = ""
     onReplyChanged: {
         const q = String((reply || {}).query || "")
-        if (q !== answered) current = pickFirst ? 0 : -1
-        // (options isn't there yet as the reply is set at creation)
-        else if (current >= (options || []).length) current = (options || []).length - 1
+        if (q !== answered) marked = ""
         answered = q
     }
 
