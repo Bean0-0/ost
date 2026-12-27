@@ -2,9 +2,10 @@
 id: TASK-1237
 title: Town hall streams and recap audio play when a proxy is set
 status: In Progress
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-27T01:01:00Z'
-updated_date: '2026-12-27T03:11:00Z'
+updated_date: '2026-12-27T03:59:00Z'
 labels: []
 dependencies: []
 priority: medium
