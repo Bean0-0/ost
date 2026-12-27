@@ -32,6 +32,7 @@ Item {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
+    readonly property var mainApi: backend
     property string chatId: ""
     property var stamp: t => t
     signal toastRequested(var data)
@@ -77,9 +78,9 @@ Item {
         return { name: f.name, file_type: f.file_type, object_url: f.object_url, share_url: f.share_url, item_id: "", location: "", site_url: f.site_url || "" }
     }
     function act(f, what) {
-        if (what === "open") backend.openExternal(f.share_url || f.object_url)
+        if (what === "open") root.mainApi.openExternal(f.share_url || f.object_url)
         else if (what === "download") filesBackend.downloadFile(JSON.stringify(attachment(f)))
-        else if (what === "copy") { backend.copyText(f.share_url || f.object_url); root.toastRequested({ text: qsTr("Link copied"), intent: "success" }) }
+        else if (what === "copy") { root.mainApi.copyText(f.share_url || f.object_url); root.toastRequested({ text: qsTr("Link copied"), intent: "success" }) }
     }
     function toggle(f) { const m = Object.assign({}, selected); if (m[keyOf(f)]) delete m[keyOf(f)]; else m[keyOf(f)] = true; selected = m }
     function typeIcon(t) {
@@ -90,7 +91,7 @@ Item {
     // (Teams free draws a video as the file type's purple play icon.)
     function isVideo(k) { return ["mp4", "mov", "avi", "mkv", "webm", "wmv", "m4v"].indexOf(String(k || "").toLowerCase()) >= 0 }
 
-    readonly property string account: String(backend.userMri)
+    readonly property string account: String(root.mainApi.userMri)
     FileDialog {
         id: uploadDialog
         // The chat it was opened for, and who was signed in: the system's
