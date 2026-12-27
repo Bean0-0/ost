@@ -82,7 +82,7 @@ Popup {
         addAgent = false
     }
     function startScratch(fromPage) {
-        kind = "scratch"; fromPage = !!fromPage; template = null; source = null; reset(); open(); nameField.forceActiveFocus()
+        kind = "scratch"; dlg.fromPage = !!fromPage; template = null; source = null; reset(); open(); nameField.forceActiveFocus()
         chatBackend.channelAction("channel-agent-offered", "", "", "")
     }
     function startTemplate(t) {
@@ -158,7 +158,7 @@ Popup {
         border.color: primary || !enabled ? "transparent" : dlg.th.stroke; border.width: 0.67
         Text { id: btnText; anchors.centerIn: parent; textFormat: Text.PlainText; text: btn.text; font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(btn, !btn.enabled ? dlg.th.disabled : btn.primary ? dlg.th.textOnBrand : dlg.th.text) }
         HoverHandler { id: btnHover; enabled: btn.enabled; cursorShape: Qt.PointingHandCursor }
-        TapHandler { enabled: btn.enabled; onTapped: btn.clicked() }
+        TapHandler { enabled: btn.enabled; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: btn.clicked() }
         Accessible.role: Accessible.Button
         Accessible.name: text
     }
@@ -169,7 +169,7 @@ Popup {
         color: closeHover.hovered ? dlg.th.menuHover : "transparent"
         FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: dlg.th.onFill(hcFill1, dlg.th.textStrong) }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: parent.clicked() }
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: parent.clicked() }
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Close")
     }
