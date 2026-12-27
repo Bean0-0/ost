@@ -1388,6 +1388,7 @@ const NO_PEOPLE: &[&str] = &[
     "recognition_json",
     "renew_page",
     "report_result",
+    "restart_status",
     "room_meeting_end",
     "room_name",
     "room_qr",
