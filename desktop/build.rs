@@ -750,6 +750,7 @@ fn main() {
                 cc.define("OST_TEST_HARNESS", None);
             }
             cc.file("src/webengine.cpp");
+            cc.file("src/web_gpu_probe.cpp");
             cc.file("src/native.cpp");
             cc.file("src/pdfpages.cpp");
             cc.file("src/a11ypress.cpp");
@@ -769,6 +770,7 @@ fn main() {
         })
     };
     println!("cargo::rerun-if-changed=src/webengine.cpp");
+    println!("cargo::rerun-if-changed=src/web_gpu_probe.cpp");
     println!("cargo::rerun-if-changed=src/native.cpp");
     println!("cargo::rerun-if-changed=src/pdfpages.cpp");
     println!("cargo::rerun-if-changed=src/a11ypress.cpp");
