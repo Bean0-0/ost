@@ -1739,7 +1739,7 @@ mod tests {
     /// themselves, so the fetch helpers are driven directly).
     #[tokio::test]
     async fn remote_pictures_are_capped_and_timed() {
-        use crate::net::mock::{chunk, serve};
+        use crate::net::mock::{chunk, client, serve};
         let ms = std::time::Duration::from_millis(1);
         let piece = vec![0u8; 64 * 1024];
         let url = serve(
@@ -1748,7 +1748,7 @@ mod tests {
             ms,
         )
         .await;
-        let http = reqwest::Client::new();
+        let http = client();
         let e = fetch_capped(&http, &url, 1024 * 1024).await.unwrap_err();
         assert!(e.to_string().contains("larger than"), "{e}");
         // A server that trickles its body forever is cut off by the timeout.
