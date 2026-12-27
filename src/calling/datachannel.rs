@@ -375,6 +375,8 @@ fn run<T: Datagrams>(
         if assocs.is_empty() {
             anyhow::bail!("SCTP association failed");
         }
+        #[cfg(feature = "fuzzing")]
+        fuzzing::within_the_limits(&assocs, stream_id);
     }
 }
 
@@ -398,6 +400,283 @@ fn flush<T: Datagrams>(
         }
     }
     Ok(())
+}
+
+/// The channel against a peer that does what an input says, for the fuzzers
+/// in `fuzz/` only (the `fuzzing` feature; never in a normal build).
+#[cfg(feature = "fuzzing")]
+#[cfg_attr(ost_coverage, coverage(off))]
+#[doc(hidden)]
+pub mod fuzzing {
+    use super::*;
+    use std::collections::VecDeque;
+
+    /// What is kept for the peer after each turn of the channel's loop.
+    pub(super) fn within_the_limits(
+        assocs: &HashMap<AssociationHandle, Association>,
+        stream_id: u16,
+    ) {
+        assert!(
+            assocs.len() <= MAX_PEER_ASSOCIATIONS + 1,
+            "{} associations",
+            assocs.len()
+        );
+        for a in assocs.values() {
+            let open = a.stream_ids();
+            assert!(
+                !too_many_streams(&open, stream_id),
+                "{} streams",
+                open.len()
+            );
+        }
+    }
+
+    /// The channel (stream 0, or 1 with `odd`) until the peer has made all
+    /// its `steps`: a message read is no longer than [`MAX_MESSAGE`], and
+    /// nothing comes after the end.
+    pub fn channel(odd: bool, steps: Vec<&[u8]>) {
+        let (out_tx, out_rx) = std::sync::mpsc::channel();
+        let (ev_tx, mut ev_rx) = tokio::sync::mpsc::unbounded_channel();
+        let _ = out_tx.send(b"ours".to_vec());
+        let ended = run(
+            Peer::new(steps),
+            "main-channel",
+            u16::from(odd),
+            &out_rx,
+            &ev_tx,
+        );
+        assert!(ended.is_err(), "the peer's end is an error");
+        while let Ok(event) = ev_rx.try_recv() {
+            if let DataEvent::Message(m) = event {
+                assert!(m.len() <= MAX_MESSAGE as usize, "{} bytes", m.len());
+            }
+        }
+    }
+
+    /// A real SCTP endpoint, so that what it sends gets past the checksum,
+    /// the tags and the handshake, with the input's steps in between.
+    struct Peer<'a> {
+        endpoint: Endpoint,
+        assoc: Option<(AssociationHandle, Association)>,
+        /// On its way to the channel.
+        out: VecDeque<Vec<u8>>,
+        steps: std::vec::IntoIter<&'a [u8]>,
+        /// The channel's own packet header and tag (its INIT's), and the
+        /// peer's last sequence number: what a chunk of the input's needs
+        /// to be taken for the peer's.
+        ports: [u8; 4],
+        tag: [u8; 4],
+        tsn: u32,
+        /// Reads in a row that brought nothing.
+        idle: u32,
+    }
+
+    impl<'a> Peer<'a> {
+        fn new(steps: Vec<&'a [u8]>) -> Self {
+            let mut config = EndpointConfig::new();
+            config.max_payload_size(SCTP_MTU);
+            Self {
+                endpoint: Endpoint::new(Arc::new(config), Some(Arc::new(server_config()))),
+                assoc: None,
+                out: VecDeque::new(),
+                steps: steps.into_iter(),
+                ports: [0; 4],
+                tag: [0; 4],
+                tsn: 0,
+                idle: 0,
+            }
+        }
+
+        fn remote() -> SocketAddr {
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 5000)
+        }
+
+        fn up(&self) -> bool {
+            self.assoc
+                .as_ref()
+                .is_some_and(|(_, a)| !a.is_handshaking() && !a.is_closed())
+        }
+
+        /// What the association has to send, on its way.
+        fn flush(&mut self) {
+            let Some((h, a)) = self.assoc.as_mut() else {
+                return;
+            };
+            while a.poll().is_some() {}
+            while a.accept_stream().is_some() {}
+            while let Some(ev) = a.poll_endpoint_event() {
+                if let Some(back) = self.endpoint.handle_event(*h, ev) {
+                    a.handle_event(back);
+                }
+            }
+            while let Some(t) = a.poll_transmit(Instant::now()) {
+                if let sctp_proto::Payload::RawEncode(parts) = t.payload {
+                    self.out.extend(parts.iter().map(|p| p.to_vec()));
+                }
+            }
+            for p in &self.out {
+                // DATA's sequence number, or the first one from INIT ACK.
+                match p.get(12) {
+                    Some(0) => self.tsn = u32_at(p, 16).unwrap_or(self.tsn),
+                    Some(2) => {
+                        self.tsn = u32_at(p, 28).map_or(self.tsn, |t| t.wrapping_sub(1));
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        /// One step of the input: its first byte says what.
+        fn step(&mut self, step: &[u8]) {
+            let Some((&what, rest)) = step.split_first() else {
+                return;
+            };
+            let id = rest.first().copied().map_or(0, u16::from);
+            let body = rest.get(1..).unwrap_or_default();
+            match what % 5 {
+                // A message on stream `id`, opened if it isn't.
+                0 | 1 => {
+                    let Some((_, a)) = self.assoc.as_mut() else {
+                        return;
+                    };
+                    let kind = match body.first().map_or(0, |b| b % 4) {
+                        0 => PayloadProtocolIdentifier::Binary,
+                        1 => PayloadProtocolIdentifier::Dcep,
+                        2 => PayloadProtocolIdentifier::String,
+                        _ => PayloadProtocolIdentifier::BinaryEmpty,
+                    };
+                    let body = body.get(1..).unwrap_or_default();
+                    // A long one: the two bytes are how long.
+                    let message = match (what % 5, body) {
+                        (1, [hi, lo, ..]) => {
+                            vec![b'm'; usize::from(u16::from_be_bytes([*hi, *lo])) + 1]
+                        }
+                        _ => body.to_vec(),
+                    };
+                    if !a.stream_ids().contains(&id) {
+                        let _ = a.open_stream(id, kind);
+                    }
+                    if let Ok(mut s) = a.stream(id) {
+                        let _ = s.write_sctp(&Bytes::from(message), kind);
+                    }
+                }
+                // Stream `id` closed.
+                2 => {
+                    if let Some((_, a)) = self.assoc.as_mut()
+                        && let Ok(mut s) = a.stream(id)
+                    {
+                        let _ = s.close();
+                    }
+                }
+                // Chunks of the input's own, in a packet of the peer's.
+                3 => {
+                    let mut p = [self.ports, self.tag, [0; 4]].concat();
+                    p.extend_from_slice(rest);
+                    // DATA comes in sequence, or some way past it.
+                    if rest.first() == Some(&0) && p.len() >= 20 {
+                        let ahead = u32::from(p[19]);
+                        let tsn = self.tsn.wrapping_add(1).wrapping_add(ahead);
+                        p[16..20].copy_from_slice(&tsn.to_be_bytes());
+                    }
+                    let sum = crc32c(&p);
+                    p[8..12].copy_from_slice(&sum.to_le_bytes());
+                    self.out.push_back(p);
+                }
+                // A record that needn't be SCTP at all.
+                _ => self.out.push_back(rest.to_vec()),
+            }
+        }
+    }
+
+    impl Datagrams for Peer<'_> {
+        fn recv(&mut self, buf: &mut [u8]) -> std::io::Result<Option<usize>> {
+            if self.out.is_empty() {
+                if self.up() {
+                    match self.steps.next() {
+                        Some(step) => self.step(step),
+                        None => return Err(std::io::ErrorKind::BrokenPipe.into()),
+                    }
+                    self.flush();
+                } else if self.idle >= 64 {
+                    // It closed, or never came up.
+                    return Err(std::io::ErrorKind::TimedOut.into());
+                }
+            }
+            let Some(p) = self.out.pop_front() else {
+                self.idle += 1;
+                return Ok(None);
+            };
+            self.idle = 0;
+            let n = p.len().min(buf.len());
+            buf[..n].copy_from_slice(&p[..n]);
+            Ok(Some(n))
+        }
+
+        fn send(&mut self, packet: &[u8]) -> std::io::Result<()> {
+            // The channel's INIT: its ports, turned round, and its tag.
+            if let [
+                s0,
+                s1,
+                d0,
+                d1,
+                _,
+                _,
+                _,
+                _,
+                _,
+                _,
+                _,
+                _,
+                1,
+                _,
+                _,
+                _,
+                t0,
+                t1,
+                t2,
+                t3,
+                ..,
+            ] = *packet
+            {
+                self.ports = [d0, d1, s0, s1];
+                self.tag = [t0, t1, t2, t3];
+            }
+            let packet = Bytes::copy_from_slice(packet);
+            match self
+                .endpoint
+                .handle(Instant::now(), Self::remote(), None, None, packet)
+            {
+                Some((h, DatagramEvent::NewAssociation(a))) if self.assoc.is_none() => {
+                    self.assoc = Some((h, a));
+                }
+                Some((_, DatagramEvent::AssociationEvent(ev))) => {
+                    if let Some((_, a)) = self.assoc.as_mut() {
+                        a.handle_event(ev);
+                    }
+                }
+                _ => {}
+            }
+            self.flush();
+            Ok(())
+        }
+    }
+
+    fn u32_at(p: &[u8], at: usize) -> Option<u32> {
+        let b = p.get(at..at + 4)?;
+        Some(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    /// SCTP's checksum (CRC-32C, RFC 9260 appendix A).
+    fn crc32c(data: &[u8]) -> u32 {
+        let mut crc = u32::MAX;
+        for b in data {
+            crc ^= u32::from(*b);
+            for _ in 0..8 {
+                crc = (crc >> 1) ^ (0x82F6_3B78 * (crc & 1));
+            }
+        }
+        !crc
+    }
 }
 
 /// How long `Datagrams::recv` on a DTLS session should wait for a record:

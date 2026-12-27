@@ -322,6 +322,72 @@ fn write_builder_seeds() {
         &framed(slow.iter().map(Vec::as_slice)),
     );
 
+    // The data channel: which stream is ours, then the peer's steps. A step
+    // is what to do, a stream, the kind of message, then its bytes.
+    let steps =
+        |first: u8, steps: &[Vec<u8>]| with_mode(first, &framed(steps.iter().map(Vec::as_slice)));
+    let open = |id: u8| {
+        // DATA_CHANNEL_OPEN: reliable, a label of four bytes, no protocol.
+        let mut m = vec![0, id, 1, 3, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0];
+        m.extend_from_slice(b"main");
+        m
+    };
+    let say = |id: u8, text: &[u8]| [&[0, id, 0], text].concat();
+    write(
+        "data_channel",
+        "open-and-messages",
+        &steps(
+            0,
+            &[
+                open(1),
+                say(1, b"hello"),
+                say(0, b"on ours"),
+                vec![0, 1, 3, 0],
+                vec![2, 1],
+                say(1, b"again"),
+            ],
+        ),
+    );
+    let many: Vec<_> = (1..=17).map(|id| say(id, b"x")).collect();
+    write("data_channel", "one-stream-too-many", &steps(0, &many));
+    write(
+        "data_channel",
+        "long-messages",
+        &steps(
+            1,
+            &[
+                vec![1, 2, 0, 0x4e, 0x20],
+                vec![1, 2, 0, 0xff, 0xff],
+                say(2, b"after"),
+            ],
+        ),
+    );
+    // Chunks of the peer's own: a piece of a message that never ends (DATA
+    // without the last-piece flag), one far ahead, a FORWARD TSN, a stream
+    // reset, an ABORT, and a record that isn't SCTP.
+    let data = |flags: u8, ahead: u8| {
+        let mut c = vec![3, 0, flags, 0, 20, 0, 0, 0, ahead, 0, 3, 0, 0, 0, 0, 0, 53];
+        c.extend_from_slice(b"part");
+        c
+    };
+    write(
+        "data_channel",
+        "chunks",
+        &steps(
+            0,
+            &[
+                data(2, 0),
+                data(0, 200),
+                vec![3, 192, 0, 0, 8, 0, 0, 0, 9],
+                vec![
+                    3, 130, 0, 0, 22, 0, 13, 0, 18, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3, 0, 0,
+                ],
+                vec![4, 22, 254, 253, 0, 0],
+                vec![3, 6, 0, 0, 4],
+            ],
+        ),
+    );
+
     // SRTP: protected packets (mode 0, as received; the keys are random, as
     // the target's are, so they exercise what comes before authentication),
     // and plain packets to protect and open again (mode 1).

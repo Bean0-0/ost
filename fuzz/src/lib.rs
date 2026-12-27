@@ -912,6 +912,19 @@ pub fn data_packets(data: &[u8]) {
     }
 }
 
+/// The data channel (SCTP inside DTLS, `calling/datachannel.rs`) against a
+/// peer that does what the input says: the first byte's low bit is which
+/// stream is ours, then come the peer's steps (messages, streams closed,
+/// chunks of its own, records that aren't SCTP). What is kept for the peer
+/// stays within the limits after every turn, and no message is longer than
+/// the longest one taken.
+pub fn data_channel(data: &[u8]) {
+    let Some((&first, rest)) = data.split_first() else {
+        return;
+    };
+    calling::datachannel::fuzzing::channel(first & 1 == 1, packets(rest));
+}
+
 /// A 1:1 peer's P2P video subscription messages (TASK-0949: JSON on the
 /// data channel, from somebody else's client): the input as one message,
 /// then each line of it as the next in a row, 10 ms apart. Nothing longer
@@ -980,6 +993,7 @@ const TARGETS: &[Target] = &[
     ("remb", remb),
     ("abs_send_time", abs_send_time),
     ("data_packets", data_packets),
+    ("data_channel", data_channel),
     ("p2p_video_sub", p2p_video_sub),
     ("h264_fua", h264_fua),
     ("call_signaling", call_signaling),

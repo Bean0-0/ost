@@ -108,6 +108,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "data_channel"
+path = "fuzz_targets/data_channel.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "twcc_recorder"
 path = "fuzz_targets/twcc_recorder.rs"
 test = false
