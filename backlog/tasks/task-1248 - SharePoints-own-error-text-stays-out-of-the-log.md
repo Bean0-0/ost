@@ -4,6 +4,7 @@ title: SharePoint's own error text stays out of the log
 status: To Do
 assignee: []
 created_date: '2026-12-27T02:03:00Z'
+updated_date: '2026-12-27T02:28:00Z'
 labels:
   - files
   - logging
@@ -29,9 +30,14 @@ The other 16 lines on main (974d456c6), found by following every function that p
 - src/api/recent_files.rs (warn): "Recent files (top)" 481
 - src/api/shared_files.rs: "Shared with you" 399 (debug), "Collaborators" 423 (warn)
 
+One more line, of another service: src/api/meeting_notes.rs 393 (info), "collab object service: HTTP …", writes up to 400 characters of that service's error answer. It gets the status and the answer's error code, if it has one, like the others.
+
 Five places turn the refusal into plain text on its way, so a log line can't tell it from OST's own words any more: `sp_message` in copy_jobs.rs and in create_files.rs, `shortcut_error` and a copy job's own error in copy_jobs.rs, `add_file` in create_files.rs. (`ok_or_bail` in channel_upload.rs does the same; no log line writes it today.)
 
-What Teams says when Copy link fails (26334, read in its code): "Couldn't copy link." with "Try again later." below and OK. For Share it has no sentence of its own: its dialog is SharePoint's page, which words a refusal itself.
+What Teams says when these fail (26334, read in its code, not seen live):
+
+- Copy link: its dialog is SharePoint's page in a frame. When that page reports an error or doesn't load, Teams shows its own card: "Couldn't copy link.", "Try again later." and OK. What the page itself says about a refusal isn't in Teams' code.
+- Share this file: the dialog is Teams' own. When sending fails, a toast says "Quick Share Failed" (2 seconds) and screen readers hear "Failed to share the file".
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
@@ -39,6 +45,8 @@ What Teams says when Copy link fails (26334, read in its code): "Couldn't copy l
 - [ ] #1 Every line listed in the description writes the status and SharePoint's error code only, through log_error() or Refusal::for_log(); the refusal keeps its type on the five paths that turn it into plain text today
 - [ ] #2 A test per kind of line (a list, a file action, a copy job, a new file) plants a name in SharePoint's answer and finds the status and code in the log line, not the name
 - [ ] #3 The log lint (desktop/src/log_lint_tests.rs, TASK-0995) has a rule that fails on a new log line that writes such an error any other way, with a red drill
-- [ ] #4 What people see when a file action, a list or Share fails stays as it is, apart from the next point (test)
-- [ ] #5 Copy link that fails says what Teams says: "Couldn't copy link." and "Try again later.", not SharePoint's sentence (test)
+- [ ] #4 The collab object service's error answer (src/api/meeting_notes.rs) goes into the log as its status and error code only (test with a planted name)
+- [ ] #5 Copy link that fails says what Teams' card says, "Couldn't copy link." and "Try again later.", not SharePoint's sentence (test)
+- [ ] #6 Share that fails says what Teams says, "Quick Share Failed", with "Failed to share the file" for screen readers, not SharePoint's sentence (test)
+- [ ] #7 Everything else people see when a file action or a list fails stays as it is (test)
 <!-- AC:END -->
