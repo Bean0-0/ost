@@ -4,7 +4,7 @@ title: A message with files sent again after a lost answer goes twice
 status: To Do
 assignee: []
 created_date: '2026-12-24T19:30:00Z'
-updated_date: '2026-12-27T01:31:00Z'
+updated_date: '2026-12-27T01:35:00Z'
 labels:
   - compose
   - files
@@ -37,4 +37,6 @@ Read in the code of Teams 26334.1703.5459.7547 on 2026-12-27 (file and character
 - The automatic tries keep it too: the queue stores the whole send with its id and repeats it as it was. (precompiled-shared-worker-a4bc541cdf3e6f62.js, 9648742.)
 - Files go through the same send as any message: Teams uploads what was picked offline first, then posts the message under the id it already has. (precompiled-shared-worker-a4bc541cdf3e6f62.js, 12620200 to 12623700.) No look for a delivered copy before the second post was seen there; the same id is what keeps it from showing twice.
 - Not covered by reading: whether the service itself refuses a second post with the same id.
+
+For compose, one live probe still open: does the chat service refuse a second post with the same clientmessageid (one message in the chat, or two)?
 <!-- SECTION:NOTES:END -->
