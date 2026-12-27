@@ -2262,12 +2262,9 @@ impl ChatRust {
 
     /// A rich message whose pictures couldn't upload, back to the chat it
     /// was sent in (never the one shown now) with its pictures, quote,
-    /// delivery option and schedule; None when the account signed out or
-    /// in again since Send (its drafts went with it).
-    pub(super) fn rich_back(&self, send: RichSend) -> Option<RichBack> {
-        if send.session != teams_cli::auth::session() {
-            return None;
-        }
+    /// delivery option and schedule; its Send's session with it, for
+    /// [`back_goes`] to say where it may go.
+    pub(super) fn rich_back(&self, send: RichSend) -> RichBack {
         let open = self.current_chat_id.to_string() == send.chat;
         let c = send.compose;
         // Its Loop component can't go back in the box as a component (the
@@ -2300,7 +2297,7 @@ impl ChatRust {
             clip_files: Vec::new(),
         };
         mark_app_card_lost(&mut back.draft, c.app_card.as_ref());
-        Some(back)
+        back
     }
 
     /// A rich message whose pictures are uploaded (`media`), to the chat
@@ -3272,6 +3269,43 @@ pub(super) enum Returned {
     Box,
     /// Its chat's kept draft, and its files kept for that chat's box.
     Kept,
+    /// Its chat's draft in the drafts file, the drafts sealed (a refused
+    /// sign-in's restart waiting): the next start shows it (Codex on
+    /// #1074). Its files kept for that chat's box while this process runs.
+    File,
+}
+
+/// Where a message that didn't go is given back (Codex on #1074).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BackGoes {
+    /// Here: a box, or the drafts in memory (and their file).
+    Here,
+    /// Into the drafts file only ([`Returned::File`]).
+    File,
+    Nowhere,
+}
+
+/// [`BackGoes`] for a message, the drafts `sealed` or not, `same_session`
+/// when nothing signed in or out since its Send, `theirs` asked (reading
+/// the state's recorded account) only when one did or they are sealed:
+/// whether what is kept here is the account the window was loaded for,
+/// the message's. As always with nothing changed; else only its own
+/// account's: a sealed one's file (a refusal's restart waits; another
+/// account's sign-in or a sign-out took the state with them), or here
+/// once the same account signed in again.
+pub(super) fn back_goes(
+    sealed: bool,
+    same_session: bool,
+    theirs: impl FnOnce() -> bool,
+) -> BackGoes {
+    if !sealed && same_session {
+        return BackGoes::Here;
+    }
+    match (theirs(), sealed) {
+        (false, _) => BackGoes::Nowhere,
+        (true, true) => BackGoes::File,
+        (true, false) => BackGoes::Here,
+    }
 }
 
 /// Whether a draft key is a channel post's reply ("{channel};messageid=
@@ -3524,8 +3558,8 @@ pub(super) fn files_not_sent_text(
     match (to, reply) {
         (Returned::Box, _) => out.push(tr("It's back in its box.")),
         (Returned::Kept, false) => out.push(tr("It's back in its box when you open the chat.")),
-        (Returned::Kept, true) | (Returned::Nowhere, _) => {
-            if to == Returned::Kept && in_drafts {
+        (Returned::Kept, true) | (Returned::File | Returned::Nowhere, _) => {
+            if matches!(to, Returned::Kept | Returned::File) && in_drafts {
                 out.push(tr("Its text is in Drafts."));
             }
             if !names.is_empty() {
@@ -6072,7 +6106,10 @@ impl qobject::ChatBackend {
             }
         }
         let qt = self.qt_thread();
+        // (A refused sign-in's restart waits for it, TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Upload);
         runtime().spawn(async move {
+            let _held = held;
             let result = async {
                 let file = crate::link_gate::file_url_to_path;
                 let original = tokio::fs::read(file(&path))
@@ -6317,7 +6354,11 @@ impl qobject::ChatBackend {
         };
         let result = std::fs::read(&path)
             .map_err(anyhow::Error::from)
-            .and_then(|bytes| api::files::save_unique(&dir, &file_name, &bytes));
+            .and_then(|bytes| {
+                crate::account_restart::download_now(|| {
+                    api::files::save_unique(&dir, &file_name, &bytes)
+                })
+            });
         let msg = match result {
             Ok(_) => file_downloaded(false),
             Err(e) => short_error(&e),
@@ -8109,6 +8150,10 @@ impl qobject::ChatBackend {
         // (Named back with its answer.)
         let asked = (target.clone(), text.clone());
         let qt = self.qt_thread();
+        // (A refusal's restart waits for it until its answer is shown, or
+        // what was sent is back: SEND_HOLD_MAX into the wait at most,
+        // TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -8128,6 +8173,8 @@ impl qobject::ChatBackend {
             }
             .await;
             let _ = qt.queue(move |mut this| {
+                // (Ends once this has run.)
+                let _held = held;
                 let ok = match result {
                     Ok(chat) => {
                         // The open chat shows it (the compose box is untouched).
@@ -8546,6 +8593,10 @@ impl qobject::ChatBackend {
             session: teams_cli::auth::session(),
             ..b
         });
+        // (A refusal's restart waits for it until its answer is shown, or
+        // what was sent is back: SEND_HOLD_MAX into the wait at most,
+        // TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);
         runtime().spawn(async move {
             let changed = chat_id.clone();
             let result = match TeamsClient::new().await {
@@ -8553,6 +8604,8 @@ impl qobject::ChatBackend {
                 Err(e) => Err(e),
             };
             let _ = qt.queue(move |mut this| {
+                // (Ends once this has run.)
+                let _held = held;
                 // (An edit: saved, its draft goes; not saved, what its box
                 // held is kept as its draft and the person told.)
                 let edit = back.is_some();
@@ -9846,13 +9899,20 @@ impl qobject::ChatBackend {
         } else {
             String::new()
         }));
+        // (A download holds a refusal's restart from the click on, its
+        // link's look-up too; the download itself in
+        // account_restart::download, below.)
+        let held = dir
+            .is_some()
+            .then(|| crate::account_restart::hold(crate::account_restart::HoldKind::Download));
         runtime().spawn(async move {
+            let _held = held;
             let result = async {
                 let client = TeamsClient::new().await?;
                 let item = api::drive::item_by_url(&client, &url).await?;
                 match dir {
                     Some(dir) => {
-                        let path = api::drive::download(&client, &item, &dir).await?;
+                        let path = crate::account_restart::download(api::drive::download(&client, &item, &dir)).await?;
                         tracing::info!(kind = %path.extension().and_then(|e| e.to_str()).unwrap_or(""), "file downloaded");
                         Ok(file_downloaded(false))
                     }
@@ -10234,6 +10294,10 @@ impl qobject::ChatBackend {
         );
         let went_to = o.conversation_id.clone();
         let qt = self.qt_thread();
+        // (A refusal's restart waits for it until its answer is shown, or
+        // what was sent is back: SEND_HOLD_MAX into the wait at most,
+        // TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);
         runtime().spawn(async move {
             let mut o = o;
             let result = async {
@@ -10253,6 +10317,8 @@ impl qobject::ChatBackend {
             }
             .await;
             let _ = qt.queue(move |mut this| {
+                // (Ends once this has run.)
+                let _held = held;
                 // (Saved, its kept edit goes; not saved, it's kept and
                 // the person told where to find it, as for any edit; after
                 // a sign-out, neither.)
@@ -10291,6 +10357,10 @@ impl qobject::ChatBackend {
         back: Option<RichBack>,
     ) {
         let qt = self.qt_thread();
+        // (A refusal's restart waits for it until its answer is shown, or
+        // what was sent is back: SEND_HOLD_MAX into the wait at most,
+        // TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);
         runtime().spawn(async move {
             let mut o = o;
             let result = async {
@@ -10305,24 +10375,28 @@ impl qobject::ChatBackend {
             if result.is_ok() {
                 outbox().release_files_of(&o);
             }
-            let _ = qt.queue(move |mut this| match result {
-                Ok(_) => this.as_mut().load_scheduled(),
-                Err(e) => {
-                    tracing::warn!("schedule failed: {}", short_error(&e));
-                    let kept = back.is_some_and(|b| this.as_mut().give_back(b));
-                    // (The request may have reached Teams all the same (a
-                    // timeout, a lost answer): if it did, it's listed with
-                    // the scheduled messages too, to delete one of the two.)
-                    if !banner_failed {
-                        this.as_mut().load_scheduled();
-                    }
-                    core_status(QString::from(tr(match (kept, banner_failed) {
-                        (true, true) => {
-                            "Couldn't upload the banner picture. The post is back in its box."
+            let _ = qt.queue(move |mut this| {
+                // (Ends once this has run.)
+                let _held = held;
+                match result {
+                    Ok(_) => this.as_mut().load_scheduled(),
+                    Err(e) => {
+                        tracing::warn!("schedule failed: {}", short_error(&e));
+                        let kept = back.is_some_and(|b| this.as_mut().give_back(b));
+                        // (The request may have reached Teams all the same (a
+                        // timeout, a lost answer): if it did, it's listed with
+                        // the scheduled messages too, to delete one of the two.)
+                        if !banner_failed {
+                            this.as_mut().load_scheduled();
                         }
-                        (true, false) => "Couldn't schedule the message. It's back in its box.",
-                        (false, _) => "Failed to schedule.",
-                    })))
+                        core_status(QString::from(tr(match (kept, banner_failed) {
+                            (true, true) => {
+                                "Couldn't upload the banner picture. The post is back in its box."
+                            }
+                            (true, false) => "Couldn't schedule the message. It's back in its box.",
+                            (false, _) => "Failed to schedule.",
+                        })))
+                    }
                 }
             });
         });
@@ -10338,8 +10412,8 @@ impl qobject::ChatBackend {
 
     /// [`Self::give_back`], saying where it went.
     pub(super) fn give_back_to(mut self: Pin<&mut Self>, back: RichBack) -> Returned {
-        if back.session != teams_cli::auth::session() {
-            return Returned::Nowhere;
+        if let Some(to) = self.as_mut().given_back_aside(&back) {
+            return to;
         }
         say_app_card_lost(&back.draft);
         let mut handed = back.draft.clone();
@@ -10365,10 +10439,12 @@ impl qobject::ChatBackend {
         // (Not for a channel post's reply: its reply box doesn't take kept
         // files, and the status names them to attach again.)
         if !taken && !is_reply_key(&back.chat) {
+            // (This sign-in's: the same account's, signed in again since
+            // its Send maybe.)
             keep_returned_files(
                 &mut self.as_mut().rust_mut().returned_files,
                 &back.chat,
-                back.session,
+                teams_cli::auth::session(),
                 files,
             );
         }
@@ -10395,6 +10471,78 @@ impl qobject::ChatBackend {
             self.as_mut().roam_draft(back.chat);
         }
         if taken { Returned::Box } else { Returned::Kept }
+    }
+
+    /// A message that didn't go, where this sign-in's boxes and drafts
+    /// can't take it ([`back_goes`]): with the drafts sealed, into its own
+    /// account's drafts file, here on the Qt thread as every drafts save,
+    /// so before the hold its completion has on a refusal's restart goes
+    /// (Codex on #1074); else nowhere, said without its content. None:
+    /// here, as always.
+    fn given_back_aside(mut self: Pin<&mut Self>, back: &RichBack) -> Option<Returned> {
+        let aside = BackAside {
+            dir: teams_cli::private_fs::state_dir(),
+            profile: teams_cli::config::profile(),
+            account: crate::account_restart::shown_for(),
+            sealed: drafts_sealed(),
+            same_session: back.session == teams_cli::auth::session(),
+        };
+        match aside.goes() {
+            BackGoes::Here => return None,
+            BackGoes::Nowhere => {
+                tracing::warn!(
+                    "a message that didn't go wasn't put back: signed out or in as another account since"
+                );
+                return Some(Returned::Nowhere);
+            }
+            BackGoes::File => {}
+        }
+        // A box still on its chat takes it too, all but its clip: a call's
+        // meeting chat in the call window, kept through the refusal while
+        // the call holds the restart. Its save once the same account signs
+        // in again then keeps it, never writes over it with what the box
+        // held alone. (Its clip to Downloads, as for no box; its files for
+        // its chat's box should the same account sign in again before the
+        // restart.)
+        let (taken, _) = self.as_mut().hand_back(&back.chat, &back.draft);
+        if !back.clip.is_null() {
+            keep_unsent_clip(&back.clip_files);
+        }
+        if !taken && !is_reply_key(&back.chat) {
+            let files: Vec<String> = back.draft["files"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|l| l.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            keep_returned_files(
+                &mut self.as_mut().rust_mut().returned_files,
+                &back.chat,
+                teams_cli::auth::session(),
+                files,
+            );
+        }
+        if !returns_text(&back.draft) {
+            return Some(if taken { Returned::Box } else { Returned::Kept });
+        }
+        // (Written here and now: the completion that gave it back, and the
+        // hold it has on the restart, end after.)
+        match aside.keep(&back.chat, back.draft.clone()) {
+            InFile::Written if taken => Some(Returned::Box),
+            InFile::Written => Some(Returned::File),
+            InFile::Failed => {
+                tracing::warn!("a message that didn't go couldn't be put in the drafts file");
+                // (In the box that took it all the same: only the restart
+                // won't have it.)
+                Some(if taken {
+                    Returned::Box
+                } else {
+                    Returned::Nowhere
+                })
+            }
+        }
     }
 
     pub fn take_returned(mut self: Pin<&mut Self>, chat_id: &QString, clip_taken: bool) -> bool {
@@ -12095,6 +12243,10 @@ impl qobject::ChatBackend {
             serde_json::from_str(&targets_json.to_string()).unwrap_or_default();
         let group_chats = group_chat_ids(&self.rust().chats_json.to_string());
         let qt = self.qt_thread();
+        // (A refusal's restart waits for it until its answer is shown, or
+        // what was sent is back: SEND_HOLD_MAX into the wait at most,
+        // TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -12107,11 +12259,15 @@ impl qobject::ChatBackend {
                 api::msgactions::forward(&client, &source, &ids, &target, &note_html).await
             }
             .await;
-            let _ = qt.queue(move |_| match result {
-                Ok(_) => core_toast(&tr("Message forwarded"), "success"),
-                Err(e) => {
-                    tracing::warn!("forward failed: {}", short_error(&e));
-                    core_toast(&tr("Failed to forward"), "error");
+            let _ = qt.queue(move |_| {
+                // (Ends once this has run.)
+                let _held = held;
+                match result {
+                    Ok(_) => core_toast(&tr("Message forwarded"), "success"),
+                    Err(e) => {
+                        tracing::warn!("forward failed: {}", short_error(&e));
+                        core_toast(&tr("Failed to forward"), "error");
+                    }
                 }
             });
         });
@@ -12272,6 +12428,10 @@ impl qobject::ChatBackend {
             return;
         }
         let qt = self.qt_thread();
+        // (A refusal's restart waits for it until its answer is shown, or
+        // what was sent is back: SEND_HOLD_MAX into the wait at most,
+        // TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);
         runtime().spawn(async move {
             let mut o = o;
             let result = async {
@@ -12279,19 +12439,23 @@ impl qobject::ChatBackend {
                 upload_banner(&client, &mut o).await
             }
             .await;
-            let _ = qt.queue(move |mut this| match result {
-                Ok(()) => {
-                    let _rt = runtime().enter();
-                    outbox().submit(o);
-                }
-                Err(e) => {
-                    tracing::warn!("banner picture upload failed: {}", short_error(&e));
-                    let kept = back.is_some_and(|b| this.as_mut().give_back(b));
-                    core_status(QString::from(if kept {
-                        tr("Couldn't upload the banner picture. The post is back in its box.")
-                    } else {
-                        tr("Couldn't upload the picture: %1").replace("%1", &short_error(&e))
-                    }));
+            let _ = qt.queue(move |mut this| {
+                // (Ends once this has run.)
+                let _held = held;
+                match result {
+                    Ok(()) => {
+                        let _rt = runtime().enter();
+                        outbox().submit(o);
+                    }
+                    Err(e) => {
+                        tracing::warn!("banner picture upload failed: {}", short_error(&e));
+                        let kept = back.is_some_and(|b| this.as_mut().give_back(b));
+                        core_status(QString::from(if kept {
+                            tr("Couldn't upload the banner picture. The post is back in its box.")
+                        } else {
+                            tr("Couldn't upload the picture: %1").replace("%1", &short_error(&e))
+                        }));
+                    }
                 }
             });
         });
@@ -15052,11 +15216,12 @@ impl qobject::ChatBackend {
                         let list = api::teams::tag_list(&client, &tag_thread).await?;
                         Ok(json!(list))
                     }
-                    // arg: the tag id → its people.
+                    // arg: the tag id, or {tag, req} → its people.
                     "tag-members" => {
-                        let mris = api::teams::tag_members(&client, &tag_thread, arg.trim()).await?;
+                        let (tag, _) = tag_members_arg(&arg);
+                        let mris = api::teams::tag_members(&client, &tag_thread, &tag).await?;
                         let people = api::teams::tag_people(&client, &mris).await;
-                        Ok(json!({ "tag": arg, "people": people }))
+                        Ok(json!({ "tag": tag, "people": people }))
                     }
                     "tag-member-search" => {
                         let people = api::channels::search_team_members(&client, &tag_thread, arg.trim()).await?;
@@ -15740,7 +15905,10 @@ impl qobject::ChatBackend {
         );
         publish_attach_uploads();
         let task_key = key.clone();
+        // (A refused sign-in's restart waits for it, TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Upload);
         let handle = runtime().spawn(async move {
+            let _held = held;
             let watch_key = task_key.clone();
             let progress: std::sync::Arc<dyn Fn(u64, u64) + Send + Sync> =
                 std::sync::Arc::new(move |done: u64, total: u64| {
@@ -16216,6 +16384,10 @@ impl qobject::ChatBackend {
         let in_channel =
             self.is_channel_conversation(conversation.split(';').next().unwrap_or_default());
         let qt = self.qt_thread();
+        // (A refusal's restart waits for it from the press until its answer
+        // is shown or its message is back in its box: SEND_HOLD_MAX into
+        // the wait at most, TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);
         runtime().spawn(async move {
             // The records made so far, and whether the message itself was
             // posted (its answer lost or not).
@@ -16278,6 +16450,8 @@ impl qobject::ChatBackend {
             .await;
             let sent_to = chat_id.clone();
             let _ = qt.queue(move |mut this| {
+                // (Ends once this has run: the message shown, or back.)
+                let _held = held;
                 with_core(|b| b.set_busy(false));
                 let e = match result {
                     Ok(()) => {
@@ -16403,6 +16577,11 @@ impl qobject::ChatBackend {
         // (The sign-in the pictures go under: their references are for a
         // message under it only.)
         let session = teams_cli::auth::session();
+        // (A refusal's restart waits for it from the press until the
+        // message goes on (`then`: the outbox, or a send holding the
+        // restart itself) or is back in its box (`failed`): SEND_HOLD_MAX
+        // into the wait at most, TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);
         runtime().spawn(async move {
             // (Where it stopped, for the log line if it does.)
             let mut stage = "sign-in";
@@ -16436,35 +16615,39 @@ impl qobject::ChatBackend {
                 anyhow::Ok((media, hashes))
             }
             .await;
-            let _ = qt.queue(move |mut this| match result {
-                Ok((media, hashes)) => {
-                    // Teams lists the pasted pictures in amsreferences
-                    // with their BlurHash, for the message that goes next:
-                    // never when the sign-in changed since (every caller
-                    // then drops the message, and the next one, under the
-                    // other account, would carry them; Codex on #939).
-                    if let Some((refs, hashes)) =
-                        staged_picture_refs(&media, hashes, session, teams_cli::auth::session())
-                    {
-                        this.as_mut().rust_mut().next_ams_refs = refs;
-                        this.as_mut().rust_mut().next_blur_hash = hashes;
+            let _ = qt.queue(move |mut this| {
+                // (Ends once this has run: `then` or `failed` with it.)
+                let _held = held;
+                match result {
+                    Ok((media, hashes)) => {
+                        // Teams lists the pasted pictures in amsreferences
+                        // with their BlurHash, for the message that goes next:
+                        // never when the sign-in changed since (every caller
+                        // then drops the message, and the next one, under the
+                        // other account, would carry them; Codex on #939).
+                        if let Some((refs, hashes)) =
+                            staged_picture_refs(&media, hashes, session, teams_cli::auth::session())
+                        {
+                            this.as_mut().rust_mut().next_ams_refs = refs;
+                            this.as_mut().rust_mut().next_blur_hash = hashes;
+                        }
+                        then(this, media);
                     }
-                    then(this, media);
-                }
-                Err(e) => {
-                    // Its stage and code only: never the picture's file or
-                    // an address (the status bar says the reason).
-                    tracing::warn!(
-                        stage,
-                        code = %picture_upload_failure_code(&e),
-                        "picture upload failed"
-                    );
-                    core_status(QString::from(
-                        tr("Couldn't send the picture: %1")
-                            .replace("%1", &short_error(&e))
-                            .as_str(),
-                    ));
-                    failed(this);
+                    Err(e) => {
+                        // Its stage and code only: never the picture's file or
+                        // an address (the status bar says the reason).
+                        tracing::warn!(
+                            stage,
+                            code = %picture_upload_failure_code(&e),
+                            "picture upload failed"
+                        );
+                        core_status(QString::from(
+                            tr("Couldn't send the picture: %1")
+                                .replace("%1", &short_error(&e))
+                                .as_str(),
+                        ));
+                        failed(this);
+                    }
                 }
             });
         });
@@ -16536,8 +16719,7 @@ impl qobject::ChatBackend {
         // (Or sent at once with a banner picture to upload first: back the
         // same way if that upload fails, TASK-1024.)
         let back = (schedule.is_some() || needs_banner_upload(&o))
-            .then(|| self.rust().rich_back(refused_back))
-            .flatten();
+            .then(|| self.rust().rich_back(refused_back));
         // Sent: the draft for its chat is done, unless written since.
         if draft_done {
             self.as_mut()
@@ -16555,9 +16737,10 @@ impl qobject::ChatBackend {
     /// its kept draft; never in another chat's (0.6.1).
     pub(super) fn rich_failed(mut self: Pin<&mut Self>, send: RichSend) {
         let window = send.window;
-        let Some(back) = self.rust().rich_back(send) else {
+        let back = self.rust().rich_back(send);
+        if self.as_mut().given_back_aside(&back).is_some() {
             return;
-        };
+        }
         if back.loop_as_link {
             core_status(QString::from(tr(
                 "Couldn't send the picture. Your Loop component is in the message as a link.",

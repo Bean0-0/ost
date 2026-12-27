@@ -665,6 +665,10 @@ fn every_send_way_checks_for_a_lost_picture() {
             "rich_text.rs",
             "nested_lists_keep_their_structure_every_way_out",
         ),
+        (
+            "rich_text.rs",
+            "a_table_gains_no_empty_line_however_often_it_is_edited",
+        ),
     ];
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut seen = 0;
@@ -870,27 +874,15 @@ fn a_message_back_without_its_apps_card_says_so() {
     let mut chat = ChatRust::showing_for_tests(CHAT);
     chat.next_app_card = Some(picked());
     let send = chat.rich_send(BOX_HTML.into(), Vec::new()).unwrap();
-    assert_eq!(chat.rich_back(send).unwrap().draft["appCardLost"], true);
+    assert_eq!(chat.rich_back(send).draft["appCardLost"], true);
     chat.next_app_card = Some(picked());
     let send = chat.window_send(OTHER.into(), BOX_HTML.into(), Vec::new(), None);
-    assert_eq!(chat.rich_back(send).unwrap().draft["appCardLost"], true);
+    assert_eq!(chat.rich_back(send).draft["appCardLost"], true);
     chat.next_app_card = Some(linked());
     let send = chat.rich_send(BOX_HTML.into(), Vec::new()).unwrap();
-    assert!(
-        chat.rich_back(send)
-            .unwrap()
-            .draft
-            .get("appCardLost")
-            .is_none()
-    );
+    assert!(chat.rich_back(send).draft.get("appCardLost").is_none());
     let send = chat.rich_send(BOX_HTML.into(), Vec::new()).unwrap();
-    assert!(
-        chat.rich_back(send)
-            .unwrap()
-            .draft
-            .get("appCardLost")
-            .is_none()
-    );
+    assert!(chat.rich_back(send).draft.get("appCardLost").is_none());
     // A clip message.
     let media = serde_json::to_string(&[pasted(false)]).unwrap();
     let compose = super::Compose {

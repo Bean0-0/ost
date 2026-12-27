@@ -281,6 +281,12 @@ pub mod qobject {
         #[qproperty(QString, user_mail)]
         #[qproperty(QString, org_name)]
         #[qproperty(QString, status_text)]
+        /// Teams' title for the status line's error (its error dialog's:
+        /// "Limited storage", "System overload"; TASK-1214), and the
+        /// status_text it belongs to: shown only while that text is,
+        /// so every other change of the line drops it without clearing it.
+        #[qproperty(QString, status_title)]
+        #[qproperty(QString, status_title_for)]
         #[qproperty(bool, has_credentials)]
         /// Microsoft's sign-in page for the browser sign-in (Teams on the
         /// web's), shown in the sign-in screen's web view.
@@ -499,6 +505,21 @@ pub mod qobject {
         /// Nothing in other builds ("").
         #[qinvokable]
         fn harness_masked_meeting(self: Pin<&mut Backend>) -> QString;
+        /// Test-harness builds (the rc command `refusesession`, TASK-1188):
+        /// the account's sign-in ends as a refused refresh token ends it
+        /// (its tokens go) and OST goes the refusal's way; true when it
+        /// did. Nothing in other builds (false).
+        #[qinvokable]
+        fn harness_refuse_session(self: Pin<&mut Backend>) -> bool;
+        /// Main.qml: the window is "shown", "minimised" or "hidden" now
+        /// (a refusal's restart comes back so, TASK-1188).
+        #[qinvokable]
+        fn window_is(self: &Backend, state: &QString);
+        /// How the window was when the refusal that restarted this process
+        /// came ("shown", "minimised", "hidden"); "" when it isn't such a
+        /// restart (TASK-1188).
+        #[qinvokable]
+        fn restarted_window(self: &Backend) -> QString;
         /// Test-harness builds: the accounts harness's command file
         /// (`OST_ACCOUNTS_CMD`), so a plain launch (one instance per
         /// account, as the switcher needs) can be driven; "" otherwise.
@@ -1483,6 +1504,9 @@ macro_rules! either {
 mod app_host;
 #[path = "backend_calendar.rs"]
 mod calendar;
+#[cfg(test)]
+#[path = "calendar_error_words_net_tests.rs"]
+mod calendar_error_words_net_tests;
 #[path = "backend_calendar_logic.rs"]
 mod calendar_logic;
 #[cfg(test)]
@@ -1564,6 +1588,15 @@ pub(crate) fn with_core<R>(f: impl FnOnce(Pin<&mut qobject::Backend>) -> R) -> O
 /// on the Qt thread.
 pub(crate) fn set_status(text: &str) {
     core_status(QString::from(text));
+}
+
+/// [`set_status`] with Teams' title for it (TASK-1214); "" for none.
+pub(crate) fn set_status_titled(text: &str, title: &str) {
+    with_core(|mut b| {
+        b.as_mut().set_status_title(QString::from(title));
+        b.as_mut().set_status_title_for(QString::from(text));
+        b.set_status_text(QString::from(text));
+    });
 }
 
 /// A value read from the core Backend, from a domain's code on the Qt
@@ -1716,6 +1749,8 @@ pub struct BackendRust {
     user_mail: QString,
     org_name: QString,
     status_text: QString,
+    status_title: QString,
+    status_title_for: QString,
     has_credentials: bool,
     sign_in_page: QString,
     device_sign_in_json: QString,
@@ -1745,6 +1780,9 @@ pub struct BackendRust {
     /// The next renewal answers a refused refresh token (its start line
     /// says so, TASK-0838); taken by renew_sign_in.
     renew_refused: bool,
+    /// A load ended waiting for the renewal under way ("overview waits for
+    /// the sign-in renewal"): its end loads again. Cleared by any load.
+    load_waits_for_renewal: bool,
     room_mode: bool,
     room_name: QString,
     room_qr: QString,
@@ -1809,6 +1847,9 @@ mod call_end_logic;
 mod call_waiting;
 #[path = "content_share.rs"]
 mod content_share;
+/// What a call's data-channel and speaker events say (TASK-0943).
+#[path = "data_channel_logic.rs"]
+mod data_channel_logic;
 /// Pushes delivered again, announced once (TASK-1135).
 #[path = "delivered.rs"]
 mod delivered;
@@ -3385,8 +3426,9 @@ async fn breakout_run_at(
         // Teams' Download CSV template: saved to Downloads.
         "csv_template" => {
             let dir = download_dir().context("No Downloads folder")?;
-            let path =
-                api::files::save_unique(&dir, br::CSV_TEMPLATE_NAME, br::CSV_TEMPLATE.as_bytes())?;
+            let path = crate::account_restart::download_now(|| {
+                api::files::save_unique(&dir, br::CSV_TEMPLATE_NAME, br::CSV_TEMPLATE.as_bytes())
+            })?;
             tracing::info!(path = %path.display(), "breakout CSV template saved");
         }
         // Teams' Import from CSV: the rooms and their people from the file,
@@ -3500,6 +3542,18 @@ fn dial_plan() -> teams_cli::calling::phone_audio::DialPlan {
         .unwrap_or_default()
 }
 
+/// `tag-members`' argument: the tag's id, alone or as `{tag, req}` with the
+/// caller's own mark for the request, which the answer repeats.
+fn tag_members_arg(arg: &str) -> (String, Option<serde_json::Value>) {
+    match serde_json::from_str::<serde_json::Value>(arg) {
+        Ok(a) if a["tag"].is_string() => (
+            a["tag"].as_str().unwrap_or_default().trim().to_string(),
+            a.get("req").cloned(),
+        ),
+        _ => (arg.trim().to_string(), None),
+    }
+}
+
 /// A channel action's result for QML (`channelActionResult`): `{op,
 /// channel, ok, data | error}`. A priority or blocked list edit also names
 /// its list and the person it was about (`mri`, failed or not), so each of
@@ -3520,6 +3574,16 @@ fn channel_action_outcome(
         let a: serde_json::Value = serde_json::from_str(arg).unwrap_or_default();
         outcome["mri"] = json!(a["mri"].as_str().unwrap_or_default());
         outcome["list"] = a["list"].clone();
+    }
+    // A tag's people name the tag and the request they answer, failed ones
+    // too: the same tag's may be asked for twice at once, for its chat and
+    // for its page (TASK-0963).
+    if op == "tag-members" {
+        let (tag, req) = tag_members_arg(arg);
+        outcome["tag"] = json!(tag);
+        if let Some(req) = req {
+            outcome["req"] = req;
+        }
     }
     // Discover's answers name the request they answer, failed ones too:
     // the main window's Discover and its own window both hear every answer.
@@ -11721,6 +11785,15 @@ fn kept_for_another(
     }
 }
 
+/// The account recorded with the state kept in the state folder `dir`
+/// (its object ID), when one is.
+fn kept_account_in(dir: &std::path::Path, profile: Option<&str>) -> Option<String> {
+    std::fs::read_to_string(profile_state_path(dir, ACCOUNT_STEM, profile))
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| v["oid"].as_str().map(str::to_string))
+}
+
 /// [`forget_another_accounts_state`]'s files in the state folder `dir`:
 /// another account's go (as Sign out's do), then `me` is recorded with
 /// them. Whether they went.
@@ -11731,10 +11804,7 @@ fn forget_another_accounts_files_in(
     senders: &[String],
 ) -> bool {
     let marker = profile_state_path(dir, ACCOUNT_STEM, profile);
-    let kept = std::fs::read_to_string(&marker)
-        .ok()
-        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-        .and_then(|v| v["oid"].as_str().map(str::to_string));
+    let kept = kept_account_in(dir, profile);
     let another = kept_for_another(me, kept.as_deref(), senders);
     if another {
         remove_state_files_in(dir, profile);
@@ -14455,61 +14525,29 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     // The meeting's speech recognition (the Transcript pane).
     if json.contains("\"callAgentPath\":\"ost/transcript/\"") {
-        let rows = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| v.get("body").map(teams_cli::calling::transcript::from_live))
-            .unwrap_or_default();
-        let captions = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| {
-                v.get("body")
-                    .map(teams_cli::calling::transcript::results_from_live)
-            })
-            .unwrap_or_default();
-        // The speech service's spoken-language check (TASK-0646).
-        let mismatch = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| {
-                v.get("body")
-                    .and_then(teams_cli::calling::transcript::language_mismatch)
-            });
-        if let Some((detected, current, speaker)) = mismatch {
-            let differs = teams_cli::calling::transcript::language_differs(&detected, &current);
+        // What it says is decided in data_channel_logic.rs (TASK-0943);
+        // this applies it.
+        let heard = data_channel_logic::Heard::read(json);
+        let has_words = heard.has_words();
+        let data_channel_logic::Heard {
+            rows,
+            captions,
+            mismatch,
+        } = heard;
+        if let Some(check) = mismatch {
             let at = teams_cli::clock::now_ms();
             let _ = qt.queue(move |this| {
-                // Teams asks whoever started the transcript, or the
-                // meeting's organizer (the QML knows the role).
-                let me = core_user_mri();
-                let initiator = this
-                    .rust()
-                    .processing
-                    .transcript
-                    .as_deref()
-                    .is_some_and(|u| u.eq_ignore_ascii_case(&me));
-                // The locale Teams would offer, if it asks at all (a
-                // language you read; not English in a code-switching
-                // meeting).
-                let saved: Vec<String> = Some(settings::setting("spokenLanguage"))
-                    .filter(|l| !l.is_empty())
-                    .into_iter()
-                    .collect();
-                let locale = teams_cli::calling::transcript::mismatch_locale(
-                    &detected,
-                    // The language the service says the meeting is in.
-                    &current,
-                    &saved,
+                let text = check.prompt(
+                    this.rust().processing.transcript.as_deref(),
+                    &core_user_mri(),
+                    settings::setting("spokenLanguage"),
                     &regional_in_effect().0,
+                    at,
                 );
-                let text = match locale {
-                    Some(locale) if differs => serde_json::json!({"detected": detected, "current": current, "locale": locale,
-                        "locales": teams_cli::calling::transcript::detected_locales(&detected),
-                        "speaker": speaker, "initiator": initiator, "at": at}).to_string(),
-                    _ => String::new(),
-                };
                 calling::set_call_language_mismatch(QString::from(text.as_str()));
             });
         }
-        if !rows.is_empty() || !captions.is_empty() {
+        if has_words {
             let _ = qt.queue(move |mut this| {
                 if !captions.is_empty() && calling::call_captions_on() {
                     this.as_mut().show_captions(captions);
@@ -14549,22 +14587,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     // A signer's "actively signing" event (Sign language mode).
     if json.contains("\"callAgentPath\":\"ost/signLanguage/\"") {
-        let body = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| v.get("body").cloned());
-        let source = body
-            .as_ref()
-            .and_then(|b| b.get("sourceId")?.as_u64())
-            .and_then(|s| u32::try_from(s).ok());
-        let detected = body.as_ref().and_then(|b| b.get("signDetected")?.as_bool());
-        if let (Some(source), Some(detected)) = (source, detected) {
+        if let Some((source, detected)) = data_channel_logic::signing(json) {
             let _ = qt.queue(move |mut this| {
-                let mri = this
-                    .rust()
-                    .roster
-                    .iter()
-                    .find(|p| p.data_sources.contains(&i64::from(source)))
-                    .map(|p| p.id.clone());
+                let mri = data_channel_logic::sender_of(&this.rust().roster, source);
                 match mri {
                     Some(mri) => this.as_mut().set_signing(&mri, detected),
                     None => tracing::debug!(
@@ -14578,14 +14603,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     // Someone's real-time text (Teams' RTT on the data channel).
     if json.contains("\"callAgentPath\":\"ost/rtt/\"") {
-        let body = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| v.get("body").cloned());
-        let source = body.as_ref().and_then(|b| b.get("sourceId")?.as_u64());
-        let text = body
-            .as_ref()
-            .and_then(|b| b.get("s")?.as_str().map(str::to_string));
-        if let (Some(source), Some(text)) = (source.and_then(|s| u32::try_from(s).ok()), text) {
+        if let Some((source, text)) = data_channel_logic::real_time_text(json) {
             let own = call_slot()
                 .lock()
                 .await
@@ -14614,15 +14632,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // Who speaks now: the people whose audio sources are in the mix.
     if let Some(ids) = call_event_source_ids(json, "ost/activeSpeakers/") {
         let _ = qt.queue(move |this| {
-            let mris: Vec<&str> = this
-                .rust()
-                .roster
-                .iter()
-                .filter(|p| p.audio_source.is_some_and(|a| ids.contains(&a)))
-                .map(|p| p.id.as_str())
-                .collect();
-            let json = serde_json::to_string(&mris).unwrap_or_else(|_| "[]".into());
-            if calling::call_speaking_json().to_string() != json {
+            let shown = calling::call_speaking_json().to_string();
+            if let Some(json) = data_channel_logic::speaking_now(&this.rust().roster, &ids, &shown)
+            {
                 tracing::debug!(speaking = %json, "voice levels");
                 calling::set_call_speaking_json(QString::from(json.as_str()));
             }
@@ -14632,25 +14644,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // The media processor's dominant speaker: whose audio source it is.
     if let Some(ids) = call_event_source_ids(json, "ost/dominantSpeakers/") {
         let _ = qt.queue(move |this| {
-            // The whole history, most recent first, as people (Teams'
-            // stage ranks speakers by it); the first is the speaker.
-            let mut mris: Vec<String> = Vec::new();
-            for id in &ids {
-                if let Some(p) = this
-                    .rust()
-                    .roster
-                    .iter()
-                    .find(|p| p.audio_source == Some(*id))
-                    && !mris.contains(&p.id)
-                {
-                    mris.push(p.id.clone());
-                }
-            }
-            let mri = mris.first().cloned().unwrap_or_default();
+            let (mri, json) = data_channel_logic::dominant_speakers(&this.rust().roster, &ids);
             if calling::call_speaker_mri().to_string() != mri {
                 calling::set_call_speaker_mri(QString::from(mri.as_str()));
             }
-            let json = serde_json::to_string(&mris).unwrap_or_else(|_| "[]".into());
             if calling::call_speakers_json().to_string() != json {
                 calling::set_call_speakers_json(QString::from(json.as_str()));
             }
@@ -18543,6 +18540,11 @@ enum StoredDraft {
 
 /// drafts.json read, in either form.
 fn parse_drafts(text: &str) -> HashMap<String, Draft> {
+    try_parse_drafts(text).unwrap_or_default()
+}
+
+/// [`parse_drafts`], None when the text isn't a drafts file.
+fn try_parse_drafts(text: &str) -> Option<HashMap<String, Draft>> {
     serde_json::from_str::<HashMap<String, StoredDraft>>(text)
         .map(|all| {
             all.into_iter()
@@ -18559,7 +18561,7 @@ fn parse_drafts(text: &str) -> HashMap<String, Draft> {
                 })
                 .collect()
         })
-        .unwrap_or_default()
+        .ok()
 }
 
 /// A draft's preview, as plain text: pictures (the editor's object
@@ -18576,9 +18578,20 @@ fn load_drafts() -> HashMap<String, Draft> {
         .unwrap_or_default()
 }
 
-fn save_drafts(drafts: &HashMap<String, Draft>) -> anyhow::Result<()> {
+fn save_drafts(drafts: &HashMap<String, Draft>) -> anyhow::Result<DraftsSaved> {
     let path = drafts_path().ok_or_else(|| anyhow::anyhow!("No state directory"))?;
     save_drafts_at(&path, drafts)
+}
+
+/// What a drafts save did: an answer that wrote nothing says so (Codex on
+/// #1074: an Ok for nothing written hid a message lost at a refusal's
+/// restart).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+enum DraftsSaved {
+    Written,
+    /// Nothing: the drafts are sealed (`seal_drafts`).
+    Sealed,
 }
 
 /// Set as sign-out clears the drafts (Codex on #870): the window then
@@ -18588,13 +18601,86 @@ fn save_drafts(drafts: &HashMap<String, Draft>) -> anyhow::Result<()> {
 static DRAFTS_SEALED: AtomicBool = AtomicBool::new(false);
 
 /// `save_drafts` to `path`; nothing while sealed (`seal_drafts`).
-fn save_drafts_at(path: &std::path::Path, drafts: &HashMap<String, Draft>) -> anyhow::Result<()> {
+fn save_drafts_at(
+    path: &std::path::Path,
+    drafts: &HashMap<String, Draft>,
+) -> anyhow::Result<DraftsSaved> {
     if DRAFTS_SEALED.load(Ordering::SeqCst) {
-        return Ok(());
+        return Ok(DraftsSaved::Sealed);
     }
     teams_cli::private_fs::create_private_dir(path.parent().expect("drafts file has a directory"))?;
     teams_cli::private_fs::write_private(path, serde_json::to_string(drafts)?.as_bytes())?;
-    Ok(())
+    Ok(DraftsSaved::Written)
+}
+
+/// Where a message given back under the seal went ([`BackAside::keep`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum InFile {
+    /// In its chat's draft in the drafts file.
+    Written,
+    /// Nowhere: the file couldn't be read or written.
+    Failed,
+}
+
+/// Where a message that didn't go may be given back when this sign-in's
+/// boxes and drafts can't take it (Codex on #1074): the profile's state
+/// folder (`dir`), the account the window was loaded for (`account`, the
+/// message's), whether the drafts are `sealed`, and whether the session is
+/// its Send's (`same_session`).
+struct BackAside {
+    dir: Option<std::path::PathBuf>,
+    profile: Option<String>,
+    account: Option<String>,
+    sealed: bool,
+    same_session: bool,
+}
+
+impl BackAside {
+    /// Where it goes (`chat::back_goes`).
+    fn goes(&self) -> chat::BackGoes {
+        chat::back_goes(self.sealed, self.same_session, || self.theirs())
+    }
+
+    /// Whether the state kept in `dir` is the message's account's: the
+    /// account recorded with it, read now, is `account`. Gone (a sign-out),
+    /// another account's or not known: not.
+    fn theirs(&self) -> bool {
+        let (Some(dir), Some(account)) = (&self.dir, &self.account) else {
+            return false;
+        };
+        kept_account_in(dir, self.profile.as_deref()).is_some_and(|k| {
+            !account.trim().is_empty() && k.trim().eq_ignore_ascii_case(account.trim())
+        })
+    }
+
+    /// Where it [`goes`](Self::goes) to the file (the drafts sealed: a
+    /// refused sign-in's restart waits for it, TASK-1188): merged into the
+    /// drafts file itself, read afresh, after what its chat's draft has
+    /// there (`returned_draft`), for the next start to show.
+    fn keep(&self, chat_id: &str, back: serde_json::Value) -> InFile {
+        let Some(dir) = &self.dir else {
+            return InFile::Failed;
+        };
+        let path = profile_state_path(dir, DRAFTS_STEM, self.profile.as_deref());
+        let mut drafts = match std::fs::read_to_string(&path) {
+            Ok(text) => match try_parse_drafts(&text) {
+                Some(d) => d,
+                // (Never written over: what it holds may still be read.)
+                None => return InFile::Failed,
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => HashMap::new(),
+            Err(_) => return InFile::Failed,
+        };
+        let old = drafts.remove(chat_id).unwrap_or_default();
+        drafts.insert(chat_id.to_string(), chat::returned_draft(back, old));
+        let written = serde_json::to_string(&drafts)
+            .map_err(std::io::Error::other)
+            .and_then(|json| teams_cli::private_fs::write_private(&path, json.as_bytes()));
+        match written {
+            Ok(()) => InFile::Written,
+            Err(_) => InFile::Failed,
+        }
+    }
 }
 
 /// Signing out: the drafts kept in memory go (the file went with the
@@ -18889,7 +18975,7 @@ fn allowed_tabs(mut tabs: Vec<api::tabs::Tab>) -> Vec<api::tabs::Tab> {
 
 /// Why the organization's policy refuses the signed-in account (None: it
 /// may be used, or nobody is signed in).
-fn account_policy_refusal() -> Option<String> {
+fn account_policy_refusal() -> Option<crate::account_restart::Reason> {
     let config = teams_cli::config::Config::load().ok()?;
     let me = config.identity()?;
     policy_refusal(
@@ -18899,23 +18985,48 @@ fn account_policy_refusal() -> Option<String> {
     )
 }
 
-/// Why the organization's policy refuses an account (`personal`, or a
-/// work account of `tenant`), as the sign-in screen says it; None when it
-/// may sign in.
+/// Whether the organization's policy refuses an account (`personal`, or a
+/// work account of `tenant`), and why ([`refusal_words`] says it); None
+/// when it may sign in.
 fn policy_refusal(
     policy: &teams_cli::policy::Policy,
     personal: bool,
     tenant: Option<&str>,
-) -> Option<String> {
+) -> Option<crate::account_restart::Reason> {
+    use crate::account_restart::Reason;
     use teams_cli::policy::AccountRefusal;
     match policy.account_allowed(personal, tenant) {
         Ok(()) => None,
-        Err(AccountRefusal::Personal) => Some(tr(
+        Err(AccountRefusal::Personal) => Some(Reason::PolicyPersonal),
+        Err(AccountRefusal::Tenant) => Some(Reason::PolicyTenant),
+    }
+}
+
+/// What the sign-in page says after a refused sign-in (TASK-1188). An
+/// ended session or one that needs you: Teams' words for its sign-in
+/// request banner (a personal account's are shorter), with the "Sign in"
+/// button the page has already.
+pub(crate) fn refusal_words(reason: crate::account_restart::Reason) -> String {
+    use crate::account_restart::Reason;
+    match reason {
+        Reason::SessionEnded { personal: true } | Reason::NeedsUser { personal: true } => {
+            teams_cli::i18n::tr_id("We need you to sign in again.", "auth:kdh3gq0ki")
+        }
+        Reason::SessionEnded { personal: false } | Reason::NeedsUser { personal: false } => {
+            teams_cli::i18n::tr_id(
+                "We need you to sign in again. This could be a request from your IT department or Teams, or the result of a password update.",
+                "auth:k5kew1spf",
+            )
+        }
+        Reason::PolicyPersonal => tr(
             "Your organization doesn't allow personal accounts in this app. Sign in with your work or school account.",
-        )),
-        Err(AccountRefusal::Tenant) => Some(tr(
+        ),
+        Reason::PolicyTenant => tr(
             "Your organization doesn't allow this account in this app. Sign in with an account from your organization.",
-        )),
+        ),
+        Reason::AnotherAccount => tr(
+            "OST restarted to sign in as another account. Without a keyring the sign-in isn't kept: please sign in again.",
+        ),
     }
 }
 
@@ -20788,20 +20899,43 @@ mod settings_cache_tests {
         ))
         .unwrap();
         assert!(
-            policy_refusal(&policy, true, None)
-                .unwrap()
+            refusal_words(policy_refusal(&policy, true, None).unwrap())
                 .contains("personal accounts")
         );
         assert!(
-            policy_refusal(&policy, false, Some("11111111-0000-4000-8000-000000000000"))
-                .unwrap()
-                .contains("account from your organization")
+            refusal_words(
+                policy_refusal(&policy, false, Some("11111111-0000-4000-8000-000000000000"))
+                    .unwrap()
+            )
+            .contains("account from your organization")
         );
         assert_eq!(policy_refusal(&policy, false, Some(ours)), None);
         // No policy: anyone signs in.
         let none = teams_cli::policy::Policy::default();
         assert_eq!(policy_refusal(&none, true, None), None);
         assert_eq!(policy_refusal(&none, false, Some("x")), None);
+    }
+
+    /// What the sign-in page says after a refusal (TASK-1188): Teams'
+    /// banner words for an ended session or one that needs you, a personal
+    /// account's shorter; the policy's own; the restart for another
+    /// account's.
+    #[test]
+    fn a_refusal_says_why_in_teams_words_by_the_accounts_kind() {
+        use crate::account_restart::Reason;
+        let work = "We need you to sign in again. This could be a request from your IT department or Teams, or the result of a password update.";
+        let personal = "We need you to sign in again.";
+        for (reason, words) in [
+            (Reason::SessionEnded { personal: false }, work),
+            (Reason::NeedsUser { personal: false }, work),
+            (Reason::SessionEnded { personal: true }, personal),
+            (Reason::NeedsUser { personal: true }, personal),
+        ] {
+            assert_eq!(refusal_words(reason), words, "{reason:?}");
+        }
+        assert!(refusal_words(Reason::PolicyPersonal).contains("personal accounts"));
+        assert!(refusal_words(Reason::PolicyTenant).contains("account from your organization"));
+        assert!(refusal_words(Reason::AnotherAccount).contains("another account"));
     }
 
     #[test]
@@ -22620,6 +22754,58 @@ mod channel_action_outcome_tests {
         assert_eq!(failed["req"], 1000002);
         let ok = super::channel_action_outcome("discover-feed", "poll", &arg, &Ok(json!({})));
         assert_eq!(ok["req"], 1000002);
+    }
+
+    // A failed fetch of a tag's people names the tag, so only what waited
+    // for that tag stops waiting (TASK-0963).
+    #[test]
+    fn a_tags_people_name_their_tag_failed_or_not() {
+        let failed = super::channel_action_outcome(
+            "tag-members",
+            "19:c@thread.tacv2",
+            "tag-1",
+            &Err(anyhow::anyhow!("HTTP 500")),
+        );
+        assert_eq!(failed["ok"], false);
+        assert_eq!(failed["tag"], "tag-1");
+        let ok = super::channel_action_outcome(
+            "tag-members",
+            "19:c@thread.tacv2",
+            "tag-1",
+            &Ok(json!({ "tag": "tag-1", "people": [] })),
+        );
+        assert_eq!(ok["tag"], "tag-1");
+        assert!(ok.get("req").is_none());
+        // Other actions are as before.
+        let load = super::channel_action_outcome("tags-load", "", "", &Ok(json!({})));
+        assert!(load.get("tag").is_none());
+    }
+
+    // The same tag's people asked for twice at once: each answer repeats its
+    // request's mark, failed or not, and names the tag alone (TASK-0963).
+    #[test]
+    fn a_tags_people_name_the_request_they_answer() {
+        let arg = json!({ "tag": "tag-1", "req": 7 }).to_string();
+        let failed = super::channel_action_outcome(
+            "tag-members",
+            "19:c@thread.tacv2",
+            &arg,
+            &Err(anyhow::anyhow!("HTTP 500")),
+        );
+        assert_eq!(failed["tag"], "tag-1");
+        assert_eq!(failed["req"], 7);
+        let ok = super::channel_action_outcome(
+            "tag-members",
+            "19:c@thread.tacv2",
+            &arg,
+            &Ok(json!({ "tag": "tag-1", "people": [] })),
+        );
+        assert_eq!(ok["tag"], "tag-1");
+        assert_eq!(ok["req"], 7);
+        // An id alone, whatever it looks like, is the tag.
+        for id in ["tag-1", "42", "\"x\""] {
+            assert_eq!(super::tag_members_arg(id), (id.to_string(), None));
+        }
     }
 
     // Each VIP edit's result names its person, failed or not, so the

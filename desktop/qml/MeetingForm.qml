@@ -787,7 +787,7 @@ Item {
         // the meeting shown, so another meeting's form ignores it. Options
         // asked for on the meeting before isn't opened on this one.)
         optionsWanted = false
-        editingId = ""; required = []; optional = []; showOptional = false; targetCalendar = ""
+        editingId = ""; required = []; optional = []; showOptional = false; targetCalendar = ""; peopleKnown = true
         allDay = false; recurrence = null; location = ""; online = true; onlineExplicit = false
         channel = null; personalInvites = false; facilitator = false; personalMeeting = null; personalDraft++; personalOptionsPending = false
         // (New ▸ Channel meeting's own window mustn't carry into the next
@@ -800,7 +800,7 @@ Item {
         titleInput.text = ""; editor.text = ""; peopleInput.text = ""; optionalInput.text = ""
         channelInput.text = ""; locationInput.text = ""; places = []
         addedTabs = []; pendingAddedTab = ""
-        transactionId = ""; firstTry = ""; lastSent = ""; mayBeMade = false
+        transactionId = ""; firstTry = ""; lastSent = ""; mayBeMade = false; maybeSent = ""; foundId = ""
         invNotes.reset()
         startSeen = new Date(startAt)
         loading = false
@@ -865,6 +865,7 @@ Item {
             location = (ev.location && !(online && ev.location === "Microsoft Teams Meeting")) ? ev.location : ""
         }
         roomsKnown = (ev.attendees || []).length > 0; removedPlaces = []
+        peopleKnown = (ev.attendees || []).length > 0
         recurrence = scopedRecurrence(fromGraph(ev.recurrence, startAt))
         recurrenceAtLoad = recurrenceKey(recurrence)
         attendeesAtLoad = attendeeKey()
@@ -895,22 +896,32 @@ Item {
         showAs = ({ free: "Free", tentative: "Tentative", busy: "Busy", oof: "Oof", workingElsewhere: "WorkingElsewhere" })[v] || showAs
         loading = was
     }
+    /// Whether the form holds the event's own people: one opened without
+    /// them (a channel meeting is listed so) does once its detail is in.
+    /// Until then an update says so, and they all stay on the event beside
+    /// those added here (TASK-1256).
+    property bool peopleKnown: true
     /// The invitees from the event's detail, for a page that opened without
     /// them (your channel meeting read from its team's calendar): its
-    /// people as the form edits them, so an update keeps them.
+    /// people as the form edits them, so an update keeps them; also when
+    /// the title or the time was changed first, and before those added.
     function takeAttendees(list) {
         // The rooms among its places, even after edits (until they are
         // known, an update keeps every room the meeting has); a read-only
         // page's Tracking lists them too.
         if (channel) mergeRooms(list)
-        if (mode !== "edit" || dirty) return
+        if (mode !== "edit" || peopleKnown) return
         loading = true
-        if (required.length + optional.length > 0) { loading = false; return }
+        const mail = a => (a.address || "").toLowerCase()
+        const own = new Set((list || []).map(mail))
+        const addedRequired = required.filter(p => !own.has(mail(p))), addedOptional = optional.filter(p => !own.has(mail(p)))
         const atts = (list || []).filter(a => a.kind !== "resource" && [event.organizer_address, event.group_address].every(x => (a.address || "").toLowerCase() !== (x || "").toLowerCase()))
         required = atts.filter(a => a.kind !== "optional").map(a => ({ address: a.address, name: a.name || a.address, response: a.response }))
         optional = atts.filter(a => a.kind === "optional").map(a => ({ address: a.address, name: a.name || a.address, response: a.response }))
-        showOptional = optional.length > 0
         attendeesAtLoad = attendeeKey()
+        required = required.concat(addedRequired); optional = optional.concat(addedOptional)
+        showOptional = showOptional || optional.length > 0
+        peopleKnown = true
         loading = false
         availabilityWanted(allMails())
     }
@@ -1206,6 +1217,9 @@ Item {
             start: s, end: e, allDay: allDay,
             attendees: required.map(p => ({ address: p.address, name: p.name, type: "Required" }))
                 .concat(optional.map(p => ({ address: p.address, name: p.name, type: "Optional" }))),
+            attendeesKnown: peopleKnown,
+            // (The last of them taken off here; TASK-1256.)
+            attendeesCleared: peopleKnown && required.length + optional.length === 0 && (mode === "new" || attendeesAtLoad !== JSON.stringify([[], []])),
             location: location,
             locations: placesListed ? places.map(p => p.name) : null,
             // (Outlook's page sends its rooms too: one whose chip was
@@ -6471,7 +6485,11 @@ Item {
     /// The service may already have the meeting, but it couldn't be read
     /// back (TASK-1213): its sentence is shown, and the next Save is a new
     /// create, with a new id.
-    function renewTransactionId() { transactionId = newTransactionId(); firstTry = ""; lastSent = ""; mayBeMade = false }
+    function renewTransactionId() { transactionId = newTransactionId(); firstTry = ""; lastSent = ""; mayBeMade = false; maybeSent = ""; foundId = "" }
+    /// The meeting a recovery found made already (its id; CalendarView.qml
+    /// sets it): the next Save updates it by this id, never looking for it
+    /// by time again, since a Save may have moved it. Codex on #1080.
+    property string foundId: ""
     /// What the last Save of a new meeting sent (TASK-1213).
     property string lastSent: ""
     /// The meeting took the last Save's update, but not all of it was
@@ -6484,6 +6502,19 @@ Item {
         first.bodyHtml = last.bodyHtml
         first.recurrence = last.recurrence
         firstTry = JSON.stringify(first)
+        maybeSent = ""
+    }
+    /// The body and repeat of Saves whose update had no clear answer (a
+    /// timeout, a lost connection, a 408, 502 or 504: TASK-1214), JSON: the meeting may
+    /// have any of them, so the next Save sends its own when they differ
+    /// from one of these too.
+    property string maybeSent: ""
+    function updateMaybeTaken() {
+        if (!lastSent) return
+        const last = JSON.parse(lastSent)
+        const sent = maybeSent ? JSON.parse(maybeSent) : []
+        sent.push({ bodyHtml: last.bodyHtml, recurrence: last.recurrence })
+        maybeSent = JSON.stringify(sent)
     }
     /// A Save of this id failed with an outcome that may have made the
     /// meeting (no answer, or the meeting made and the last change not all

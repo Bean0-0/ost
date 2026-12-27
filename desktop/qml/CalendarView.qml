@@ -755,6 +755,13 @@ Item {
         // (Its create refused for sure: nothing made; any other failure may
         // have made it. Codex on #1080.)
         if (op === "schedule" && error && !r.renewTransactionId && form) form.saveFailed(!!r.createRefused)
+
+        // (Its update had no clear answer: the next Save compares body and
+        // repeat with what this one sent too, TASK-1214.)
+        if (op === "schedule" && error && r.updateMaybeTaken && form) form.updateMaybeTaken()
+        // (A recovery found the meeting: the next Save updates it by its id,
+        // never looking for it by time again. Codex on #1080.)
+        if (op === "schedule" && error && r.foundId && form) form.foundId = r.foundId
         if (op === "detail" && !error && personalLayer.visible && personalPage && personalPage.event && r.id === personalPage.event.id) personalPage.detail = r
         // (A personal account's answer, saved: the open page's RSVP names it;
         // a failed one leaves the page as it was.)
@@ -771,7 +778,7 @@ Item {
             // A team calendar's meeting invites the team itself: Teams'
             // page tracks the people.
             const team = String(form.event.group_address || "").toLowerCase()
-            if (team) r.attendees = (r.attendees || []).filter(a => String(a.address || "").toLowerCase() !== team)
+            if (team && r.attendees) r.attendees = r.attendees.filter(a => String(a.address || "").toLowerCase() !== team)
             form.detail = r
             // (A team calendar's meeting is listed without its all-day flag:
             // an all-day one becomes one, on its own dates.)
@@ -784,7 +791,7 @@ Item {
             if (form.teamCalendarEvent && r.show_as && !form.dirty) form.takeShowAs(r.show_as)
             // (Your channel meeting from its team's calendar opened without
             // its people: the detail's, so Send update keeps them.)
-            if (!(form.event.attendees || []).length) form.takeAttendees(r.attendees)
+            if (r.attendees && !(form.event.attendees || []).length) form.takeAttendees(r.attendees)
         }
         else if (op === "outlookEvent") { if (!error && form && form.event && r.id === form.event.id) form.outlookInfo = r }
         else if (personalLayer.visible && personalPage && (op === "personalMeetingOptions" || op === "setPersonalMeetingOptions")) personalPage.actionDone(op, r, error)
@@ -5806,7 +5813,8 @@ Item {
                     const e = personalPage.event
                     const out = {
                         subject: f.subject || "", start: root.isoLocal(f.start), end: root.isoLocal(f.end), allDay: !!f.allDay,
-                        attendees: f.attendees || [], location: f.location || "", bodyHtml: f.bodyHtml || "", online: true,
+                        attendees: f.attendees || [], attendeesKnown: !!f.attendeesKnown, attendeesCleared: !!f.attendeesCleared,
+                        location: f.location || "", bodyHtml: f.bodyHtml || "", online: true,
                         channel: null, showAs: f.showAs || "Busy", editingId: f.editingId || "", sendPersonalInvites: false, timeZone: root.mtTimeZone,
                         templateId: "", guests: [], bodyChanged: !!f.bodyChanged, recurrenceChanged: false, targetAudience: 0, scope: "", outlook: {}
                     }
@@ -6212,7 +6220,8 @@ Item {
                     onSubmit: f => {
                         const out = {
                             subject: f.subject || "", start: root.isoLocal(f.start), end: root.isoLocal(f.end), allDay: !!f.allDay,
-                            attendees: f.attendees || [], location: f.location || "", bodyHtml: f.bodyHtml || "", online: !!f.online,
+                            attendees: f.attendees || [], attendeesKnown: !!f.attendeesKnown, attendeesCleared: !!f.attendeesCleared,
+                            location: f.location || "", bodyHtml: f.bodyHtml || "", online: !!f.online,
                             channel: f.channel && f.channel.channelId ? f.channel : null, showAs: f.showAs || "Busy",
                             editingId: f.editingId || "", sendPersonalInvites: !!f.sendPersonalInvites, timeZone: root.mtTimeZone,
                             templateId: f.templateId || "", guests: f.guests || [], bodyChanged: !!f.bodyChanged,
@@ -6243,6 +6252,8 @@ Item {
                             if (!form.firstTry) form.firstTry = JSON.stringify(out)
                             form.lastSent = JSON.stringify(out)
                             out.firstTry = JSON.parse(form.firstTry)
+                            if (form.maybeSent) out.maybeSent = JSON.parse(form.maybeSent)
+                            if (form.foundId) out.foundId = form.foundId
                             // (The Options pane's picks, set once it's made: TASK-1091.)
                             root.calendarAction("schedule", JSON.stringify({ form: out, options: f.meetingOptions || {} }))
                         }
