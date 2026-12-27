@@ -521,6 +521,11 @@ mod tests {
         "<p>a</p><blockquote><p>q</p></blockquote><p>b</p><blockquote><p>r</p></blockquote><p>c</p>",
     ];
 
+    /// A list inside a quote: what the box makes of it isn't pinned yet
+    /// (its first edit's result is printed); it no longer changes after
+    /// that, and its text stays.
+    const QUOTES_SETTLED: &[&str] = &["<blockquote><p>q</p><ul><li>a</li></ul></blockquote>"];
+
     /// Quotes the box holds as one (it has one quote level): a quote inside
     /// a quote with a line of the outer one after it, and two quotes right
     /// after each other. (Shape, what is sent.)
@@ -551,6 +556,19 @@ mod tests {
                 sent = send(&edit_steps(&sent, "").0);
                 if sent != send(want) {
                     wrong.push(format!("round {round}: {shape}\n   -> {sent}"));
+                }
+            }
+        }
+        for shape in QUOTES_SETTLED {
+            let first = send(&edit_steps(shape, "").0);
+            eprintln!("SETTLED {shape}\n  sent {first}");
+            let mut sent = first.clone();
+            for round in 2..=3 {
+                sent = send(&edit_steps(&sent, "").0);
+                if sent != first || !sent.contains(">q<") || !sent.contains(">a<") {
+                    wrong.push(format!(
+                        "round {round}: {shape}\n   -> {sent}\n   first {first}"
+                    ));
                 }
             }
         }
