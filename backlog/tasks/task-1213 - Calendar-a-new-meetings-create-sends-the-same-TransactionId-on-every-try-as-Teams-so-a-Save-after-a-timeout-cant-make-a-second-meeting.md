@@ -1,11 +1,11 @@
 ---
 id: TASK-1213
 title: 'Calendar: saving a new meeting again after a timeout doesn''t make a second one'
-status: To Do
+status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-26T12:49:00Z'
-updated_date: '2026-12-26T21:17:00Z'
+updated_date: '2026-12-27T03:57:00Z'
 labels:
   - calendar
   - reliability
@@ -25,10 +25,10 @@ A gateway's 502 or 504 and a connection cut after the request was sent belong he
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A new meeting's TransactionId is made once, when the form opens, and every Save of that form sends the same one on the middle tier's path (own and channel meetings), until the form has said the meeting may already exist: then the next Save gets a new one. (On purpose not as Teams, which makes a new id for every Save.)
-- [ ] #2 The service's ErrorDuplicateTransactionId is taken as made. A work account's own meeting is read back and only what changed since the first Save is sent (an update, and a patch for categories, reminder and Private); then the form closes and the meeting is shown. Where it can't be read back or changed that way (a personal account, a channel meeting, not found, a failed read, the Teams meeting switch changed), the form stays open and says the meeting may already have been scheduled.
-- [ ] #3 Graph's create into another of your calendars carries Graph's transactionId by the same rule
-- [ ] #4 A create that timed out, was cut off after sending or got a gateway's 502 or 504 shows Teams' words, as a refusal does; a test sends the same form twice against a mock that answers the second with ErrorDuplicateTransactionId and finds one meeting.
+- [x] #1 A new meeting's TransactionId is made once, when the form opens, and every Save of that form sends the same one on the middle tier's path (own and channel meetings), until the form has said the meeting may already exist: then the next Save gets a new one. (On purpose not as Teams, which makes a new id for every Save.)
+- [x] #2 The service's ErrorDuplicateTransactionId is taken as made. A work account's own meeting is read back and only what changed since the first Save is sent (an update, and a patch for categories, reminder and Private); then the form closes and the meeting is shown. Where it can't be read back or changed that way (a personal account, a channel meeting, not found, a failed read, the Teams meeting switch changed), the form stays open and says the meeting may already have been scheduled.
+- [x] #3 Graph's create into another of your calendars carries Graph's transactionId by the same rule
+- [x] #4 A create that timed out, was cut off after sending or got a gateway's 502 or 504 shows Teams' words, as a refusal does; a test sends the same form twice against a mock that answers the second with ErrorDuplicateTransactionId and finds one meeting.
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -37,4 +37,19 @@ A gateway's 502 or 504 and a connection cut after the request was sent belong he
 Description corrected (2026-12-26, the coordinator's wording) after reading Teams' createUpdateEvent: Teams makes a new clientOptimisticEventId on every Save. The old wording was: "Teams 26334 (bundle, precompiled shared worker): the create sends calendarEvent.clientOptimisticEventId as TransactionId (one per new event, the same on each try); createEventWithRetries repeats it, and the create/update mutation takes the service's ErrorDuplicateTransactionId as done (returns true) rather than as an error."
 
 Title and criteria #1, #2 and #4 reworded (2026-12-26, the coordinator's wording): Teams makes a new id for every Save, so OST's per-form id is on purpose not as Teams; and a meeting made already is now compared with the form, changed where it differs, or the form stays open. Old title: "Calendar: a new meeting's create sends the same TransactionId on every try, as Teams', so a Save after a timeout can't make a second meeting". Old #1: "A new meeting's TransactionId is made once per new meeting (when the form opens) and sent again unchanged by every Save of that form, on the middle tier's path (own and channel meetings), as Teams' clientOptimisticEventId". Old #2: "The service's ErrorDuplicateTransactionId is taken as made: the form closes, and the meeting is read back and shown, as Teams". Old #4: "With the three above in place, a create that timed out, was cut off after sending or got a gateway's 502 or 504 shows Teams' words, as a refusal does; a test sends the same form twice against a mock that answers the second with ErrorDuplicateTransactionId".
+
+Built (#1080, on main as c2edd2710, c69436265 and 4976b6cbc, 2026-12-27):
+- One TransactionId per form, made when the form opens; every Save sends it: the middle tier's create for own and channel meetings (TransactionId and clientOptimisticEventId; a channel meeting's create sent none before), Graph's create into another calendar as transactionId. After "may already have been scheduled" the next Save gets a new one. On purpose not as Teams 26334, which makes a new clientOptimisticEventId on every Save.
+- ErrorDuplicateTransactionId (by its code, whatever its status) means made already. A work account's own meeting is read back by its transactionId over both tries' times; only what changed since the first Save is sent (an update for title, times, people, place, body and repeat; a patch for categories, reminder and Private, compared with the meeting as read back); nothing changed, nothing sent; then the form closes and shows the meeting. A series is changed through its master. Not read back (a personal account, a channel meeting, not found, a failed read), the Teams switch changed or a virtual appointment's guests changed: the form stays open and says the meeting may already have been scheduled. Read back but the update or patch failed: "This meeting was scheduled, but your latest changes weren't saved." with the same id.
+- With the form's id, a create whose outcome is open (a timeout, a cut connection, a 408, 502 or 504) shows Teams' "We could not schedule this meeting. Please try again.", as a refusal does.
+
+Ticks, each with its tests on main:
+- #1: calendar_transaction_tests every_save_of_a_form_sends_its_transaction_id (own, online or not, and channel); tst_meeting_form_transaction_id test_every_save_of_a_form_sends_the_same_id, test_each_new_form_has_its_own, test_after_may_exist_the_next_save_is_a_new_create.
+- #2: a_meeting_made_already_with_the_same_content_is_made_with_no_update, a_meeting_made_already_by_an_older_version_of_the_form_is_updated, a_body_as_the_first_try_sent_it_is_no_change, a_meeting_made_already_that_cant_be_read_back_may_exist (not found, a channel meeting), a_personal_accounts_meeting_made_already_may_exist, categories_reminder_and_private_changed_since_the_first_try_are_patched (and the switch changed: may exist), a_series_made_already_is_changed_as_one, a_virtual_appointments_guest_changed_since_may_exist, a_change_that_fails_after_the_read_back_says_so_and_the_next_save_sends_it.
+- #3: graphs_create_in_another_calendar_sends_it_as_transaction_id, another_calendars_event_made_already_is_read_back_there.
+- #4: desktop calendar_open_outcome_net_tests a_new_meetings_create_said_again_after_a_gateway_is_made_once (the same form twice, the second answered ErrorDuplicateTransactionId: one meeting, Teams' words) and a_meeting_that_may_exist_says_so_and_the_next_save_makes_it; backend_calendar_logic only_a_create_with_its_forms_transaction_id_is_retry_safe.
+Runs: #1080's CI green at 97c579a47; coverage run 52037201689 passed; on a cloud test machine at 97c579a47 the tests as CI runs them and all 168 QML test files, green. 22 red drills written down before they ran (13 at the first push, 4 and 5 after Codex's two rounds), each failing its test; one (T7) missed one prediction and tripped a test it didn't predict, as #1080's text says.
+
+Still open, for the live check s1213j (booked 2026-12-27 11:05 UTC): a Teams meeting made already whose body OST changes through the made-before path (a second Save of the same form, Outlook's UpdateCalendarEvent) must keep Teams' join block, read at the organizer and at the guest, with Teams' own edit of the same kind of meeting as the comparison. The task stays In Progress until that has run.
+Known open cell (named in #1080's text): an update with no clear answer, then the first values put back: body and repeat aren't sent though the meeting may have the failed Save's. The next calendar PR closes it.
 <!-- SECTION:NOTES:END -->
