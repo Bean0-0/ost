@@ -2638,7 +2638,7 @@ Item {
         if (id === "expand-compose") { formatting = !formatting; input.forceActiveFocus() }
         else if (id === "UnifiedFunPicker") root.emojiRequested(item)
         else if (id === "FilePicker") { if (root.editing) root.openEditAttach(item); else root.attachRequested(item) }
-        else if (id === "AttachMedia") mediaDialog.open()
+        else if (id === "AttachMedia") mediaDialog.start()
         else if (id === "open-compose-copilot") root.openCopilot(item)
         else if (id === "popup-semo") root.insertLoop()
         else if (id === "message-extension-flyout-command") { plusFlyout.anchorItem = item; plusFlyout.open() }
@@ -2649,11 +2649,16 @@ Item {
     // message as a pasted one is.
     FileDialog {
         id: mediaDialog
+        // The chat it was opened for: the system's dialog may still be open
+        // when another opens here, whose box this is then.
+        property string chat: ""
+        function start() { chat = String(root.chatId); open() }
         title: qsTr("Attach media")
         fileMode: FileDialog.OpenFiles
         // Teams free's list (pictures and videos).
         nameFilters: [qsTr("Images") + (root.personal ? " (*.webp *.jpg *.png *.jpeg *.heic *.tif *.jfif *.bmp *.gif *.3g2 *.3gp *.3gpp *.asf *.avi *.m2ts *.m4v *.mkv *.mp4v *.mts *.ts *.mp4 *.mov *.wmv *.webm)" : " (*.png *.jpg *.jpeg *.gif *.bmp *.webp)")]
         onAccepted: {
+            if (chat !== String(root.chatId)) { root.showBanner(qsTr("Couldn't attach the file. Please try again."), false, 3000); return }
             if (root.personal) { root.mediaPicked(selectedFiles.map(u => u.toString())); return }
             // (A copy: the upload removes the pasted picture it sends.)
             for (const u of selectedFiles) {

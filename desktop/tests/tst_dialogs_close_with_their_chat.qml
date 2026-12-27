@@ -90,6 +90,21 @@ Item {
             const tried = closing(conv, all, () => conv.chatId = top.a, top.b)
             verify(tried > 60, "only " + tried + " of " + all.length + " popups could be opened: the test would prove little")
         }
+        // One inside a message goes with its message.
+        function test_a_messages_popup_goes_with_it() {
+            const conv = opened()
+            const card = { content_type: "application/vnd.microsoft.card.adaptive", content: { type: "AdaptiveCard", version: "1.4",
+                body: [{ type: "Input.ChoiceSet", id: "c", style: "compact", placeholder: "Pick one", choices: [{ title: "Yes", value: "y" }, { title: "No", value: "n" }] }] } }
+            conv.messages = [{ id: "1700000000001", kind: "message", sender: "Bot", sender_mri: "28:bot", mine: false, time: 1700000000, day: "Today", text: "", html: "", cards: [card], reactions: [] }]
+            let menu = null
+            tryVerify(() => { menu = (popups(conv, "", new Set(), []).find(([p]) => p.items && p.items.length === 2 && p.items[0].label === "Yes") || [null])[0]; return !!menu })
+            menu.open()
+            tryVerify(() => menu.visible)
+            let gone = false
+            menu.Component.destruction.connect(() => gone = true)
+            conv.chatId = top.b; conv.messages = []
+            tryVerify(() => gone || !menu.visible)
+        }
         // Its tabs with files, each made when it first shows.
         function test_a_files_tabs_popups_close_data() {
             return [{ tag: "Shared", tab: "Shared", chat: top.a, few: 4 },

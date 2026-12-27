@@ -7,6 +7,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import "hover_bar.js" as HoverPlace
 import "draft_keys.mjs" as DraftKeys
+import "close_popups.mjs" as ClosePopups
 
 // A channel post's conversation: Teams' post view. It fills the channel's
 // pane ("See details", inPane) or a window of its own (ThreadWindow,
@@ -181,7 +182,10 @@ Item {
     readonly property var scheduledMeeting: post ? post.scheduled_meeting || null : null
     readonly property bool copilotAvailable: { try { return !!JSON.parse(chatBackend.composeCopilotJson || "{}").channelPost } catch (e) { return false } }
     property bool copilotOpen: false
-    onRootIdChanged: { copilotOpen = false; psel.stop(); centeredId = ""; readAtOpen = -1 }
+    /// (close_popups.mjs: another post shown here closes what was open over
+    /// the last one's, as another chat does.)
+    readonly property var morePopups: [compose, cloudAttach, thost]
+    onRootIdChanged: { ClosePopups.closePopups(win); copilotOpen = false; psel.stop(); centeredId = ""; readAtOpen = -1 }
     // Teams' "Last read" line (last-read-line) before the first reply that
     // came after where the thread was read to when it opened; it stays
     // there while the view is open (opening marks the thread read).
@@ -1322,7 +1326,7 @@ Item {
         channel: true
         teamName: win.teamName
         teamId: win.teamId
-        onUploadRequested: filePicker.open()
+        onUploadRequested: filePicker.start()
         onFailed: text => compose.showBanner(text, false, 3000)
     }
     function openAttach(anchor) {
@@ -1343,8 +1347,12 @@ Item {
     }
     FileDialog {
         id: filePicker
+        // The post it was opened for (another may be shown here by then).
+        property string post: ""
+        function start() { post = win.rootId; open() }
         title: qsTr("Upload from this device")
         fileMode: FileDialog.OpenFiles
-        onAccepted: win.pendingFiles = win.pendingFiles.concat(selectedFiles.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))))
+        onAccepted: if (post !== win.rootId) compose.showBanner(qsTr("Couldn't attach the file. Please try again."), false, 3000)
+            else win.pendingFiles = win.pendingFiles.concat(selectedFiles.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))))
     }
 }
