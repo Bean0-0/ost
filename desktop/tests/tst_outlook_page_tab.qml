@@ -6,9 +6,10 @@ import QtTest
 import com.ost.desktop
 import "../qml" as Ost
 
-// Tab and Shift+Tab on Outlook's event page (TASK-1347): from the title,
-// where the page opens, through the page's own stops, round and round, and
-// from the app bar into the page; never to the calendar behind it. (Once
+// Tab and Shift+Tab on Outlook's event page (TASK-1347, TASK-0857.02): from
+// the title, where the page opens, through every stop once (the title strip,
+// the command bar, the page, its pane), round and round, the same way back,
+// and from the app bar into the page; never to the calendar behind it. (Once
 // the form's handlers kept both keys and did nothing with them, as the page
 // had no order of its own.) In the calendar, as in the app; offscreen
 // (tools/ci/qml-tests.sh).
@@ -67,28 +68,63 @@ Item {
             return out
         }
 
-        readonly property var stops: ["Add title", "Invite required attendees", "Add location", "Type details for this new meeting"]
+        // (The bar is one stop: its name is the button in it.)
+        readonly property var stops: ["Open in new window", "Close", "Event", "Add title", "Invite required attendees",
+                                      "Tracking", "Response options", "Scheduler", "Add location", "Microsoft Teams meeting",
+                                      "Type details for this new meeting"]
 
         // (In the description Tab types a tab, as in Teams' own form.)
         function test_tab_goes_on_from_the_title() {
             open("own")
             tryVerify(() => name() === "Add title", 3000, "the page opens on the title")
-            compare(walk(Qt.NoModifier, 3), stops.slice(1))
+            compare(walk(Qt.NoModifier, 7), stops.slice(4))
+            const before = focused()
+            keyClick(Qt.Key_Tab)
+            compare(focused(), before, "in the description Tab types")
         }
 
+        // Each stop is one Qt's own Tab reaches too (else it would pass it
+        // by), and has a name; the bar's is its focused button's.
+        function test_every_stop_is_qts_and_has_a_name_data() { return [{ tag: "own" }, { tag: "invitation" }] }
+        function test_every_stop_is_qts_and_has_a_name(d) {
+            const form = open(d.tag)
+            if (d.tag === "own") {
+                form.recurrence = form.repeatTo("week", 1, [1], new Date(form.startAt), null)
+                form.timeOpen = true
+                form.showOptional = true
+            }
+            wait(50)
+            const chain = form.tabChain()
+            verify(chain.length > (d.tag === "own" ? 15 : 5), chain.length + " stops")
+            compare(chain.filter(it => !it.activeFocusOnTab).map(it => String(it.Accessible.name)), [])
+            compare(chain.filter(it => !it.Accessible.name && it.homeEnd === undefined).map(String), [])
+        }
+
+        // Every stop once each way, and round.
         function test_shift_tab_goes_round_the_page() {
-            open("own")
+            const form = open("own")
             tryVerify(() => name() === "Add title", 3000, "the page opens on the title")
-            compare(walk(Qt.ShiftModifier, 6), ["Tracking, Visible", stops[3], stops[2], stops[1], stops[0], "Tracking, Visible"])
-            compare(walk(Qt.NoModifier, 1), ["Add title"], "and Tab from the last stop to the first")
+            const chain = form.tabChain()
+            const at = chain.indexOf(focused())
+            compare(at, 3, "after the strip and the bar")
+            const back = walk(Qt.ShiftModifier, chain.length)
+            compare(back.slice(0, 4), ["Event", "Close", "Open in new window", "Tracking, Visible"])
+            compare(back.slice(-8), stops.slice(3).reverse())
+            compare(name(), "Add title", "round to where it began")
+            walk(Qt.ShiftModifier, 4)
+            compare(name(), "Tracking, Visible", "on the last stop")
+            compare(walk(Qt.NoModifier, 4), stops.slice(0, 4), "and Tab from the last stop to the first")
         }
 
-        // An invitation has one stop yet: it keeps the keyboard.
         function test_tab_stays_on_an_invitations_page() {
             const form = open("invitation")
             tryVerify(() => focused() === form, 3000, "the page has the keyboard")
-            compare(walk(Qt.NoModifier, 2), ["Tracking, Visible", "Tracking, Visible"])
-            compare(walk(Qt.ShiftModifier, 2), ["Tracking, Visible", "Tracking, Visible"])
+            const n = form.tabChain().length
+            const on = walk(Qt.NoModifier, n)
+            compare(on.slice(0, 2), stops.slice(0, 2))
+            compare(on[n - 1], "Tracking, Visible")
+            compare(walk(Qt.NoModifier, 1), [on[0]], "round")
+            compare(walk(Qt.ShiftModifier, n), on.slice().reverse(), "and the same way back")
         }
 
         function test_tab_from_the_app_bar_goes_into_the_page_data() {
