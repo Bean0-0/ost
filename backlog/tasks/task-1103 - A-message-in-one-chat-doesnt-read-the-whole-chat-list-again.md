@@ -3,9 +3,9 @@ id: TASK-1103
 title: A message in one chat doesn't read the whole chat list again
 status: To Do
 assignee:
-  - '@compose-agent'
+  - '@coverage-agent'
 created_date: '2026-12-24T14:55:00Z'
-updated_date: '2026-12-26T18:22:00Z'
+updated_date: '2026-12-27T00:11:00Z'
 labels:
   - performance
   - parity
