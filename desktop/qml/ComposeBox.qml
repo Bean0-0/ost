@@ -961,7 +961,7 @@ Item {
     function escapeHtml(t) { return theme.esc(t).replace(/\n/g, "<br>") }
     // A value inside a double-quoted attribute of markup built here.
     function setPlain(t) { input.clear(); if (t) input.insert(0, escapeHtml(t)) }
-    function setHtml(h) { input.clear(); if (h) input.insert(0, h); input.cursorPosition = input.length }
+    function setHtml(h) { input.clear(); if (h) insertHtmlAt(0, h); input.cursorPosition = input.length }
     function clear() { input.clear(); media = []; urlPreview = null; appCard = null; previewUrl = ""; loop = null }
     // The box as a draft, which Teams keeps with its formatting: the text
     // (the Drafts list's preview), RichText's HTML and the pictures in it.
@@ -1092,8 +1092,13 @@ Item {
         if (qtHtml) insertHtmlAt(0, html || "")
         else importRich((html || "") + formattedText())
     }
-    /// Qt's own HTML put in at `pos`, as it is.
-    function insertHtmlAt(pos, html) { input.insert(pos, html) }
+    /// Qt's own HTML put in at `pos`, its quotes made the box's own
+    /// (RichText's "imported").
+    function insertHtmlAt(pos, html) {
+        const before = input.length
+        input.insert(pos, html)
+        rich.apply(pos, pos + input.length - before, "imported", "")
+    }
     /// RichText's HTML into the box (replacing what it holds), the cursor
     /// at its end.
     function importRich(html) {

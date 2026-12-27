@@ -393,6 +393,10 @@ mod tests {
 
     unsafe extern "C" {
         fn ost_rich_blocks_to_html(blocks_json: *const core::ffi::c_char) -> RichOwned;
+        fn ost_rich_test_edit_steps(
+            html: *const core::ffi::c_char,
+            steps: *const core::ffi::c_char,
+        ) -> RichOwned;
         fn ost_rich_test_apply(
             text: *const core::ffi::c_char,
             a: i32,
@@ -489,10 +493,93 @@ mod tests {
         take(unsafe { ost_rich_blocks_to_html(c.as_ptr()) }).to_string()
     }
 
+    /// `html` put in the box as an edit does (Qt's import, then RichText's
+    /// "imported"), then `steps` done (see ost_rich_test_edit_steps):
+    /// (the message's HTML, whether the box is empty).
+    fn edit_steps(html: &str, steps: &str) -> (String, bool) {
+        let (h, st) = (CString::new(html).unwrap(), CString::new(steps).unwrap());
+        // SAFETY: NUL-terminated strings; the result is freed by `take`.
+        let out = take(unsafe { ost_rich_test_edit_steps(h.as_ptr(), st.as_ptr()) });
+        let v: serde_json::Value = serde_json::from_str(&out.to_string()).unwrap();
+        (
+            v["html"].as_str().unwrap().to_owned(),
+            v["empty"].as_bool().unwrap(),
+        )
+    }
+
+    /// Messages with quote blocks as Teams sends them (TASK-1255).
+    const QUOTES: &[&str] = &[
+        "<p>before</p><blockquote><p>quoted line</p></blockquote>",
+        "<blockquote><p><b>bold</b> and <i>it</i> and <a href=\"https://example.com/\">a link</a></p></blockquote><p>after</p>",
+        "<blockquote><p>q1</p><p>q2</p></blockquote><p>then text</p>",
+        "<p>a</p><blockquote><p>q</p></blockquote><p>b</p><blockquote><p>r</p></blockquote><p>c</p>",
+    ];
+
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    /// Each stays a quote, with what is in it, however often it is edited
+    /// and sent.
+    fn a_quote_stays_a_quote_however_often_it_is_edited() {
+        let send = |h: &str| teams_cli::api::messages::teams_html_with_media(h, &[]).0;
+        let mut wrong = Vec::new();
+        for shape in QUOTES {
+            let mut sent = shape.to_string();
+            for round in 1..=3 {
+                sent = send(&edit_steps(&sent, "").0);
+                if sent != send(shape) {
+                    wrong.push(format!("round {round}: {shape}\n   -> {sent}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    /// An edited message's quote behaves as one typed in the box: a line
+    /// written below the closing quote after Enter twice (as in Teams) is
+    /// the writer's own, the Quote button takes it off and puts it on again,
+    /// and one undo takes the whole import back, a redo brings it back whole.
+    /// (Every way is checked before the test fails, so a drill names each.)
+    fn an_edited_quote_behaves_as_a_typed_one() {
+        let mut wrong = Vec::new();
+        let mut check = |what: &str, got: String, want: &str| {
+            if got != want {
+                wrong.push(format!("{what}: {got}"));
+            }
+        };
+        check(
+            "line below",
+            edit_steps(QUOTES[0], "end;enter;enter;type:mine").0,
+            "<p>before</p><blockquote><p>quoted line</p></blockquote><p>mine</p>",
+        );
+        let shape = "<blockquote><p>q</p></blockquote><p>b</p>";
+        check(
+            "Quote once",
+            edit_steps(shape, "start;quote").0,
+            "<p>q</p><p>b</p>",
+        );
+        check(
+            "Quote twice",
+            edit_steps(shape, "start;quote;quote").0,
+            shape,
+        );
+        for shape in QUOTES {
+            let (html, empty) = edit_steps(shape, "undo");
+            check("undo", if empty { "empty".into() } else { html }, "empty");
+            check(
+                "redo",
+                edit_steps(shape, "undo;redo").0,
+                &edit_steps(shape, "").0,
+            );
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
     #[test]
     fn exported_code_blocks() {
         // One test (one thread) for everything needing Qt's GUI parts.
         formatting_commands();
+        a_quote_stays_a_quote_however_often_it_is_edited();
+        an_edited_quote_behaves_as_a_typed_one();
         // A code block right before a table: the table follows the code
         // (its first cell isn't also sent as a paragraph).
         let html = blocks_to_html(

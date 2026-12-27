@@ -1208,6 +1208,40 @@ struct Importer
     }
 };
 
+// Qt's HTML import keeps a <blockquote> as each of its blocks' quote level
+// (QTextFormat::BlockQuoteLevel), but the box's quote is its own mark,
+// which its export, its quote look, Enter and the Quote button go by: an
+// edited message went out without its quotes (TASK-1255). Each block put in
+// at a..b with a quote level becomes the box's quote, as the Quote button
+// makes one. True if there was one.
+bool markImportedQuotes(QTextCursor &c, QTextDocument *doc, int a, int b)
+{
+    bool any = false;
+    for (QTextBlock blk = doc->findBlock(a); blk.isValid() && blk.position() < b; blk = blk.next()) {
+        QTextBlockFormat bf = blk.blockFormat();
+        if (bf.intProperty(QTextFormat::BlockQuoteLevel) <= 0)
+            continue;
+        bf.clearProperty(QTextFormat::BlockQuoteLevel);
+        bf.setProperty(QuoteBlock, true);
+        c.setPosition(blk.position());
+        c.setBlockFormat(bf);
+        any = true;
+    }
+    return any;
+}
+
+// HTML Qt's import just put in at a..b, as the box's own: its quotes the
+// box's (with the quote look's margins for Qt's 40 px; no position moves).
+// One undo takes this back with the import.
+void fixImported(QTextDocument *doc, int a, int b)
+{
+    QTextCursor c(doc);
+    c.joinPreviousEditBlock();
+    if (markImportedQuotes(c, doc, a, b))
+        normalize(doc);
+    c.endEditBlock();
+}
+
 // Apply one of the formatting bar's commands to a..b. a and b are QML's
 // selection, which can be stale (the text changed under it): both are
 // clamped into the document first, so no command lands at the start
@@ -1217,6 +1251,11 @@ void applyOp(QTextDocument *doc, int a, int b, const QString &op, const QString 
     const int last = doc->characterCount() - 1;
     a = qBound(0, a, last);
     b = qBound(0, b, last);
+    if (op == u"imported") {
+        // (Before the edit block and the block formats the commands set.)
+        fixImported(doc, a, b);
+        return;
+    }
     QTextCursor c = selection(doc, a, b);
     QTextCursor blocks(doc);
     blocks.setPosition(qMin(a, b));
@@ -1851,6 +1890,62 @@ extern "C" char *ost_rich_blocks_to_html(const char *blocks_utf8) noexcept
     return dup(documentHtml(&doc));
 }
 
+namespace {
+void ensureTestApp()
+{
+    if (!QGuiApplication::instance()) {
+        static int argc = 3;
+        static char a0[] = "ost-test", a1[] = "-platform", a2[] = "offscreen";
+        static char *argv[] = {a0, a1, a2, nullptr};
+        static QGuiApplication *app = new QGuiApplication(argc, argv);
+        Q_UNUSED(app);
+    }
+}
+} // namespace
+
+// For src/rich_text.rs's tests: `html` put in as an edit puts a message in
+// the box (Qt's HTML import, then "imported", as ComposeBox's setHtml), then
+// `steps` (';' between them) done as the box does them, and the document
+// read: JSON {html (exported as the message's HTML), empty}. A step:
+// "start" or "end" (the cursor), "enter" (Enter as ComposeBox's: on an
+// empty quote line it leaves the quote, else a new line in the block's
+// format), "type:<text>", "quote" (the Quote button at the cursor),
+// "undo" or "redo" (TASK-1255).
+extern "C" char *ost_rich_test_edit_steps(const char *html_utf8, const char *steps_utf8) noexcept
+{
+    ensureTestApp();
+    QTextDocument doc;
+    QTextCursor(&doc).insertHtml(QString::fromUtf8(html_utf8));
+    applyOp(&doc, 0, doc.characterCount(), QStringLiteral("imported"), QString());
+    QTextCursor cur(&doc);
+    cur.movePosition(QTextCursor::End);
+    const QString steps = QString::fromUtf8(steps_utf8);
+    for (const QString &step : steps.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+        if (step == u"start") {
+            cur.movePosition(QTextCursor::Start);
+        } else if (step == u"end") {
+            cur.movePosition(QTextCursor::End);
+        } else if (step == u"enter") {
+            if (cur.block().blockFormat().boolProperty(QuoteBlock) && cur.block().length() <= 1)
+                applyOp(&doc, cur.position(), cur.position(), QStringLiteral("quote"), QString());
+            else
+                cur.insertBlock();
+        } else if (step.startsWith(u"type:")) {
+            cur.insertText(step.mid(5));
+        } else if (step == u"quote") {
+            applyOp(&doc, cur.position(), cur.position(), QStringLiteral("quote"), QString());
+        } else if (step == u"undo") {
+            doc.undo();
+        } else if (step == u"redo") {
+            doc.redo();
+        }
+    }
+    QJsonObject o;
+    o.insert(QStringLiteral("html"), documentHtml(&doc));
+    o.insert(QStringLiteral("empty"), doc.isEmpty());
+    return dup(QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)));
+}
+
 // For src/rich_text.rs's tests: a document of `text`'s paragraphs (one per
 // line; a line starting "```" is an auto-detected code block line, a
 // line's "**...**" part bold), the formatting command `op` applied to
@@ -1860,13 +1955,7 @@ extern "C" char *ost_rich_blocks_to_html(const char *blocks_utf8) noexcept
 extern "C" char *ost_rich_test_apply(const char *text_utf8, int a, int b, const char *op_utf8,
                                      const char *arg_utf8) noexcept
 {
-    if (!QGuiApplication::instance()) {
-        static int argc = 3;
-        static char a0[] = "ost-test", a1[] = "-platform", a2[] = "offscreen";
-        static char *argv[] = {a0, a1, a2, nullptr};
-        static QGuiApplication *app = new QGuiApplication(argc, argv);
-        Q_UNUSED(app);
-    }
+    ensureTestApp();
     QTextDocument doc;
     QTextCursor c(&doc);
     const QStringList lines = QString::fromUtf8(text_utf8).split(QLatin1Char('\n'));
