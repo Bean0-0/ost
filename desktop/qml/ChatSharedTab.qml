@@ -340,12 +340,15 @@ Item {
         id: attach
         chatId: root.chatId
         onUploadRequested: devicePicker.start()
-        onBusyChanged: root.sendPicked()
         onPendingChanged: root.sendPicked()
+        onFailed: text => root.toast(text)
     }
+    /// What's picked, once all of it is read. (From the list itself: this
+    /// runs as the list changes, before attach.busy and attach.hasFiles
+    /// have followed it, TASK-1351.)
     function sendPicked() {
-        if (attach.busy || !attach.hasFiles) return
         const lines = attach.lines()
+        if (!lines.length || attach.pending.some(c => c.loading || c.linking)) return
         attach.clear()
         root.chatApi.sendChatWindowFiles(root.chatId, lines.join("\n"), "")
         again.restart()
