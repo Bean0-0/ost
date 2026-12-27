@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T17:48:00Z'
-updated_date: '2026-12-27T01:35:00Z'
+updated_date: '2026-12-27T01:51:00Z'
 labels:
   - compose
   - outbox
@@ -26,7 +26,7 @@ Found offline in the 0.6.5 replay: with a failed head (a 201 without a Location 
 <!-- AC:BEGIN -->
 - [ ] #1 Teams desktop's behaviour is recorded: what it does with later messages in a chat after one failed (sent, held, or marked)
 - [ ] #2 A temporary failure (401, 412, 429, 500, 502, 503, 504, 507, 509, 511, 599, no network) keeps the message to be tried again later, and later messages in the chat are each tried at once, as in Teams
-- [ ] #3 Tests cover both: a refused-for-good head with a later message that goes, and a temporary-failure head with a later message that waits
+- [ ] #3 Tests cover both: a refused-for-good head and a temporary-failure head, each with a later message that is tried at once
 - [ ] #4 Which answers end a message for good is stated and tested: every status that isn't 2xx and isn't in #2's list, 408 among them, marks it failed, and later messages in the chat go
 - [ ] #5 A 2xx without a usable id (no Location) counts as sent: it isn't POSTed again, doesn't hold back later messages, and takes its id from the echo or the history (same clientmessageid); tested with a service answer that has no Location
 <!-- AC:END -->
@@ -43,4 +43,6 @@ Read in the code of Teams 26334.1703.5459.7547 on 2026-12-27 (file and character
 - Not covered by reading: what is on screen while later messages overtake one that is retrying.
 
 #2 and #4 changed on 2026-12-27: Teams' code is the measure. It takes 408 for final and tries each message at once; both had said otherwise.
+
+#3 changed with them: its second case had a later message that waits.
 <!-- SECTION:NOTES:END -->
