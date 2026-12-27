@@ -397,7 +397,20 @@ Window {
         }
     }
     // Settings ▸ General ▸ Opening content in OST windows: New window.
-    Connections { target: backend; function onOpenChatWindowRequested(id, name) { window.openChatWindow(id, name, "", "") } }
+    Connections { target: backend; function onOpenChatWindowRequested(id, name) { window.openNotifiedInWindow(id, name) } }
+    /// A notification's conversation in a window of its own: a channel in
+    /// its channel window (a chat's can't load it nor send to it); one the
+    /// teams list doesn't have yet shows in the main window. (A meeting's
+    /// thread can name its post, "<channel>;messageid=<post>": its channel
+    /// opens.)
+    function openNotifiedInWindow(thread, name) {
+        const id = String(thread).split(";")[0]
+        if (!id.endsWith("@thread.tacv2")) { window.openChatWindow(id, name, "", ""); return }
+        if (window.openChannelWindow(id)) return
+        window.showChatView()
+        chatBackend.selectChat(id, name)
+        window.show(); window.raise(); window.requestActivate()
+    }
     // Teams + Slack: Ctrl+Shift+1… the app bar's apps, Ctrl+; shortcuts,
     // Ctrl+K Go to, Ctrl+. the info pane, Ctrl+Alt+A unread, Ctrl+Alt+U
     // channels.

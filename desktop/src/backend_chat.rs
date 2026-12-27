@@ -911,7 +911,7 @@ pub mod qobject {
             editor_html: &QString,
             media_json: &QString,
             quote_json: &QString,
-        );
+        ) -> QString;
         /// Files from a chat window, to that chat.
         #[qinvokable]
         fn send_chat_window_files(
@@ -919,7 +919,7 @@ pub mod qobject {
             chat_id: &QString,
             paths: &QString,
             text: &QString,
-        );
+        ) -> QString;
         /// As send_chat_window_files, with the window's box's formatted
         /// text (its HTML), its pictures (uploaded first) and its quote.
         #[qinvokable]
@@ -930,7 +930,7 @@ pub mod qobject {
             editor_html: &QString,
             media_json: &QString,
             quote_json: &QString,
-        );
+        ) -> QString;
         /// A new post from a channel window (its compose's rich text,
         /// media and quote).
         #[qinvokable]
@@ -2189,6 +2189,16 @@ pub(super) fn refusal(len: usize, schedule: Option<i64>, now: i64) -> Option<Str
         return Some(tr("This message was scheduled for a time in the past."));
     }
     None
+}
+
+/// Why a chat's own window can't send to `chat`, or None: a channel, a
+/// post's thread or no conversation at all. The window's sends give it back,
+/// so its box keeps the text and the files (before, they returned without a
+/// word, the box took that as sent, and all of it was gone).
+pub(super) fn window_send_refusal(chat: &str) -> Option<String> {
+    (!is_chat_id(chat)).then(|| {
+        tr("This wasn't sent: a chat's window can't write to this conversation. Open it in the main window.")
+    })
 }
 
 /// The longest a picture's media store link and id run (they are known
@@ -8950,10 +8960,10 @@ impl qobject::ChatBackend {
         editor_html: &QString,
         media_json: &QString,
         quote_json: &QString,
-    ) {
+    ) -> QString {
         let chat = chat_id.to_string();
-        if !is_chat_id(&chat) {
-            return;
+        if let Some(why) = window_send_refusal(&chat) {
+            return QString::from(why.as_str());
         }
         let media: Vec<api::messages::ComposeMedia> =
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
@@ -8971,6 +8981,7 @@ impl qobject::ChatBackend {
                 .rust_mut()
                 .window_send(chat, editor_html.to_string(), box_media, quote);
         self.send_rich_as(send, media);
+        QString::default()
     }
 
     pub fn send_chat_window_files(
@@ -8978,15 +8989,16 @@ impl qobject::ChatBackend {
         chat_id: &QString,
         paths: &QString,
         text: &QString,
-    ) {
+    ) -> QString {
         let chat = chat_id.to_string();
-        if !is_chat_id(&chat) {
-            return;
+        if let Some(why) = window_send_refusal(&chat) {
+            return QString::from(why.as_str());
         }
         // (A chat window's files take nothing the main window's box set,
         // but the window's own delivery option, set just before.)
         let importance = std::mem::take(&mut self.as_mut().rust_mut().next_importance);
         self.send_files_in(chat.clone(), chat, paths, text, None, importance);
+        QString::default()
     }
 
     pub fn send_chat_window_files_html(
@@ -8996,10 +9008,10 @@ impl qobject::ChatBackend {
         editor_html: &QString,
         media_json: &QString,
         quote_json: &QString,
-    ) {
+    ) -> QString {
         let chat = chat_id.to_string();
-        if !is_chat_id(&chat) {
-            return;
+        if let Some(why) = window_send_refusal(&chat) {
+            return QString::from(why.as_str());
         }
         let media: Vec<api::messages::ComposeMedia> =
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
@@ -9017,6 +9029,7 @@ impl qobject::ChatBackend {
             importance,
             teams_cli::auth::session(),
         );
+        QString::default()
     }
 
     pub fn close_channel_window(mut self: Pin<&mut Self>, channel_id: &QString) {
