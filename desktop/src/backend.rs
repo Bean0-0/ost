@@ -1707,7 +1707,10 @@ struct CallSlot {
     /// joined (no call here yet to take them), with when and their call's
     /// callback tag: the call takes its own once it's stored
     /// (`early_consent_for`, TASK-1200).
-    early_consent: Vec<(std::time::Instant, String, String)>,
+    early_consent: Vec<(String, String)>,
+    /// The calls (their tags) an older kept change was let go for: they
+    /// can't be sure what they were told, so they ask.
+    early_consent_lost: Vec<String>,
     /// The second call of a consult (Teams' Consult then transfer, Merge
     /// Calls) while the first waits on hold, its callback tag, where the
     /// consult stands, and what withdraws it while it rings.
@@ -1808,14 +1811,16 @@ impl CallSlot {
 
     /// A recording consent change that came while no call was here to take
     /// it (one being answered or joined): kept, as early rosters are, for
-    /// the call with `tag` (`early_consent_for`).
-    fn keep_early_consent(&mut self, now: std::time::Instant, tag: String, json: &str) {
-        self.early_consent
-            .retain(|(at, _, _)| now.duration_since(*at) < EARLY_ROSTER_MAX_AGE);
+    /// the call with `tag` (`early_consent_for`), however long it rings.
+    /// Past EARLY_ROSTERS_KEPT the oldest goes, and its call asks.
+    fn keep_early_consent(&mut self, tag: String, json: &str) {
         if self.early_consent.len() >= EARLY_ROSTERS_KEPT {
-            self.early_consent.remove(0);
+            let (lost, _) = self.early_consent.remove(0);
+            if !self.early_consent_lost.contains(&lost) {
+                self.early_consent_lost.push(lost);
+            }
         }
-        self.early_consent.push((now, tag, json.to_string()));
+        self.early_consent.push((tag, json.to_string()));
     }
 
     /// Whether `id` is the call ringing or answered now (an invitation can
@@ -3634,6 +3639,27 @@ fn settle_start(
     value
 }
 
+/// [`settle_start`] for a placed or joined call whose reply already asks
+/// for our agreement to recording (TASK-1200): its mic is shut there,
+/// under the slot's lock, whatever a click while it started said, as an
+/// answered call's is; the window, told one hop later, asks. Otherwise as
+/// settle_start.
+fn settle_start_gated(
+    mute: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    consent_required: bool,
+    call_flag: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    set_call: impl FnOnce(bool),
+) -> bool {
+    if consent_required {
+        tracing::info!("recording consent asked at the start: the mic stays shut");
+        mute.store(true, std::sync::atomic::Ordering::SeqCst);
+        set_call(true);
+        end_start(mute);
+        return true;
+    }
+    settle_start(mute, call_flag, set_call)
+}
+
 /// What a call shown takes of the window's mute once it's shown
 /// (`unmute_as_shown`), read under the slot's lock.
 #[derive(Debug, PartialEq, Eq)]
@@ -4848,8 +4874,7 @@ fn consent_elsewhere(slot: &mut CallSlot, tag: &str, v: &serde_json::Value) -> b
         // The preheated call still being placed: kept for it.
         let placing = slot.preheat.as_ref();
         if placing.is_some_and(|p| p.tag.eq_ignore_ascii_case(tag)) {
-            let now = std::time::Instant::now();
-            slot.keep_early_consent(now, tag.to_string(), &v.to_string());
+            slot.keep_early_consent(tag.to_string(), &v.to_string());
         }
         return false;
     };
@@ -4881,7 +4906,7 @@ fn consent_event(
     if empty || tag.as_deref().is_some_and(|t| !tag_owns(slot, t)) {
         if let Some(tag) = tag {
             tracing::info!("recording consent: kept for the call being set up");
-            slot.keep_early_consent(std::time::Instant::now(), tag, json);
+            slot.keep_early_consent(tag, json);
         }
         return None;
     }
@@ -4908,17 +4933,53 @@ fn adopt_early_consent(slot: &mut CallSlot, call: &mut ActiveCall) {
     }
 }
 
+/// A placed call about to be stored takes the consent changes kept for it
+/// while it rang (TASK-1321), under the slot's lock: its mic is shut if our
+/// agreement is needed, and what starts after it reads its consent. (A
+/// joined one takes them as the join shows, `replay_early_rosters`.)
+fn adopt_early_consent_placed(slot: &mut CallSlot, call: &mut OutgoingCall) {
+    for v in early_consent_for(slot, Some(call.call_tag())) {
+        placed_consent(call, &v);
+    }
+}
+
+/// The window is told the consent the call just stored has now, queued
+/// while the slot is still ours: for the starts that don't go through
+/// `show_joined` (a placed call, a group call, a transfer's new call).
+fn tell_stored_consent(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, slot: &CallSlot) {
+    if let Some(state) = slot.outgoing.as_ref().map(|c| c.recording_consent()) {
+        let _ = qt.queue(move |mut this| this.as_mut().show_recording_consent(state));
+    }
+}
+
 /// The recording consent changes kept for the call with `tag`
 /// ([`CallSlot::keep_early_consent`]), its own only, in the order they
-/// came; the others go (TASK-1200).
+/// came; the others stay for theirs (TASK-1200). When an older one of its
+/// was let go, our agreement is asked first: only what came later can say
+/// it isn't needed.
 fn early_consent_for(slot: &mut CallSlot, tag: Option<&str>) -> Vec<serde_json::Value> {
-    let early = std::mem::take(&mut slot.early_consent);
     let Some(tag) = tag else {
         return Vec::new();
     };
-    early_rosters_for(early, tag, std::time::Instant::now())
-        .iter()
-        .filter_map(|json| serde_json::from_str(json).ok())
+    let (own, others): (Vec<_>, Vec<_>) = std::mem::take(&mut slot.early_consent)
+        .into_iter()
+        .partition(|(of, _)| of.eq_ignore_ascii_case(tag));
+    slot.early_consent = others;
+    let lost = slot.early_consent_lost.len();
+    slot.early_consent_lost
+        .retain(|of| !of.eq_ignore_ascii_case(tag));
+    let ask = (slot.early_consent_lost.len() < lost).then(|| {
+        tracing::warn!("recording consent: an older change was let go; our agreement is asked");
+        serde_json::json!({ "meetingDetails": { "recordingConsentDetails": {
+            "explicitRecordingConsentEnabled": true,
+            "consentActivelyRequired": true,
+        } } })
+    });
+    ask.into_iter()
+        .chain(
+            own.iter()
+                .filter_map(|(_, json)| serde_json::from_str(json).ok()),
+        )
         .collect()
 }
 

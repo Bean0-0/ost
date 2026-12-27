@@ -1793,6 +1793,103 @@ mod tests {
         } } })
     }
 
+    // TASK-1321: a placed video call's camera starts only after the consent
+    // changes that came while it rang were taken; the window is told what
+    // the call has, as after a group call and a transfer.
+    #[test]
+    fn a_placed_video_calls_camera_waits_for_the_consent_kept_while_it_rang() {
+        let calling = include_str!("backend_calling.rs");
+        for start in [
+            "    pub(super) fn place_and_show(",
+            "    pub(super) fn start_group_call_as(",
+        ] {
+            let body = &calling[calling.find(start).unwrap()..];
+            let body = &body[..body.find("\n    }\n").unwrap()];
+            let at = |what: &str| {
+                body.find(what)
+                    .unwrap_or_else(|| panic!("{start} has no {what}"))
+            };
+            let taken = at("adopt_early_consent_placed(&mut slot, &mut call);");
+            let stored = at("slot.outgoing = Some(call);");
+            assert!(taken < stored);
+            assert!(stored < at("tell_stored_consent(&qt, &slot);"));
+            if let Some(camera) = body.find("call.set_camera(true") {
+                assert!(taken < camera, "the camera starts before the kept consent");
+                assert!(
+                    body[taken..camera].contains("&& !call.recording_consent_required()"),
+                    "the camera starts unasked"
+                );
+            }
+        }
+        // Told also when nothing changed since the reply, which can ask.
+        let backend = include_str!("backend.rs");
+        let tell = &backend[backend.find("fn tell_stored_consent(").unwrap()..];
+        let tell = &tell[..tell.find("\n}\n").unwrap()];
+        assert!(tell.contains("show_recording_consent(state)"));
+    }
+
+    // TASK-1321: a transfer's new call that asks our agreement is muted
+    // from the reply on, whatever the old call was, and the window and the
+    // others see it muted.
+    #[test]
+    fn a_transfers_new_call_that_asks_is_shown_and_told_muted() {
+        let calling = include_str!("backend_calling.rs");
+        let transfer = &calling[calling.find("pub(crate) async fn take_transfer(").unwrap()..];
+        let transfer: String = transfer[..transfer.find("\n}\n").unwrap()]
+            .split_whitespace()
+            .collect();
+        let order = [
+            "mute.load(Ordering::SeqCst))||call.recording_consent_required();call.set_muted(muted);",
+            "adopt_early_consent_placed(&mutslot,&mutcall);",
+            "letmuted=slot.transfer_hand_over(&mute)||call.recording_consent_required();",
+            "lettell=call.take_over_mute(muted);",
+            "settle_start_gated(",
+            "slot.outgoing=Some(call);",
+            "show_started_mute(&qt,muted);",
+            "tell_stored_consent(&qt,&slot);",
+            "drop(slot);",
+        ];
+        let mut from = 0;
+        for step in order {
+            let at = transfer[from..]
+                .find(step)
+                .unwrap_or_else(|| panic!("missing, or too early: {step}"));
+            from += at + step.len();
+        }
+    }
+
+    // TASK-1321: when OST can't be sure what a call was told, it asks. Kept
+    // changes don't age while a call rings, another call's stay for it, and
+    // one let go for want of room makes its call ask, unless something
+    // newer says it needn't.
+    #[test]
+    fn a_call_that_lost_a_kept_change_asks() {
+        let other = serde_json::json!({ "meetingDetails": {
+            "meetingCapability": { "isRecapEnabled": true } } });
+        let not_asked = serde_json::json!({ "meetingDetails": { "recordingConsentDetails": {
+            "explicitRecordingConsentEnabled": true,
+            "consentActivelyRequired": false,
+        } } });
+        for (last, required) in [(&other, true), (&not_asked, false)] {
+            let mut slot = CallSlot::default();
+            let mut call = invited(false).tagged_for_tests(Some("aaaaaaaaaaaa"));
+            let tag = "aaaaaaaaaaaa".to_string();
+            slot.keep_early_consent(tag.clone(), &recording_asks().to_string());
+            slot.keep_early_consent("bbbbbbbbbbbb".into(), &recording_asks().to_string());
+            for _ in 0..6 {
+                slot.keep_early_consent(tag.clone(), &other.to_string());
+            }
+            assert!(slot.early_consent_lost.is_empty());
+            slot.keep_early_consent(tag.clone(), &last.to_string());
+            assert_eq!(slot.early_consent_lost, [tag]);
+            super::super::adopt_early_consent(&mut slot, &mut call);
+            assert_eq!(call.recording_consent_required(), required);
+            assert!(slot.early_consent_lost.is_empty());
+            let left: Vec<&str> = slot.early_consent.iter().map(|(t, _)| t.as_str()).collect();
+            assert_eq!(left, ["bbbbbbbbbbbb"], "another call's change was dropped");
+        }
+    }
+
     // TASK-1321: a recording consent change is taken by the call it is for
     // also while another is shown: the main meeting on hold for a breakout
     // room or waiting in its lobby, the meeting a move is leaving (it still
