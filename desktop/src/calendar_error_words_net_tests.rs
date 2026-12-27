@@ -226,12 +226,12 @@ async fn an_answer_to_a_meeting_cancelled_since_says_teams_cancelled_sentence() 
         id: "O1".into(),
         ..Default::default()
     };
-    let e = cal::respond(&client, &ev, "TentativelyAccept", true, "")
+    let e = cal::respond(&client, &ev, "Tentative", true, "")
         .await
         .unwrap_err();
     shown(
         "respond",
-        &json!({"response": "TentativelyAccept"}),
+        &json!({"response": "Tentative"}),
         &e,
         CANCELLED,
         None,
