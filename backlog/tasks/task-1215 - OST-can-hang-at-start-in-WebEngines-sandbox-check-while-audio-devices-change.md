@@ -1,10 +1,11 @@
 ---
 id: TASK-1215
 title: OST can hang at start in WebEngine's sandbox check while audio devices change
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-26T13:03:00Z'
-updated_date: '2026-12-26T19:08:00Z'
+updated_date: '2026-12-27T02:28:00Z'
 labels:
   - start
   - webengine
@@ -23,7 +24,7 @@ Guess (not proven): Chromium's Credentials::CanCreateProcessInNewUserNS makes a 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 The hung start's child is read (ps --ppid, /proc/<child>/status, wchan, cmdline and a gdb stack): the cause is shown or the guess is disproved, in the notes
-- [ ] #2 OST answers WebEngine's user-namespace check through glibc's fork, so no inherited malloc lock can hold the start; the sandbox in force is the same with and without it, shown by a test
+- [x] #2 OST answers WebEngine's user-namespace check through glibc's fork, so no inherited malloc lock can hold the start; the sandbox in force is the same with and without it, shown by a test
 - [ ] #3 N starts in a row with the same churn without a hang (N from the rate found), on the Mac VMs' private PipeWire
 <!-- AC:END -->
 
@@ -39,4 +40,16 @@ AC #1, the cause shown:
 - So the guess holds, with one correction: it is libc's clone() through ForkWithFlags, not a raw syscall.
 
 What a user needs to hit it: another thread of OST allocating at the moment of that check, early in the start. Under the churn (Qt Multimedia's device list and OST's own audio and camera threads busy with every device change) it came 5 of 281 (spin1202u) and 2 of 124 (spin1215); 13,854 starts without device churn had none. For a person: audio devices changing in OST's first seconds, for example OST started at sign-in while the sound server is still bringing up devices, a headset connecting, or a dock plugged in. Then OST's window never shows and the process stays until it is killed.
+
+Built so far (#1089, merged as 2ddcf1e1a): desktop/src/userns_check.c defines clone, and ost-desktop exports that one symbol, so WebEngine's call reaches it first. For exactly CLONE_NEWUSER | SIGCHLD with a function it runs glibc's fork() (malloc's locks reset in the child), then unshare(CLONE_NEWUSER) in the child. A refusal comes back as clone's own: -1 with the same errno, passed through a pipe. Every other clone goes on unchanged. The test harness's OST_USERNS_CHECK=clone switches it off; release builds don't hold the variable's name. docs/security/unsafe-audit.md has it as item 17 with its own section.
+
+#2, the tests (tools/ci/userns-fork-test.sh, CI job "WebEngine's user-namespace check can't hang on malloc's lock", step "The clone child hangs, OST's doesn't, a refusal reads the same"):
+- "plain clone, 2000 rounds": the reproducer (tools/ci/userns-fork-test.c: a shared library calls clone as WebEngine does while four threads allocate in one arena) hangs, exit 1. On the laptop it hung at round 1 to 4 in 45 of 45 runs, on 8, 2 and 1 cores.
+- "OST's clone, 20000 rounds": clean.
+- "OST's clone with the harness switch off, 3 rounds", then "the harness switch to clone, 2000 rounds": hangs again.
+- "plain clone, user namespaces refused" and "OST's clone, user namespaces refused" (a seccomp filter): both -1 with errno 1 (EPERM), so Chromium picks the same sandbox.
+- --binary (job "Harness QML is left out"): the release ost-desktop exports clone and nothing else of its own (Qt's template statics, GNU u and V, set aside; the check proven on made-up lists first), and doesn't hold OST_USERNS_CHECK.
+- The sandbox in force measured the same with and without the wrapper (2026-12-26, one start each unless said): WSL Ubuntu 24.04, renderer at user-namespace depth 3, seccomp 2; an Ubuntu 24.04 VM with AppArmor's restriction on (as installed), off, and with max_user_namespaces=0; two windowed starts on linuxlt (Hyprland/Wayland, sway Xwayland/xcb), depth 1. Fork handlers registered: only WebEngineCore, gnutls and p11-kit, all child-only and all before the check's fork. The check's time: about 8.5 ms on WSL either way; on the VM a median of 14.5 ms (wrapper) against 15.2 ms (clone) over 20 starts each; with namespaces forbidden 16 ms against 12 us.
+
+#3 stays open: s1215h, linuxlt 2026-12-27 08:50-10:50 UTC, up to 300 starts with the same churn on build e062f05c (#1089's head be84c8c57), then its numbers here.
 <!-- SECTION:NOTES:END -->
