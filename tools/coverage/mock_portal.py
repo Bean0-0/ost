@@ -18,6 +18,10 @@ that may use the camera.
   second Register, or a Register after a Camera call, fails ("Connection
   already associated with an application ID"). The ID must be OST's
   (APP_ID); another fails the call.
+- The Secret portal (org.freedesktop.portal.Secret, version 1):
+  RetrieveSecret writes the app's secret (here 64 bytes, 0 to 63) to the
+  file descriptor it's given and answers 0. It asks for no registration: a
+  sandboxed app, which it is for, has none.
 - With OST_MOCK_PORTAL_REQUIRE_REGISTRATION=1 in its environment, the
   Camera calls are refused (org.freedesktop.portal.Error.NotAllowed) on a
   connection that hasn't registered OST's ID, so a missing registration
@@ -39,6 +43,7 @@ PATH = "/org/freedesktop/portal/desktop"
 CAMERA = "org.freedesktop.portal.Camera"
 REQUEST = "org.freedesktop.portal.Request"
 REGISTRY = "org.freedesktop.host.portal.Registry"
+SECRET = "org.freedesktop.portal.Secret"
 # OST's app ID (src/calling/global_shortcuts.rs APP_ID, its .desktop file).
 APP_ID = "io.github.RandyNorthrup.ost"
 REQUIRE_REGISTRATION = os.environ.get("OST_MOCK_PORTAL_REQUIRE_REGISTRATION") == "1"
@@ -86,17 +91,28 @@ class Portal(dbus.service.Object):
     @dbus.service.method(CAMERA, in_signature="a{sv}", out_signature="o", sender_keyword="sender")
     def AccessCamera(self, options, sender=None):  # noqa: N802
         self.portal_call(sender)
+        return self.respond(sender, options)
+
+    def respond(self, sender, options):
+        """A Request at the caller's path for options' handle_token,
+        answered with 0 shortly after the reply."""
         token = str(options.get("handle_token", "ost"))
         path = f"{PATH}/request/{sender[1:].replace('.', '_')}/{token}"
         request = Request(self.bus, path)
         self.requests.append(request)
 
-        def respond():
+        def answer():
             request.Response(dbus.UInt32(0), dbus.Dictionary({}, signature="sv"))
             return False
 
-        GLib.timeout_add(50, respond)
+        GLib.timeout_add(50, answer)
         return dbus.ObjectPath(path)
+
+    @dbus.service.method(SECRET, in_signature="ha{sv}", out_signature="o", sender_keyword="sender")
+    def RetrieveSecret(self, fd, options, sender=None):  # noqa: N802
+        with os.fdopen(fd.take(), "wb") as secret:
+            secret.write(bytes(range(64)))
+        return self.respond(sender, options)
 
     @dbus.service.method(CAMERA, in_signature="a{sv}", out_signature="h", sender_keyword="sender")
     def OpenPipeWireRemote(self, options, sender=None):  # noqa: N802
@@ -115,7 +131,7 @@ class Portal(dbus.service.Object):
     def GetAll(self, interface):  # noqa: N802
         if interface == CAMERA:
             return {"IsCameraPresent": dbus.Boolean(True), "version": dbus.UInt32(1)}
-        if interface == REGISTRY:
+        if interface in (REGISTRY, SECRET):
             return {"version": dbus.UInt32(1)}
         raise refused("org.freedesktop.DBus.Error.UnknownInterface", f"no interface {interface}")
 
