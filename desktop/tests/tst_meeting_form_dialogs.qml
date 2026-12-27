@@ -284,7 +284,12 @@ Item {
                                                    && it.Accessible.role !== Accessible.RadioButton && !elsewhere(data.id, it))
                 compare(unpressed.map(name), [], data.id + ": stops with no clicked() and no pressedElsewhere entry")
                 // (A radio group: the radios of one parent, one of them reached.)
-                const lone = all.filter(it => it.Accessible.role !== Accessible.RadioButton)
+                // (A RovingRow: what it holds, one of them reached.)
+                const rowOf = it => { for (let p = it.parent; p; p = p.parent) if (p.homeEnd !== undefined && p.lastIndex !== undefined) return p; return null }
+                const lone = all.filter(it => it.Accessible.role !== Accessible.RadioButton && !rowOf(it))
+                const roving = []
+                for (const it of all) if (rowOf(it) && roving.indexOf(rowOf(it)) < 0) roving.push(rowOf(it))
+                compare(roving.length, Table.groups.filter(g => g.dialog === data.id && g.roving && roving.length).length, data.id + ": a RovingRow not named in the table's groups")
                 const radioParents = []
                 for (const it of all)
                     if (it.Accessible.role === Accessible.RadioButton && radioParents.indexOf(it.parent) < 0)
@@ -300,6 +305,8 @@ Item {
                     compare(missed.map(name), [], data.id + ": " + (key === Qt.Key_Tab ? "Tab" : "Shift+Tab") + " misses buttons")
                     for (const p of radioParents)
                         verify(all.some(it => it.parent === p && reached(it)), data.id + ": no radio of a group reached")
+                    for (const p of roving)
+                        compare(all.filter(it => rowOf(it) === p && reached(it)).length, 1, data.id + ": one stop of a RovingRow")
                     compare(seen.filter(f => f.enabledState === false).map(name), [], data.id + ": a disabled button is a stop")
                 }
             } finally {

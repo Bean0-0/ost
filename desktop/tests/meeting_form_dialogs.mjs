@@ -29,10 +29,12 @@ export const pressedElsewhere = [
     { dialog: "newCategoryDialog", name: "^Favoriting", test: "tst_meeting_form_dialogs.qml test_new_category_star_and_colours_by_keyboard" }
 ];
 
-/// Groups that are one Tab stop with arrows inside (a radio group): at
-/// least one of each is reached. Each is named here; the test takes the
-/// radios (RadioButton) that share a parent as one group.
+/// Groups that are one Tab stop with arrows inside (a radio group, a
+/// RovingRow): at least one of each is reached. Each is named here; the test
+/// takes the radios (RadioButton) that share a parent as one group, and what
+/// a RovingRow holds as another.
 export const groups = [
+    { dialog: "recDialog", name: "the weekdays (RovingRow)", roving: true },
     { dialog: "recDialog", name: "the day choices of a month or year (RepeatChoiceList)" },
     { dialog: "newCategoryDialog", name: "the colours (OutlookNewCategory's swatches)" }
 ];

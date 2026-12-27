@@ -7,7 +7,8 @@ import "../qml" as Ost
 
 // Outlook's event page, its weekly repeat's day circles by keyboard
 // (TASK-0857.02): each switch makes a new recurrence, and the circles
-// stay, so the focus stays on the switched day and Tab goes on from it.
+// stay, so the focus stays on the switched day; the arrows go on from it,
+// and Tab leaves the days, one stop together (TASK-0857.01).
 // Offscreen (tools/ci/qml-tests.sh).
 Item {
     id: root
@@ -75,19 +76,20 @@ Item {
         function test_a_day_switched_by_space_keeps_the_focus() {
             const wed = circle("Wednesday")
             verify(wed, "Wednesday's circle")
-            compare(wed.activeFocusOnTab, true, "a Tab stop")
             wed.forceActiveFocus(Qt.TabFocusReason)
             keyClick(Qt.Key_Space)
             verify(form.recurrence.days.indexOf(3) >= 0, "Wednesday on")
             compare(focusedName(), "Wednesday", "the focus still there")
-            keyClick(Qt.Key_Tab)
-            compare(focusedName(), "Thursday", "Tab goes on from there")
+            keyClick(Qt.Key_Right)
+            compare(focusedName(), "Thursday", "Right goes on from there")
             keyClick(Qt.Key_Space)
             verify(form.recurrence.days.indexOf(4) >= 0, "Thursday on")
             compare(focusedName(), "Thursday", "the focus still on Thursday")
             keyClick(Qt.Key_Space)
             verify(form.recurrence.days.indexOf(4) < 0, "Thursday off again")
             compare(focusedName(), "Thursday", "and still there")
+            keyClick(Qt.Key_Tab)
+            verify(focusedName() && !focusedName().endsWith("day"), "Tab leaves the days, now on " + focusedName())
         }
     }
 }

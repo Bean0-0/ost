@@ -1396,6 +1396,11 @@ Item {
         walk(root)
         const inside = (it, o) => { for (var p = it; p; p = p.parent) if (p === o) return true; return false }
         const part = o => all.filter(it => inside(it, o))
+        // (Outlook's page: as it stands, the title strip, the command bar,
+        // the page, its pane. Qt's own Tab goes the same way there: every
+        // stop is activeFocusOnTab, and outerStart and outerEnd close the
+        // round.)
+        if (outlookPage) return all
         if (!fields.visible) {
             const own = [headerButtons, tabRow, bar, optionsPane]
             const page = all.filter(it => !own.some(o => inside(it, o)))
@@ -1437,8 +1442,8 @@ Item {
         // (Inside a page's item that isn't a stop: on from its place in
         // the page; past its ends, the stops either side of the page.)
         let from = -1
-        const own = [headerButtons, tabRow, bar, optionsPane]
-        if (at < 0 && f !== root && !fields.visible && !own.some(o => root.treeInside(f, o))) {
+        const own = outlookPage ? [] : [headerButtons, tabRow, bar, optionsPane]
+        if (at < 0 && f !== root && (outlookPage || !fields.visible) && !own.some(o => root.treeInside(f, o))) {
             const page = c.filter(x => !own.some(o => root.treeInside(x, o)))
             if (page.length && by > 0) {
                 const n = page.find(x => root.treeBefore(f, x))
@@ -1500,6 +1505,21 @@ Item {
         next.forceActiveFocus(Qt.TabFocusReason)
         root.showStop(next)
     }
+    /// Qt's Tab out of Outlook's page (outerStart, outerEnd). From inside
+    /// the form: round to its other end. From outside it (the app bar): in
+    /// at the start, or back in at its end.
+    function tabRound(by) {
+        const c = tabChain()
+        if (!c.length) { root.forceActiveFocus(Qt.TabFocusReason); return }
+        const first = focusWasInside ? by > 0 : by < 0
+        const n = !first ? c[c.length - 1] : focusWasInside ? c[0] : root.chainStart(c)
+        n.forceActiveFocus(Qt.TabFocusReason)
+        root.showStop(n)
+    }
+    /// Whether the keyboard was in the form before one of the two got it.
+    property bool focusWasInside: false
+    readonly property Item focusItem: root.Window.activeFocusItem
+    onFocusItemChanged: if (focusItem !== outerStart && focusItem !== outerEnd) focusWasInside = root.treeInside(focusItem, root)
     /// Where the chain starts from outside it: the title, else the open
     /// tab's own stop, else its first.
     function chainStart(c) {
@@ -1649,6 +1669,15 @@ Item {
 
     // (In Teams 26334's window: #1F1F1F in dark and high contrast.)
     Rectangle { anchors.fill: parent; color: root.outlookPage ? theme.pick("#FAFAFA", root.windowed ? "#1F1F1F" : "#141414", root.windowed ? "#1F1F1F" : "#000000") : theme.surface }
+
+    // Outlook's page: Qt's Tab past its first stop lands here, past its last
+    // on outerEnd (tabRound).
+    Item {
+        id: outerStart
+        activeFocusOnTab: root.outlookPage
+        Accessible.ignored: true
+        onActiveFocusChanged: if (activeFocus) root.tabRound(-1)
+    }
 
     // ── header ──────────────────────────────────────────────────────
     Item {
@@ -2478,7 +2507,7 @@ Item {
     // (tabFromPage). Before the pages, and after them (pageEnd).
     Item {
         id: pageStart
-        activeFocusOnTab: true  // focus-stop: hands the focus on at once
+        activeFocusOnTab: !root.outlookPage  // focus-stop: hands the focus on at once
         Accessible.ignored: true
         onActiveFocusChanged: if (activeFocus) root.tabFromPage(-1, pageStart)
     }
@@ -2845,6 +2874,7 @@ Item {
                     TextInput {
                         id: titleInput
                         property bool tabStop: true
+                        activeFocusOnTab: root.outlookPage
                         Accessible.focusable: true
                         Accessible.role: Accessible.EditableText
                         // (Outlook's form: in its title row, 16 px.)
@@ -3394,6 +3424,7 @@ Item {
                     TextInput {
                         id: locationInput
                         property bool tabStop: true
+                        activeFocusOnTab: root.outlookPage
                         Accessible.focusable: true
                         Accessible.role: Accessible.EditableText
                         // (Outlook's form: its location field, after
@@ -3534,6 +3565,7 @@ Item {
                     TextEdit {
                         id: editor
                         property bool tabStop: !editor.readOnly
+                        activeFocusOnTab: root.outlookPage && !editor.readOnly
                         Accessible.focusable: !editor.readOnly
                         // (Tab and Ctrl+Tab type a tab here, as Teams'
                         // meeting body does; Shift+Tab goes back. A chat's
@@ -3863,6 +3895,7 @@ Item {
                             TextInput {
                                 id: oPeople
                                 property bool tabStop: true
+                                activeFocusOnTab: root.outlookPage
                                 width: 120; height: 34
                                 verticalAlignment: TextInput.AlignVCenter
                                 font.family: theme.font; font.pixelSize: 14; color: theme.text
@@ -4110,7 +4143,7 @@ Item {
                         readonly property bool teams: !!root.event.join_url
                         readonly property bool live: root.outlookEdit && !teams
                         FluentIcon { x: 18; y: 10; name: "video-20"; size: 20; color: theme.textSecondary }
-                        OutlookSwitch { x: 64; y: 10; on: parent.teams || root.online && root.outlookEdit; enabledState: parent.live; onToggled: { root.online = !root.online; root.onlineExplicit = true; root.markDirty() } }
+                        OutlookSwitch { x: 64; y: 10; on: parent.teams || root.online && root.outlookEdit; enabledState: parent.live; accessible: teamsLabel.text; onToggled: { root.online = !root.online; root.onlineExplicit = true; root.markDirty() } }
                         Text { id: teamsLabel; x: 116; height: 40; verticalAlignment: Text.AlignVCenter; text: qsTr("Microsoft Teams meeting"); font.family: theme.font; font.pixelSize: 14; color: parent.live ? theme.text : theme.disabled }
                         FluentIcon {
                             id: facIcon
@@ -4520,7 +4553,7 @@ Item {
 
     Item {
         id: pageEnd
-        activeFocusOnTab: true  // focus-stop: hands the focus on at once
+        activeFocusOnTab: !root.outlookPage  // focus-stop: hands the focus on at once
         Accessible.ignored: true
         onActiveFocusChanged: if (activeFocus) root.tabFromPage(1, pageEnd)
     }
@@ -4579,6 +4612,7 @@ Item {
             HoverHandler { id: collapseHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.togglePane() }
             property bool tabStop: true
+            activeFocusOnTab: root.outlookPage
             Accessible.focusable: true
             Keys.onPressed: e => root.pressKey(e, () => root.togglePane())
             FocusRing { th: root.th }
@@ -4830,6 +4864,12 @@ Item {
                 }
             }
         }
+    }
+    Item {
+        id: outerEnd
+        activeFocusOnTab: root.outlookPage
+        Accessible.ignored: true
+        onActiveFocusChanged: if (activeFocus) root.tabRound(1)
     }
     readonly property var trackPeople: ((detail && detail.attendees) || event.attendees || [])
         // (Teams' channel event page lists who set the meeting up only as
