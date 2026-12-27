@@ -5182,7 +5182,11 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
         &["dlg.allowed", "dlg.domains"],
         NotMeeting("a channel's email settings"),
     ),
-    ("ChannelFiles.qml", &["trail"], NotMeeting("a folder trail")),
+    (
+        "ChannelFiles.qml",
+        &["trail", "uploadNames"],
+        NotMeeting("a folder trail, and the folders uploaded to"),
+    ),
     (
         "ChannelMeetingsPane.qml",
         &["pane.roster", "pane.organizer", "marked"],
@@ -5237,6 +5241,11 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
         "ChatList.qml",
         &["channelMenu.teamName"],
         NotMeeting("a team"),
+    ),
+    (
+        "ChatSharedTab.qml",
+        &["by"],
+        NotMeeting("your own id as a file dialog opens"),
     ),
     (
         "ChatWindow.qml",
@@ -5654,8 +5663,8 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
     ),
     (
         "PersonalFilesTab.qml",
-        &["conflictDialog.name"],
-        NotMeeting("a file"),
+        &["by", "conflictDialog.name"],
+        NotMeeting("your own id as a file dialog opens, and a file"),
     ),
     (
         "PersonalPeopleView.qml",
