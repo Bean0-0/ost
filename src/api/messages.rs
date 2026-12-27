@@ -4543,9 +4543,11 @@ fn sanitize_core(
     // was just seen: the <pre> right after it gets Teams' code block header
     // (CodeBlockEditorDeserializer, TASK-0711); a bare <pre> doesn't.
     let mut code_header = false;
+    let mut ends = super::TagEnds::default();
     while let Some(start) = rest.find('<') {
         out.push_str(&linkify(&rest[..start], !link_bare || in_link > 0));
-        let Some(end) = rest[start..].find('>') else {
+        // (A `>` in a quoted value doesn't end the tag: Codex on #978.)
+        let Some(end) = ends.end(&rest[start..]) else {
             out.push_str(&escape(&rest[start..]));
             return (out, pics);
         };
@@ -6000,8 +6002,9 @@ pub fn gif_picture_url(src: &str) -> Option<String> {
 fn message_media(html: &str) -> Vec<MessageMedia> {
     let mut out = Vec::new();
     let mut rest = html;
+    let mut ends = super::TagEnds::default();
     while let Some(i) = rest.find("<img") {
-        let end = rest[i..].find('>').map(|e| i + e).unwrap_or(rest.len());
+        let end = ends.end(&rest[i..]).map(|e| i + e).unwrap_or(rest.len());
         let tag = &rest[i..end];
         rest = &rest[end..];
         let Some((kind, src)) = media_kind(tag) else {
@@ -6039,8 +6042,9 @@ pub(crate) fn inline_images_of(html: &str) -> Vec<InlineImage> {
 fn inline_images(html: &str) -> Vec<InlineImage> {
     let mut out = Vec::new();
     let mut rest = html;
+    let mut ends = super::TagEnds::default();
     while let Some(i) = rest.find("<img") {
-        let end = rest[i..].find('>').map(|e| i + e).unwrap_or(rest.len());
+        let end = ends.end(&rest[i..]).map(|e| i + e).unwrap_or(rest.len());
         let tag = &rest[i..end];
         rest = &rest[end..];
         out.extend(inline_image(tag));
@@ -6092,8 +6096,9 @@ fn picture_as_text(tag: &str) -> String {
 fn inline_videos(html: &str) -> Vec<VideoClip> {
     let mut out = Vec::new();
     let mut rest = html;
+    let mut ends = super::TagEnds::default();
     while let Some(i) = rest.find("<video") {
-        let end = rest[i..].find('>').map(|e| i + e).unwrap_or(rest.len());
+        let end = ends.end(&rest[i..]).map(|e| i + e).unwrap_or(rest.len());
         let tag = &rest[i..end];
         rest = &rest[end..];
         if !attr(tag, "itemtype").is_some_and(|t| t.ends_with("schema.skype.com/AMSVideo")) {

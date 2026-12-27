@@ -313,17 +313,41 @@ fn an_edited_text_keeps_the_clip_above_it() {
     assert_eq!(b["amsreferences"], serde_json::json!(["0-wus-d10-abc"]));
 }
 
-/// A picture whose tag the sanitiser cut short (it ends a tag at its first
-/// `>`, so an attribute holding one is cut there): its kept tag isn't one
-/// whole `<img>`, so the edit is refused rather than sending it altered;
-/// with its stand-in removed, the edit goes.
+/// A `>` inside a picture's quoted alt doesn't cut its tag: the picture
+/// the box can't take is kept once, whole, and its edit sends the tag as it
+/// came, alt included (before the quote-aware reader it was cut at that
+/// `>` and its edit refused).
+#[test]
+fn a_greater_than_in_an_alt_keeps_the_picture_whole_for_its_edit() {
+    let tag = r#"<img src="https://example.invalid/p.png" alt="a > b">"#;
+    let m = serde_json::json!({"id": "1797900000041", "messagetype": "RichText/Html", "content": format!("<p>see {tag} end</p>"), "from": "https://x/contacts/8:orgid:me", "imdisplayname": "Me"});
+    let v = view_of(&m, "8:orgid:me", "Me").expect("shows");
+    let why = format!("{} | {:?}", v.edit_html, v.edit_media);
+    assert_eq!(v.edit_html.matches(KEPT_PIC_SRC).count(), 1, "{why}");
+    assert_eq!(v.edit_media.len(), 1, "{why}");
+    assert_eq!(v.edit_media[0].kind, "kept", "{why}");
+    assert_eq!(lost_pictures(&v.edit_html, &v.edit_media), 0, "{why}");
+    let (sent, _) = teams_html_with_media(&v.edit_html, &v.edit_media);
+    assert!(sent.contains(tag), "{why}: {sent}");
+    assert_eq!(sent.matches("<img").count(), 1, "{why}: {sent}");
+}
+
+/// A picture whose tag is still cut short (a quote never closed: the
+/// reader ends it at its first `>`, so the kept tag isn't one whole `<img>`):
+/// the edit is refused rather than sending it altered; with its stand-in
+/// removed, the edit goes.
 #[test]
 fn a_cut_picture_refuses_its_edit_until_its_stand_in_goes() {
-    let m = serde_json::json!({"id": "1797900000041", "messagetype": "RichText/Html", "content": r#"<p>see <img src="https://example.invalid/p.png" alt="a > b"> end</p>"#, "from": "https://x/contacts/8:orgid:me", "imdisplayname": "Me"});
+    let m = serde_json::json!({"id": "1797900000041", "messagetype": "RichText/Html", "content": r#"<p>see <img src="https://example.invalid/p.png" alt="a > b> end</p>"#, "from": "https://x/contacts/8:orgid:me", "imdisplayname": "Me"});
     let v = view_of(&m, "8:orgid:me", "Me").expect("shows");
     assert!(v.edit_html.contains(KEPT_PIC_SRC), "{}", v.edit_html);
     assert_eq!(v.edit_media[0].kind, "kept");
-    assert_eq!(lost_pictures(&v.edit_html, &v.edit_media), 1);
+    assert_eq!(
+        lost_pictures(&v.edit_html, &v.edit_media),
+        1,
+        "{:?}",
+        v.edit_media
+    );
     let at = v.edit_html.find("<img").unwrap();
     let end = at + v.edit_html[at..].find('>').unwrap() + 1;
     let without = format!("{}{}", &v.edit_html[..at], &v.edit_html[end..]);
@@ -392,4 +416,90 @@ fn a_kept_picture_stays_wherever_it_stands() {
             }
         }
     }
+}
+
+/// Reading a message's tags stays linear whatever is written: `<a=">"`
+/// over and over with no unquoted `>` after it (every `>` inside a closed
+/// quote, so no tag has a real end) is read about once per reader, not
+/// once per tag (coordinator on #978: 24 KB was 48 million steps a
+/// reader). Counted in bytes read, not time.
+#[test]
+fn reading_tags_is_linear_on_unclosed_quotes() {
+    let body = r#"<a=">""#.repeat(4000);
+    let content = format!("<p>x{body}");
+    let m = serde_json::json!({"id": "1794321304556", "messagetype": "RichText/Html", "content": content, "from": "https://x/contacts/8:orgid:me", "imdisplayname": "OST Test 1"});
+    super::super::TAG_END_STEPS.with(|n| n.set(0));
+    let _ = view_of(&m, "8:orgid:me", "OST Test 1");
+    let steps = super::super::TAG_END_STEPS.with(std::cell::Cell::get);
+    assert!(
+        steps < 40 * content.len() as u64,
+        "{steps} bytes read for {} bytes",
+        content.len()
+    );
+}
+
+/// A comment is never read as a quoted value: `<!-- a="x -->` ends at its
+/// own `>`, and the text after it shows.
+#[test]
+fn a_comment_with_a_quote_hides_nothing_after_it() {
+    let content = r#"<p>a <!-- b="x --> visible text " more</p>"#;
+    let m = serde_json::json!({"id": "1794321304556", "messagetype": "RichText/Html", "content": content, "from": "https://x/contacts/8:orgid:me", "imdisplayname": "OST Test 1"});
+    let v = view_of(&m, "8:orgid:me", "OST Test 1").expect("shows");
+    assert!(v.text.contains("visible text"), "{}", v.text);
+    assert!(v.text.contains("more"), "{}", v.text);
+    assert!(!v.text.contains("--"), "{}", v.text);
+}
+
+/// A `>` or a quote inside a picture's quoted attribute doesn't end its
+/// tag: a picture the box can't take is kept whole and sent back byte for
+/// byte, and a Teams picture with such an alt is still shown as a picture
+/// (Codex on #978).
+#[test]
+fn a_greater_than_in_a_quoted_value_keeps_the_tag_whole() {
+    assert_eq!(
+        super::super::TagEnds::default().end(r#"<img alt="a > b" src="x">"#),
+        Some(24)
+    );
+    assert_eq!(
+        super::super::TagEnds::default().end(r#"<img alt='say "hi" > ok' src="x">"#),
+        Some(32)
+    );
+    assert_eq!(super::super::TagEnds::default().end("<p don't>x"), Some(8));
+    assert_eq!(
+        super::super::TagEnds::default().end(r#"<img alt="never closed>x"#),
+        Some(22)
+    );
+    for tag in [
+        r#"<img src="../hostedContents/1/$value" alt="a > b" width="64" height="48">"#,
+        r#"<img src="https://example.invalid/p.png" alt='say "hi" > ok' width="64" height="48">"#,
+    ] {
+        let content = format!("<p>before {tag} after</p>");
+        let m = serde_json::json!({"id": "1794321304556", "messagetype": "RichText/Html", "content": content, "from": "https://x/contacts/8:orgid:me", "imdisplayname": "OST Test 1"});
+        let v = view_of(&m, "8:orgid:me", "OST Test 1").expect("shows");
+        let why = format!(
+            "{content}: {} | {:?} | {}",
+            v.edit_html, v.edit_media, v.html
+        );
+        assert!(
+            v.text.contains("before") && v.text.contains("after"),
+            "{why}"
+        );
+        assert!(!v.text.contains("width="), "{why}");
+        assert_eq!(v.edit_media.len(), 1, "{why}");
+        assert_eq!(v.edit_media[0].kind, "kept", "{why}");
+        assert_eq!(lost_pictures(&v.edit_html, &v.edit_media), 0, "{why}");
+        let (sent, _) = teams_html_with_media(&v.edit_html, &v.edit_media);
+        assert!(sent.contains(tag), "{why}: {sent}");
+        assert_eq!(sent.matches("<img").count(), 1, "{why}: {sent}");
+    }
+    // A Teams picture whose alt has a `>` before its id: shown and edited
+    // as the Teams picture it is.
+    let ams = r#"<img src="https://us-api.asm.skype.com/v1/objects/0-wus-d1-abc/views/imgo" alt="a > b" width="320" height="180" itemtype="http://schema.skype.com/AMSImage" itemid="0-wus-d1-abc">"#;
+    let m = serde_json::json!({"id": "1794321304556", "messagetype": "RichText/Html", "content": format!("<p>x {ams} y</p>"), "from": "https://x/contacts/8:orgid:me", "imdisplayname": "OST Test 1"});
+    let v = view_of(&m, "8:orgid:me", "OST Test 1").expect("shows");
+    assert_eq!(v.images.len(), 1, "{}", v.html);
+    assert_eq!(v.images[0].id, "0-wus-d1-abc");
+    assert!(!v.text.contains("itemid"), "{}", v.text);
+    assert_eq!(v.edit_media.len(), 1, "{:?}", v.edit_media);
+    assert_eq!(v.edit_media[0].kind, "image");
 }
