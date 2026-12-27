@@ -5293,6 +5293,7 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 131] = [
             "lastName",
             "dlg.pickMembers",
             "dlg.channelNames",
+            "customPage.names",
         ],
         NotMeeting("a new team and its members"),
     ),
