@@ -58,6 +58,7 @@ Measured (run 51508921864, 2026-12-24, first / second):
   - tarball: 40b99b8112fc…
 
 The limit: 150 stays (the comment says why) until five runs beside it give the slowest, then that plus 30.
+Built so far (#1112): all of it; the record was finished on this branch while the pull request's checks were green, and comes with the next backlog collection.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
