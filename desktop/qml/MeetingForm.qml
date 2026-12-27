@@ -926,7 +926,7 @@ Item {
             recurrenceStartSet: SeriesKept.flags(recurrence, recurrenceEdited).recurrenceStartSet,
             targetAudience: audience || 0,
             scope: seriesScoped ? scope : "",
-            online: channel || backend.personalAccount ? true : online,
+            online: channel || personalAccount ? true : online,
             channel: channel,
             recurrence: sentRecurrence(recurrence),
             showAs: showAs,
