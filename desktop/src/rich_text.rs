@@ -393,6 +393,7 @@ mod tests {
 
     unsafe extern "C" {
         fn ost_rich_blocks_to_html(blocks_json: *const core::ffi::c_char) -> RichOwned;
+        fn ost_rich_test_prepend_html(html: *const core::ffi::c_char) -> RichOwned;
         fn ost_rich_test_edit_steps(
             html: *const core::ffi::c_char,
             steps: *const core::ffi::c_char,
@@ -574,12 +575,41 @@ mod tests {
         assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
     }
 
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    /// A message given back in front of what was typed keeps its quotes, and
+    /// the typed text after it stays as it was: no quote, its own empty line
+    /// after its own table.
+    fn a_message_put_in_front_keeps_its_quotes_and_the_typed_text_its_own() {
+        const T: &str = "<table><tbody><tr><td><p>x</p></td></tr></tbody></table>";
+        const OWN: &str = "T<p>&nbsp;</p><p>mine</p>";
+        let mut wrong = Vec::new();
+        for given in [
+            "<blockquote><p>q</p></blockquote><p>end</p>",
+            "<p>a</p><blockquote><p>q1</p><p>q2</p></blockquote><p>b</p><blockquote><p>r</p></blockquote><p>end</p>",
+        ] {
+            let h = CString::new(given).unwrap();
+            // SAFETY: a NUL-terminated string; the result is freed by `take`.
+            let got = take(unsafe { ost_rich_test_prepend_html(h.as_ptr()) })
+                .to_string()
+                .replace(T, "T");
+            let given_part = got.strip_suffix(OWN).unwrap_or(&got);
+            let given_part = given_part
+                .strip_suffix("<p>&nbsp;</p>")
+                .unwrap_or(given_part);
+            if !got.ends_with(OWN) || given_part != given {
+                wrong.push(format!("{given}\n   -> {got}"));
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
     #[test]
     fn exported_code_blocks() {
         // One test (one thread) for everything needing Qt's GUI parts.
         formatting_commands();
         a_quote_stays_a_quote_however_often_it_is_edited();
         an_edited_quote_behaves_as_a_typed_one();
+        a_message_put_in_front_keeps_its_quotes_and_the_typed_text_its_own();
         // A code block right before a table: the table follows the code
         // (its first cell isn't also sent as a paragraph).
         let html = blocks_to_html(

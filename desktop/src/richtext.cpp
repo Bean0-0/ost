@@ -1903,6 +1903,26 @@ void ensureTestApp()
 }
 } // namespace
 
+// For src/rich_text.rs's tests: what was typed in the box (a one-cell table
+// holding "x", an empty line after it, then "mine"), with `html` put in front
+// of it as ComposeBox's insertHtmlAt(0, html) does (Qt's HTML import, then
+// "imported" over what it put in), exported as the message's HTML.
+extern "C" char *ost_rich_test_prepend_html(const char *html_utf8) noexcept
+{
+    ensureTestApp();
+    QTextDocument doc;
+    QTextCursor c(&doc);
+    c.insertTable(1, 1);
+    c.insertText(QStringLiteral("x"));
+    c.movePosition(QTextCursor::End);
+    c.insertBlock();
+    c.insertText(QStringLiteral("mine"));
+    const int before = doc.characterCount();
+    QTextCursor(&doc).insertHtml(QString::fromUtf8(html_utf8));
+    applyOp(&doc, 0, doc.characterCount() - before, QStringLiteral("imported"), QString());
+    return dup(documentHtml(&doc));
+}
+
 // For src/rich_text.rs's tests: `html` put in as an edit puts a message in
 // the box (Qt's HTML import, then "imported", as ComposeBox's setHtml), then
 // `steps` (';' between them) done as the box does them, and the document
