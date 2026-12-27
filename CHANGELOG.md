@@ -7,6 +7,75 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+## [0.6.12] - 2026-12-27
+
+A bug-fix release. In a chat opened in its own window, adding or removing
+people, leaving, and renaming the group changed the chat that was open in
+the main window instead. Everyone on 0.6.11 or earlier should upgrade.
+
+- **In a chat's own window, Add people, Remove, Leave, Name group chat and
+  Copy link now act on that chat.** In every release up to now they acted
+  on the chat open in the main window; people you added there could also
+  have received its history, if you chose to include it. If you added or
+  removed people, left or renamed a group from a chat's own window, look at
+  the people and the name of the chat that was open in the main window at
+  that time (TASK-1344).
+- **A file you pick goes to the chat it was picked for.** A file picked in a
+  chat's Shared tab, or in Teams free's Files tab while another upload was
+  running, went to another chat if you opened that one before answering the
+  file dialog. The Shared tab did this since 0.6.0, Teams free's Files tab
+  since 0.4.0. In the same way, a channel's upload went into the folder
+  open by then, and files for a message box into the other chat's box,
+  where you still saw them before sending (TASK-1344).
+- A dialog, picker or menu of a chat closes when another chat opens in its
+  place. Before, it stayed open, and its answer could go to the other chat
+  (TASK-1344).
+- **A Yes to a recording, and a click to unmute, count only for the call you
+  gave them in.** When another call took that call's place at the same
+  moment, they could go to the new one. Its recording could get a Yes you
+  hadn't given there, and the microphone, camera or screen share you had
+  asked for could then start in it. A click to unmute could open its
+  microphone. The click could do this in every release up to now, the Yes
+  since 0.5.0 (TASK-1200).
+- **Leaving a call you answered stops your microphone, camera and sharing
+  at once.** When your sign-in had to be renewed at that moment, they went
+  on until the renewal had come back (TASK-1328).
+- **A chat's drafts and scheduled messages stay with the account they
+  belong to.** When you signed out and another account signed in while OST
+  was still reading them, the first account's drafts could show in the
+  other one and be kept in its file of drafts (TASK-1327).
+- **A channel's notification no longer opens a window that loses what you
+  write.** With "Opening content" set to a new window, the window it opened
+  took your text and files, sent nothing and emptied its box. The
+  notification now opens the channel, and a box that can't send keeps what
+  you wrote and says why.
+- **After the desktop's message bus or its keyring was restarted, your
+  sign-in is saved again, and signing out removes it.** Before, both failed
+  until OST was started again, with a line in the log only (TASK-1331).
+- **After the system's message bus was restarted, OST follows your screen
+  lock and the network again.** Before, "Turn off my camera and mic when my
+  screen locks" did nothing until OST was started again (TASK-1306).
+- Flatpak: screen sharing, remote control, the camera and the global call
+  keys get the desktop's portal again after OST has read its sign-in. The
+  connection they share was lost with the one the sign-in was read on
+  (TASK-1325).
+- Meetings: after you changed your microphone in the lobby, the others
+  could miss your next change once you were let in. They saw you muted while
+  your microphone was on, or not muted while it was off. Now they see it as
+  it is (TASK-1320).
+- The icons on cards and the pictures in a message box are fetched by OST's
+  own checked download now; Qt opens no network connection for them. With
+  that, CVE-2026-120664 in the OpenSSL that the AppImage and tarball carry
+  no longer affects OST (0.6.10's known issue).
+- High contrast: OST's own notifications can be read: the sender, the text
+  and the buttons are white on a black card with a white edge, as in Teams.
+  They were white on white (TASK-1309).
+- High contrast: "Give control" and "Take control" can be read when someone
+  asks for control of your screen or has it; they were white on light blue
+  (TASK-1309).
+- A notification's quick reactions say which one each is to a screen reader
+  ("Like emoji"), not "React with undefined" (TASK-1310).
+
 ## [0.6.11] - 2026-12-27
 
 A bug-fix release. In some calls OST didn't notice that a recording had
