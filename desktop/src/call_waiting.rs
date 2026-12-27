@@ -2473,6 +2473,59 @@ mod tests {
         assert_eq!(answer.matches("_op(").count(), 1, "sent a second way");
     }
 
+    // TASK-1200: a camera click asks the consent only of the call it was
+    // made in. Another call shown by the time it has the lock is neither
+    // turned nor asked, and the question waits on that call still being
+    // shown (Codex on #1139).
+    #[test]
+    fn a_camera_click_asks_only_the_call_it_was_for() {
+        use super::super::{CameraClick, camera_click};
+        let _server = teams_cli::test_support::MockServer::start();
+        let mut slot = CallSlot::default();
+        assert_eq!(camera_click(&mut slot, true, None), CameraClick::NoCall);
+        let mut placed = teams_cli::calling::outgoing::test_call::call();
+        let id = placed.call_id().to_string();
+        placed.apply_recording_consent(&recording_asks());
+        assert!(placed.recording_consent_required());
+        slot.outgoing = Some(placed);
+        assert_eq!(camera_click(&mut slot, true, Some(&id)), CameraClick::Ask);
+        assert_eq!(
+            camera_click(&mut slot, true, Some("another-call")),
+            CameraClick::CallChanged,
+            "another call's consent asked for this click"
+        );
+        // Turning it off is never held back.
+        assert_eq!(camera_click(&mut slot, false, Some(&id)), CameraClick::Turn);
+        // An answered call whose consent isn't asked: turned.
+        let mut slot = CallSlot {
+            active: Some(invited(false)),
+            ..Default::default()
+        };
+        assert_eq!(camera_click(&mut slot, true, None), CameraClick::Turn);
+        // The questions put once the lock is let go: only while the call
+        // they were asked for is still shown.
+        let calling = include_str!("backend_calling.rs");
+        let camera = &calling[calling.find("    pub fn toggle_camera(").unwrap()..];
+        let camera = &camera[..camera.find("\n    }\n").unwrap()];
+        let ask = &camera[camera.find("CameraClick::Ask => {").unwrap()..];
+        let ask = &ask[..ask.find("return;").unwrap()];
+        assert!(
+            ask.find("if call_generation() == generation {").unwrap()
+                < ask.find("ask_recording_consent(\"camera\")").unwrap(),
+            "the camera's question goes to whatever call is shown"
+        );
+        let mute = &calling[calling.find("    fn mute_to(").unwrap()..];
+        let mute = &mute[..mute.find("\n    }\n").unwrap()];
+        let held = &mute[mute
+            .find("unmute held back: recording consent asked")
+            .unwrap()..];
+        assert!(
+            held.find("if call_generation() == generation {").unwrap()
+                < held.find("ask_recording_consent(\"mic\")").unwrap(),
+            "the mic's question goes to whatever call is shown"
+        );
+    }
+
     // TASK-1200: the camera and sharing ask the call's own consent under the
     // slot's lock before they start: a turn on in the window's one hop, a
     // start that waited for the lock while the meeting began asking, or a
@@ -2490,7 +2543,7 @@ mod tests {
         let camera = &calling[calling.find("    pub fn toggle_camera(").unwrap()..];
         let camera = &camera[..camera.find("\n    }\n").unwrap()];
         let check = camera
-            .find("if on && consent_blocks(slot) {")
+            .find("match camera_click(slot, on, expected.as_deref()) {")
             .expect("toggle_camera doesn't check the call's consent under the lock");
         assert!(
             camera

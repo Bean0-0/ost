@@ -5135,6 +5135,35 @@ fn consent_blocks(slot: &CallSlot) -> bool {
             .is_some_and(|c| c.recording_consent_required())
 }
 
+/// What a camera click does under the slot's lock.
+#[derive(Debug, PartialEq)]
+enum CameraClick {
+    /// No call to turn it on.
+    NoCall,
+    /// Another call is shown by now (the click waited for the lock): it is
+    /// neither turned nor asked (Codex on #1139).
+    CallChanged,
+    /// The call's recording consent is asked (TASK-1200): nothing starts,
+    /// and the question is put.
+    Ask,
+    Turn,
+}
+
+/// A camera click for the call `expected` (turning it on when `on`), as
+/// the slot now stands: that call is checked first, then its consent.
+fn camera_click(slot: &mut CallSlot, on: bool, expected: Option<&str>) -> CameraClick {
+    match MediaCall::of(slot) {
+        None => return CameraClick::NoCall,
+        Some(call) if !is_expected(&call, expected) => return CameraClick::CallChanged,
+        Some(_) => {}
+    }
+    if on && consent_blocks(slot) {
+        CameraClick::Ask
+    } else {
+        CameraClick::Turn
+    }
+}
+
 /// The call the window shows (as [`MediaCall::of`] picks it: answered,
 /// else placed), from its mirror of the slot: what a click is for. Its
 /// action is dropped if, by the time it's prepared, the call shown is

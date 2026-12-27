@@ -7906,29 +7906,40 @@ impl qobject::CallBackend {
                         }
                     });
                 };
-                // The call's own consent, under the lock (TASK-1200): a
-                // turn on that came before the window heard the meeting
-                // ask (one queue hop), or that waited for the lock while
-                // it began asking, starts nothing and asks.
-                if on && consent_blocks(slot) {
-                    tracing::info!("camera held back: recording consent asked");
-                    let _ = qt.queue(move |mut this| {
-                        if latest() {
-                            calling::set_call_camera_pending(false);
-                        }
-                        this.as_mut().ask_recording_consent("camera");
-                    });
-                    return;
+                // The call it's for first, then that call's own consent,
+                // under the lock (TASK-1200): a turn on that came before
+                // the window heard the meeting ask (one queue hop), or that
+                // waited for the lock while it began asking, starts nothing
+                // and asks, only while that call is still shown (Codex on
+                // #1139).
+                match camera_click(slot, on, expected.as_deref()) {
+                    CameraClick::NoCall => {
+                        gone(&qt);
+                        return;
+                    }
+                    CameraClick::CallChanged => {
+                        tracing::info!("camera: the call changed; not turned");
+                        gone(&qt);
+                        return;
+                    }
+                    CameraClick::Ask => {
+                        tracing::info!("camera held back: recording consent asked");
+                        let _ = qt.queue(move |mut this| {
+                            if latest() {
+                                calling::set_call_camera_pending(false);
+                            }
+                            if call_generation() == generation {
+                                this.as_mut().ask_recording_consent("camera");
+                            }
+                        });
+                        return;
+                    }
+                    CameraClick::Turn => {}
                 }
                 let Some(mut call) = MediaCall::of(slot) else {
                     gone(&qt);
                     return;
                 };
-                if !is_expected(&call, expected.as_deref()) {
-                    tracing::info!("camera: the call changed; not turned");
-                    gone(&qt);
-                    return;
-                }
                 // As Teams does, the camera line sends only while the
                 // camera is on: turning it on is offered first (it starts
                 // once answered, in reoffer_reply); turning it off stops
@@ -8063,6 +8074,8 @@ impl qobject::CallBackend {
             return;
         }
         let qt = self.qt_thread();
+        // The call it's for: its question only while it's still shown.
+        let generation = call_generation();
         self.as_mut().rust_mut().unmute_pending = None;
         let turn = MUTE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
         runtime().spawn(async move {
@@ -8080,9 +8093,11 @@ impl qobject::CallBackend {
             if !muted && consent_blocks(&slot) {
                 tracing::info!("unmute held back: recording consent asked");
                 window_shows_muted(true);
-                let _ = qt.queue(|mut this| {
+                let _ = qt.queue(move |mut this| {
                     calling::set_call_muted_shown(true);
-                    this.as_mut().ask_recording_consent("mic");
+                    if call_generation() == generation {
+                        this.as_mut().ask_recording_consent("mic");
+                    }
                 });
                 return;
             }
