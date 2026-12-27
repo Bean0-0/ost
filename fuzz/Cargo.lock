@@ -5038,6 +5038,7 @@ dependencies = [
  "keyring-core",
  "secret-service",
  "zbus",
+ "zruntime",
 ]
 
 [[package]]

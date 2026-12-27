@@ -2168,3 +2168,7 @@ mod storage_tests {
 #[cfg(test)]
 #[path = "config_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "keyring_restart_tests.rs"]
+mod restart_tests;
