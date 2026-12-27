@@ -3581,7 +3581,7 @@ Window {
             // set: said in the main window's calendar, TASK-1091.)
             if (to === "none") { if (CalPlace.outlivesWindow(op, result) && window.calendarView) window.calendarView.noteOptionsNotSet(JSON.parse(result)); return }
             // (Not made yet: nothing of it waits for an answer.)
-            if (window.calendarView) window.calendarView.actionDone(op, result, error)
+            if (window.calendarView) window.calendarView.actionDone(op, result, error, CalPlace.pageOf(from))
         }
     }
     // Teams for personal use's failed call (teams.live.com, 2026-11-29): the
@@ -3715,7 +3715,7 @@ Window {
                 teams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
                 people: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
                 me: ({ name: backend.userName, mail: backend.userMail, mri: backend.userMri })
-                onCalendarAction: (op, args) => calendarBackend.calendarAction(op, args)
+                onCalendarAction: (op, args) => calendarBackend.calendarAction(op, CalPlace.tag(args, ""))
                 keptRepeatSource: calendarBackend
                 onSearchPeople: q => chatBackend.searchPeople(q)
                 // Join with an ID: Teams' meeting link for the ID and passcode.

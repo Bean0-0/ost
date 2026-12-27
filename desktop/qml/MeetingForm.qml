@@ -10,6 +10,8 @@ import "html_attr.mjs" as HtmlAttr
 import "command_bar.mjs" as CommandBar
 import "series_kept.mjs" as SeriesKept
 import "new_meeting_options.mjs" as PaneOptions
+import "calendar_place.mjs" as CalPlace
+import "close_popups.mjs" as ClosePopups
 
 // Teams' own scheduling form ("calv2": New meeting, a channel meeting, the
 // organizer's meeting details) and the attendee's event page, measured in
@@ -615,7 +617,27 @@ Item {
     function markDirty() { if (!loading) dirty = true }
 
     // ── opening ─────────────────────────────────────────────────────
+    /// The page shown, by number: another each time one opens or closes.
+    /// What it asks for carries it, and only its own page takes the answer
+    /// (calendar_place.mjs, TASK-1358).
+    property int page: CalPlace.newToken()
+    /// What it's called where its answer is told once it's gone.
+    readonly property string called: titleInput.text.trim() || event.subject || qsTr("(No title)")
+    /// What can be open over it, besides those declared right in it.
+    readonly property var morePopups: [tabMoreMenu, addedTabMenu, addedTabChevronMenu, obAnswerMenu, obRespMoreMenu, pageCancelMenu2, obShareMenu, obShowAsMenu,
+        obReminderMenu, obCatsMenu, obPrivateMenu, obMoreMenu, pageCancelMenu, showAsMenu, newReminderMenu, categoryMenu, newPrivateMenu, calPickMenu, startDate, endDate,
+        repeatMenu, styleMenu, charmPop, respMenu2, reschedWhy, locMenu, timePanel, bodyLoopCard, attachMenu, formPane, trackMoreMenu,
+        acceptPop, presentersDrop, lobbyDrop, recordDrop, meetingChatDrop]
+    /// The page is another's now, or closed: what was open over it closes,
+    /// the system's dialogs too, so none of it answers for the next one.
+    function turnPage() {
+        page = CalPlace.newToken()
+        optionsWanted = false
+        ClosePopups.closePopups(root)
+        for (const d of [pictureDialog, attachDialog, uploadFileDialog]) d.close()
+    }
     function reset() {
+        turnPage()
         loading = true
         editingId = ""; required = []; optional = []; showOptional = false; targetCalendar = ""; peopleKnown = true
         allDay = false; recurrence = null; location = ""; online = true
@@ -953,7 +975,7 @@ Item {
         // not sent, and the details are asked for again. A channel meeting
         // without its iCalUId goes out with the whole text.)
         if (existing && !bodyKnown && (bodyHtml() || channel && !event.ical_uid)) {
-            backend.showToast(qsTr("This event's details couldn't be read, so nothing was changed. Try again in a moment."), "error")
+            sayError(qsTr("This event's details couldn't be read, so nothing was changed. Try again in a moment."))
             calendarCall("detail", { calendar: event.calendar_id || "" })
             return
         }
@@ -985,6 +1007,8 @@ Item {
     // edge 25 in; OK has the focus.
     Popup {
         id: discardDialog
+        property int asker: 0
+        onAboutToShow: asker = root.page
         parent: Overlay.overlay
         modal: true; dim: true; focus: true
         x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2)
@@ -999,7 +1023,7 @@ Item {
             Row {
                 anchors.right: parent.right; anchors.rightMargin: 25; y: 117
                 spacing: 8
-                FormButton { id: discardOk; width: 96; tabbable: true; label: qsTr("OK"); primary: true; onClicked: { discardDialog.close(); root.closed() } }
+                FormButton { id: discardOk; width: 96; tabbable: true; label: qsTr("OK"); primary: true; onClicked: root.answered(discardDialog, () => root.closed()) }
                 FormButton { width: 96; tabbable: true; label: qsTr("Cancel"); onClicked: discardDialog.close() }
             }
             Accessible.role: Accessible.Dialog
@@ -3151,10 +3175,10 @@ Item {
                                     header: Component { Text { leftPadding: 8; topPadding: 6; bottomPadding: 6; text: qsTr("Attach from"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textStrong } }
                                     items: [{ label: qsTr("Browse this computer"), icon: "folder-20" }, { label: qsTr("OneDrive"), icon: "onedrive-color" },
                                             { label: qsTr("Upload and share"), icon: "cloud-arrow-up-20" }]
-                                    onPicked: i => { if (i === 0) attachDialog.open(); else if (i === 1) root.pickOneDrive(); else uploadFileDialog.open() }
+                                    onPicked: i => { if (i === 0) attachDialog.start(); else if (i === 1) root.pickOneDrive(); else uploadFileDialog.start() }
                                 }
                             }
-                            OutlookToolButton { icon: "image-20"; tip: qsTr("Insert pictures inline"); onClicked: pictureDialog.open() }
+                            OutlookToolButton { icon: "image-20"; tip: qsTr("Insert pictures inline"); onClicked: pictureDialog.start() }
                             OutlookToolButton { icon: "sticker-20"; glyph: 22; iconColor: theme.brand; checked: root.sidePane === "graphics"; tip: qsTr("Insert emoji, images and stickers."); onClicked: root.sidePane = root.sidePane === "graphics" ? "" : "graphics" }
                             OutlookToolButton { icon: "text-edit-style-20"; checked: root.formatOpen; tip: qsTr("Show formatting options"); onClicked: root.formatOpen = !root.formatOpen }
                             OutlookToolButton { icon: "text-proofing-tools-20"; tip: qsTr("Editor"); onClicked: editorSettings.open() }
@@ -3407,6 +3431,7 @@ Item {
             // present, Record and transcribe automatically, Meeting chat.
             Text { visible: root.virtualAppointment && root.vaOptionsSettable; text: qsTr("Who can present"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
             PaneDropdown {
+                id: presentersDrop
                 visible: root.virtualAppointment && root.vaOptionsSettable
                 value: root.vaPresenters
                 options: [["Only organizers and co-organizers", qsTr("Only organizers and co-organizers")], ["Specific people", qsTr("Specific people")], ["People in my org and guests", qsTr("People in my org and guests")], ["Everyone", qsTr("Everyone")]]
@@ -3446,6 +3471,7 @@ Item {
             Item { visible: root.virtualAppointment && root.vaOptionsSettable; width: 1; height: 12 }
             Text { visible: root.virtualAppointment && root.vaOptionsSettable; text: qsTr("Meeting chat"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
             PaneDropdown {
+                id: meetingChatDrop
                 visible: root.virtualAppointment && root.vaOptionsSettable
                 value: root.vaChat
                 options: [["On", qsTr("On", "calling:kar4y63pl")], ["In-meeting only", qsTr("In meeting only")], ["Off", qsTr("Off")]]
@@ -3916,6 +3942,8 @@ Item {
     // Set recurrence (600 wide).
     Popup {
         id: recDialog
+        property int asker: 0
+        onAboutToShow: asker = root.page
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
         modal: true; focus: true
@@ -4024,7 +4052,7 @@ Item {
                 anchors.right: parent.right
                 spacing: 8
                 FormButton { label: qsTr("Cancel"); onClicked: recDialog.close() }
-                FormButton { primary: true; label: qsTr("Save"); onClicked: { root.recurrence = recDialog.kept(); root.markDirty(); recDialog.close() } }
+                FormButton { primary: true; label: qsTr("Save"); onClicked: root.answered(recDialog, () => { root.recurrence = recDialog.kept(); root.markDirty() }) }
             }
         }
     }
@@ -4032,6 +4060,7 @@ Item {
     // Cancel meeting? (400 wide)
     Popup {
         id: cancelDialog
+        property int asker: 0
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
         modal: true; focus: true
@@ -4039,7 +4068,7 @@ Item {
         closePolicy: Popup.CloseOnEscape
         background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
-        onAboutToShow: cancelNote.text = ""
+        onAboutToShow: { asker = root.page; cancelNote.text = "" }
         contentItem: Column {
             spacing: 16
             Item {
@@ -4058,7 +4087,7 @@ Item {
             Row {
                 anchors.right: parent.right
                 // (A series' page: the event or the series it's editing.)
-                FormButton { primary: true; wide: true; label: qsTr("Cancel meeting"); onClicked: { root.cancelMeeting(cancelNote.text.trim(), root.seriesScoped ? root.scope : ""); cancelDialog.close() } }
+                FormButton { primary: true; wide: true; label: qsTr("Cancel meeting"); onClicked: root.answered(cancelDialog, () => root.cancelMeeting(cancelNote.text.trim(), root.seriesScoped ? root.scope : "")) }
             }
         }
     }
@@ -4075,6 +4104,8 @@ Item {
     // was forwarded."; Forward (primary, 32 tall) at the right 26 under it.
     Popup {
         id: forwardDialog
+        property int asker: 0
+        onAboutToShow: asker = root.page
         property var people: []
         property bool needSomeone: false
         function openFor() { people = []; needSomeone = false; forwardNote.text = ""; forwardInput.text = ""; open() }
@@ -4087,8 +4118,7 @@ Item {
         }
         function send() {
             if (!people.length) { needSomeone = true; return }
-            root.forwardMeeting(people, forwardNote.text.trim())
-            close()
+            root.answered(forwardDialog, () => root.forwardMeeting(forwardDialog.people, forwardNote.text.trim()))
         }
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
@@ -4239,6 +4269,7 @@ Item {
     function openCancel(scope) { cancelScope = scope; outlookCancel.open() }
     Popup {
         id: outlookCancel
+        property int asker: 0
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
         modal: true; focus: true
@@ -4246,7 +4277,7 @@ Item {
         closePolicy: Popup.CloseOnEscape
         background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
-        onAboutToShow: ocNote.text = ""
+        onAboutToShow: { asker = root.page; ocNote.text = "" }
         onOpened: ocNote.forceActiveFocus()
         contentItem: Item {
             implicitHeight: ocButtons.y + 32 + 8
@@ -4286,7 +4317,7 @@ Item {
             Row {
                 id: ocButtons
                 anchors.right: parent.right; y: ocBox.y + ocBox.height + 8; spacing: 12
-                OutlookButton { primary: true; icon: "send-20"; label: qsTr("Send"); onClicked: { root.cancelMeeting(ocNote.text.trim(), root.cancelScope); outlookCancel.close() } }
+                OutlookButton { primary: true; icon: "send-20"; label: qsTr("Send"); onClicked: root.answered(outlookCancel, () => root.cancelMeeting(ocNote.text.trim(), root.cancelScope)) }
                 OutlookButton { icon: "delete-20"; label: qsTr("Discard"); onClicked: outlookCancel.close() }
             }
         }
@@ -4321,6 +4352,8 @@ Item {
     // nothing).
     Popup {
         id: audienceDialog
+        property int asker: 0
+        onAboutToShow: asker = root.page
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
         modal: true; focus: true
@@ -4339,8 +4372,8 @@ Item {
             Item { width: 1; height: 16 }
             Row {
                 anchors.right: parent.right; spacing: 8
-                FormButton { primary: true; label: qsTr("Only added/removed attendees"); onClicked: { audienceDialog.close(); root.submit(root.form(true, 2)) } }
-                FormButton { label: qsTr("All attendees"); onClicked: { audienceDialog.close(); root.submit(root.form(true, 1)) } }
+                FormButton { primary: true; label: qsTr("Only added/removed attendees"); onClicked: root.answered(audienceDialog, () => root.submit(root.form(true, 2))) }
+                FormButton { label: qsTr("All attendees"); onClicked: root.answered(audienceDialog, () => root.submit(root.form(true, 1))) }
             }
         }
     }
@@ -4349,6 +4382,8 @@ Item {
     // Cancel; measured on winpc 2026-11-23).
     Popup {
         id: editSeriesDialog
+        property int asker: 0
+        onAboutToShow: asker = root.page
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
         modal: true; focus: true
@@ -4367,7 +4402,7 @@ Item {
             Item { width: 1; height: 16 }
             Row {
                 anchors.right: parent.right; spacing: 8
-                FormButton { primary: true; label: qsTr("Save"); onClicked: { editSeriesDialog.close(); root.sendNow() } }
+                FormButton { primary: true; label: qsTr("Save"); onClicked: root.answered(editSeriesDialog, () => root.sendNow()) }
                 FormButton { label: qsTr("Cancel"); onClicked: editSeriesDialog.close() }
             }
         }
@@ -4376,6 +4411,8 @@ Item {
     // RSVP to <title> with note (600 wide).
     Popup {
         id: rsvpDialog
+        property int asker: 0
+        onAboutToShow: asker = root.page
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
         modal: true; focus: true
@@ -4417,7 +4454,7 @@ Item {
             Row {
                 anchors.right: parent.right
                 spacing: 8
-                FormButton { primary: true; label: qsTr("Confirm"); enabledState: rsvpDialog.response.length > 0; onClicked: { root.respond(rsvpDialog.response, true, rsvpNote.text.trim(), false); rsvpDialog.close() } }
+                FormButton { primary: true; label: qsTr("Confirm"); enabledState: rsvpDialog.response.length > 0; onClicked: root.answered(rsvpDialog, () => root.respond(rsvpDialog.response, true, rsvpNote.text.trim(), false)) }
                 FormButton { label: qsTr("Cancel"); onClicked: rsvpDialog.close() }
             }
         }
@@ -4857,51 +4894,77 @@ Item {
         id: pictureDialog
         title: qsTr("Insert pictures inline")
         nameFilters: [qsTr("Images (*.png *.jpg *.jpeg *.gif *.bmp)")]
+        property int asker: 0
+        function start() { asker = root.page; open() }
         // Shown from OST's own copy: rich text reads local pictures only
         // from OST's folders (TASK-0583).
         onAccepted: {
+            if (!root.stillFor(asker)) return
             const copied = chatBackend.composePictureCopy(root.localPath(selectedFile))
             if (!copied) return
             editor.insert(editor.cursorPosition, "<img src=\"" + theme.esc("file://" + JSON.parse(copied).path) + "\" />")
             root.markDirty()
         }
     }
+    /// The page the system's dialog was opened for is still here (it closes
+    /// with its page: one that answers all the same is told).
+    function stillFor(asker, why) {
+        if (asker === page) return true
+        sayError(why || qsTr("Couldn't attach the file. Please try again."))
+        return false
+    }
+    function sayError(text) { backend.showToast(text, "error") }
+    /// A dialog's answer, for the page it was opened over (its `asker`) and
+    /// no other: it closes, then does what it asked about.
+    function answered(ask, act) { ask.close(); if (isFor(ask)) act() }
+    function isFor(ask) { return stillFor(ask.asker, qsTr("Another meeting is open now, so nothing was changed.")) }
     function localPath(url) { return decodeURIComponent(String(url).replace(/^file:\/\//, "")) }
     // Attach ▸ Browse this computer: the file goes to the event at once
     // (Outlook's CreateAttachmentFromLocalFile).
     FileDialog {
         id: attachDialog
         title: qsTr("Browse this computer")
-        onAccepted: root.calendarCall("attachFile", { path: root.localPath(selectedFile) })
+        property int asker: 0
+        function start() { asker = root.page; open() }
+        onAccepted: if (root.stillFor(asker)) root.calendarCall("attachFile", { path: root.localPath(selectedFile) })
     }
     // Attach ▸ Upload and share: the file, then "Upload to" (OneDrive ▸
     // Attachments), then its link in the body.
     FileDialog {
         id: uploadFileDialog
         title: qsTr("Upload and share")
-        onAccepted: uploadTo.openFor(root.localPath(selectedFile))
+        property int asker: 0
+        function start() { asker = root.page; open() }
+        onAccepted: if (root.stillFor(asker)) uploadTo.openFor(root.localPath(selectedFile))
     }
     // "Upload to" (Outlook's, with Change location: OutlookUploadTo).
     OutlookUploadTo {
         id: uploadTo
+        property int asker: 0
+        onAboutToShow: asker = root.page
         form: root
-        onUpload: (path, folderId) => root.calendarCall("uploadShare", { path: path, folderId: folderId })
+        onUpload: (path, folderId) => { if (root.isFor(uploadTo)) root.calendarCall("uploadShare", { path: path, folderId: folderId }) }
     }
     // Attach ▸ OneDrive: OneDrive's picker; Share link puts the file's link
     // in the body.
     CloudPicker {
         id: oneDrivePicker
+        property int asker: 0
+        onAboutToShow: asker = root.page
         single: true
         confirmLabel: qsTr("Share link")
         onAttached: files => {
             const f = files && files[0]
-            if (f) root.calendarCall("shareLink", { driveId: f.drive_id || "", itemId: f.id || "", name: f.name || "" })
+            if (f && root.isFor(oneDrivePicker)) root.calendarCall("shareLink", { driveId: f.drive_id || "", itemId: f.id || "", name: f.name || "" })
         }
     }
     // Options: Teams' Meeting options dialog for the event's meeting.
     MeetingOptionsDialog {
         id: meetingOptions
+        property int asker: 0
+        onAboutToShow: asker = root.page
         onApply: changes => {
+            if (!root.isFor(meetingOptions)) return
             if (root.personalMeeting && !root.existing) root.calendarCall("setPersonalMeetingOptions", { meeting: root.personalMeeting, changes: changes, draft: root.personalDraft })
             else root.calendarCall("setEventOptions", { joinUrl: root.event.join_url, changes: changes })
         }
@@ -4926,15 +4989,20 @@ Item {
     // Reminder ▸ Add email reminder (Outlook's "Email reminder" dialog).
     OutlookEmailReminder {
         id: emailReminderDialog
+        property int asker: 0
+        onAboutToShow: asker = root.page
         meeting: root.hasInvitees
         eventStart: root.startAt
-        onSaved: list => { root.emailReminders = list; root.calendarCall("emailReminders", { reminders: list }) }
+        onSaved: list => { if (!root.isFor(emailReminderDialog)) return; root.emailReminders = list; root.calendarCall("emailReminders", { reminders: list }) }
     }
     // Categories ▸ New category (Outlook's "Create new category").
     OutlookNewCategory {
         id: newCategoryDialog
+        property int asker: 0
+        onAboutToShow: asker = root.page
         existing: (root.categories || []).map(c => c.name)
         onCreated: (name, color) => {
+            if (!root.isFor(newCategoryDialog)) return
             const l = root.eventCategories.concat([name])
             root.eventCategories = l
             root.calendarCall("newCategory", { name: name, color: color, categories: l })
@@ -5099,6 +5167,7 @@ Item {
     // weekday circles 43 apart from 239, Until and its date, Remove).
     component OutlookTimePanel: FluentSurface {
         id: otp
+        readonly property var morePopups: [everyMenu, unitMenu2, untilPicker, otpFields.count ? otpFields.itemAt(0) : null]
         depth: 16; radius: 4; color: theme.surface
         readonly property bool seriesForm: root.seriesScoped && root.scope !== "occurrence"
         readonly property real repeatY: seriesForm ? 91.67 : 141
@@ -5125,9 +5194,11 @@ Item {
         Item {
             width: otp.width; height: otp.fullHeight
         Repeater {
+            id: otpFields
             model: [[qsTr("Start date"), 16.67, 200.67], [qsTr("Start time"), 244.33, 120], [qsTr("End time"), 379.33, 120]]
             Item {
                 id: otpField
+                readonly property var morePopups: [otpDate]
                 required property var modelData
                 required property int index
                 x: modelData[1]; width: modelData[2]; height: 72

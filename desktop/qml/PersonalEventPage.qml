@@ -4,6 +4,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "html_text.mjs" as HtmlText
+import "calendar_place.mjs" as CalPlace
+import "close_popups.mjs" as ClosePopups
 import QtQuick.Controls.Basic
 
 // A personal account's meeting event page, as Teams for personal use draws
@@ -55,6 +57,16 @@ Item {
     /// (event_detail: body_html, attendees with mri and response).
     property var event: ({})
     property var detail: ({})
+    /// The page shown, by number: another with each event, and once it's
+    /// closed (closePersonal in CalendarView.qml). What it asks for
+    /// carries it, and only its own page takes the answer
+    /// (calendar_place.mjs, TASK-1358); what was open over it closes.
+    property int page: CalPlace.newToken()
+    readonly property string called: event.subject || qsTr("(No title)")
+    readonly property string eventId: event.id || ""
+    onEventIdChanged: turnPage()
+    function turnPage() { page = CalPlace.newToken(); optionsWanted = false; ClosePopups.closePopups(root) }
+    readonly property var morePopups: [dayField, startBox, endBox]
     property var me: ({})
     /// People search results for the attendees field ([{name, mail, mri}]).
     property var people: []
@@ -385,12 +397,12 @@ Item {
                     Row {
                         visible: root.editing
                         spacing: 8
-                        DatePickerField { width: 180; height: 32; date: root.fStart; format: "ddd MMM d yyyy"
+                        DatePickerField { id: dayField; width: 180; height: 32; date: root.fStart; format: "ddd MMM d yyyy"
                             onPicked: d => { const len = root.fEnd - root.fStart; root.fStart = root.withMinutes(d, root.minutesOf(root.fStart)); root.fEnd = new Date(root.fStart.getTime() + len); root.dirty = true } }
-                        TimeBox { visible: !root.fAllDay; value: root.minutesOf(root.fStart)
+                        TimeBox { id: startBox; visible: !root.fAllDay; value: root.minutesOf(root.fStart)
                             onPicked: m => { const len = root.fEnd - root.fStart; root.fStart = root.withMinutes(root.fStart, m); root.fEnd = new Date(root.fStart.getTime() + len); root.dirty = true } }
                         FluentIcon { visible: !root.fAllDay; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "arrow-right-20"; color: root.th.text }
-                        TimeBox { visible: !root.fAllDay; value: root.minutesOf(root.fEnd)
+                        TimeBox { id: endBox; visible: !root.fAllDay; value: root.minutesOf(root.fEnd)
                             // (The end keeps its own day.)
                             onPicked: m => { root.fEnd = root.withMinutes(root.fEnd, m); if (root.fEnd <= root.fStart) root.fEnd = new Date(root.fEnd.getTime() + 86400000); root.dirty = true } }
                         Row {
@@ -462,17 +474,17 @@ Item {
                         Item { width: 1; height: 12 }
                         Row {
                             spacing: 8
-                            Link { text: qsTr("Download Teams"); onClicked: backend.openExternal("https://www.microsoft.com/microsoft-teams/download-app") }
+                            Link { text: qsTr("Download Teams"); onClicked: root.openWeb("https://www.microsoft.com/microsoft-teams/download-app") }
                             Rectangle { width: 1; height: 16; anchors.verticalCenter: parent.verticalCenter; color: root.th.divider }
-                            Link { text: qsTr("Join on the web"); onClicked: backend.openExternal("https://www.microsoft.com/microsoft-teams/join-a-meeting") }
+                            Link { text: qsTr("Join on the web"); onClicked: root.openWeb("https://www.microsoft.com/microsoft-teams/join-a-meeting") }
                         }
                         Item { width: 1; height: 12 }
                         Row {
                             spacing: 8
-                            Link { text: qsTr("Learn More"); onClicked: backend.openExternal("https://support.microsoft.com/teams/free/meetings/join-a-meeting-in-microsoft-teams-free") }
+                            Link { text: qsTr("Learn More"); onClicked: root.openWeb("https://support.microsoft.com/teams/free/meetings/join-a-meeting-in-microsoft-teams-free") }
                             Rectangle { visible: root.meetingCode.length > 0; width: 1; height: 16; anchors.verticalCenter: parent.verticalCenter; color: root.th.divider }
                             Link { visible: root.meetingCode.length > 0; text: qsTr("Meeting options")
-                                onClicked: backend.openExternal("https://teams.live.com/meetingOptions/meetings/" + root.meetingCode + "/view") }
+                                onClicked: root.openWeb("https://teams.live.com/meetingOptions/meetings/" + root.meetingCode + "/view") }
                         }
                     }
                 }
@@ -521,9 +533,18 @@ Item {
         title: qsTr("Do you want to cancel this meeting?")
         body: qsTr("This will cancel the meeting for all participants.")
         confirmText: qsTr("Cancel meeting")
-        onConfirmed: root.cancelMeeting()
+        property int asker: 0
+        onAboutToShow: asker = root.page
+        onConfirmed: if (root.isFor(cancelAsk)) root.cancelMeeting()
     }
     function cancelAskForTest() { return cancelAsk }
+    function openWeb(url) { backend.openExternal(url) }
+    /// A dialog's answer is for the page it was opened over and no other.
+    function isFor(ask) {
+        if (ask.asker === page) return true
+        backend.showToast(qsTr("Another meeting is open now, so nothing was changed."), "error")
+        return false
+    }
     // Meeting options (Teams for personal use's dialog), for the event's
     // meeting by its join link.
     property bool optionsWanted: false
@@ -539,7 +560,9 @@ Item {
     }
     MeetingOptionsDialog {
         id: optionsDialog
-        onApply: changes => root.calendarCall("setPersonalMeetingOptions", { meeting: { links: { join: root.joinUrl } }, changes: changes })
+        property int asker: 0
+        onAboutToShow: asker = root.page
+        onApply: changes => { if (root.isFor(optionsDialog)) root.calendarCall("setPersonalMeetingOptions", { meeting: { links: { join: root.joinUrl } }, changes: changes }) }
         onUpgrade: root.upgradeRequested()
     }
     function shareDialogForTest() { return shareDialog }

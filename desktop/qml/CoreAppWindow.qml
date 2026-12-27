@@ -81,14 +81,14 @@ Window {
     readonly property string calendarKey: CalPlace.windowKey(calendarToken)
     readonly property var calendarEvents: {
         if (app !== "calendar") return []
-        const all = calendarBackend.calendarWindowsJson ? JSON.parse(calendarBackend.calendarWindowsJson) : {}
+        const all = JSON.parse(calendarBackend.calendarWindowsJson || "{}")
         return all[calendarKey] || []
     }
     /// An answer to one of this window's calendar actions (Main routes
     /// calendarBackend.calendarActionDone here when calendar_place.mjs says so).
     function calendarActionDone(op, result, error) {
         const v = calendarLoader.item
-        if (v) v.actionDone(op, result, error)
+        if (v) v.actionDone(op, result, error, CalPlace.pageOf(calendarBackend.calendarActionFrom))
     }
     function showChat(id, name) {
         if (id === chatId) return
