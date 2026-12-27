@@ -9,7 +9,7 @@ import "../qml" as Ost
 // Manage notifications ▸ Customize by keyboard (ChannelNotifyDialog.qml,
 // TASK-0857): the cards are one Tab stop, on the chosen one; Up and Down
 // move along them without choosing, Enter and Space choose; the chosen
-// card's boxes, Cancel and Save are a stop each, Save only while there is
+// card's boxes, the desktop preference, Cancel and Save are a stop each, Save only while there is
 // something to save; Esc closes, the focus back where it was. Real key
 // events, offscreen (tools/ci/qml-tests.sh).
 Item {
@@ -57,6 +57,8 @@ Item {
             on("Tag mentions")
             keyClick(Qt.Key_Tab)
             on("Channel and team mentions")
+            keyClick(Qt.Key_Tab)
+            on("Set a preference for this channel")
             keyClick(Qt.Key_Tab)
             on("Cancel", "nothing changed: Save, last, is no stop")
             keyClick(Qt.Key_Tab)
@@ -107,7 +109,7 @@ Item {
             keyClick(Qt.Key_Home)
             compare(dlg.mode, "all")
             keyClick(Qt.Key_Tab)
-            on("Cancel", "Tab leaves the cards")
+            on("Set a preference for this channel", "Tab leaves the cards")
             keyClick(Qt.Key_Backtab)
             on("All new messages", "Shift+Tab: the chosen card")
             compare(saves().length, 0, "nothing is written")
@@ -150,6 +152,8 @@ Item {
             keyClick(Qt.Key_Tab)
             keyClick(Qt.Key_Tab)
             keyClick(Qt.Key_Tab)
+            on("Set a preference for this channel")
+            keyClick(Qt.Key_Tab)
             on("Cancel")
             keyClick(Qt.Key_Tab)
             on("Save", "something changed: a stop")
@@ -164,6 +168,30 @@ Item {
             answer("customize", null)
             tryVerify(() => !dlg.visible)
             tryVerify(() => opener.activeFocus, 1000, "saved: the focus back where it was")
+        }
+
+        // The shared Dropdown in a dialog that Esc closes.
+        function test_the_desktop_preferences_list() {
+            start("mentions")
+            tabs(["@mentions and replies", "Follow all new threads", "Tag mentions", "Channel and team mentions", "Set a preference for this channel"])
+            const was = dlg.dsk
+            keyClick(Qt.Key_Space)
+            on("Match settings used for all channels")
+            keyClick(Qt.Key_Down)
+            on("Get notified for selected content")
+            keyClick(Qt.Key_Escape)
+            on("Set a preference for this channel", "Esc closes the list")
+            verify(dlg.opened, "and not the dialog")
+            compare(dlg.dsk, was)
+            keyClick(Qt.Key_Space)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            on("Set a preference for this channel", "picked")
+            compare(dlg.dsk, "On")
+            compare(dlg.changed, true)
+            keyClick(Qt.Key_Escape)
+            tryVerify(() => !dlg.visible)
+            compare(saves().length, 0)
         }
 
         function test_cancel_and_esc_close() {
@@ -217,7 +245,7 @@ Item {
             answer("notify-load", { mode: "mute", follow_all: false, tag: true, channel_team: true, dsk: "" })
             on("Mute", "on to the chosen card")
             keyClick(Qt.Key_Tab)
-            on("Cancel")
+            on("Set a preference for this channel")
         }
 
         // In a low window the dialog scrolls to what gets the focus.

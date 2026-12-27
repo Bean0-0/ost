@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import "mark_key.mjs" as MarkKey
+import "roving.mjs" as Roving
 
 // Teams' people picker in Meeting options (co-organizers, specific
 // presenters and producers: a Fluent TagPicker), measured on winpc
@@ -25,6 +26,10 @@ import "mark_key.mjs" as MarkKey
 // as in a meeting), minus anyone already picked in the same section; the
 // caller passes them in `candidates`. Clicking a tag, or Backspace in an
 // empty field, removes the person.
+// By keyboard (TASK-0857.04): the tags are one Tab stop before the field
+// (Left / Right along them, Left at the field's start goes to the last);
+// Enter, Space, Backspace or Delete removes the person, the focus then in the
+// field. Esc closes an open list alone.
 Item {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
@@ -32,6 +37,8 @@ Item {
     width: 498.7
     height: box.height
     property string placeholder: qsTr("Search for participants")
+    /// Whom it picks, for screen readers ("Choose co-organizers:").
+    property string label: ""
     /// Who's picked: [{mri, upn, objectId, tenantId}].
     property var picked: []
     /// Whom the picker offers (same shape).
@@ -98,13 +105,27 @@ Item {
                 : boxH.hovered ? root.th.strokeAccessibleHover : root.th.textSecondary
         }
         HoverHandler { id: boxH; enabled: !root.disabled; cursorShape: Qt.IBeamCursor }
+        // keyboard: the field in it is the Tab stop
         TapHandler { enabled: !root.disabled; onTapped: { field.forceActiveFocus(); root.open = true } }
         Flow {
             id: tags
             x: 12.67; y: 6.7
             width: parent.width - 12.67 - 20
             spacing: 4
+            // keyboard-group: the tags, one Tab stop (roving.mjs, as RovingRow
+            // has it for a Row); the field after them is its own.
+            property list<Item> items: [tagRepeater]
+            property bool wrap: false
+            property Item current: null
+            property int lastIndex: -1
+            activeFocusOnTab: !root.disabled && root.picked.length > 0
+            onActiveFocusChanged: if (activeFocus) Roving.entered(tags)
+            Keys.onPressed: e => {
+                if (field.activeFocus) return
+                e.accepted = Roving.keyPressed(tags, e, tags.Window.activeFocusItem, false, Application.layoutDirection === Qt.RightToLeft, it => it.Accessible.pressAction())
+            }
             Repeater {
+                id: tagRepeater
                 model: root.picked
                 Rectangle {
                     id: tag
@@ -133,6 +154,22 @@ Item {
                     }
                     HoverHandler { id: tagH; enabled: !root.disabled; cursorShape: Qt.PointingHandCursor }
                     TapHandler { enabled: !root.disabled; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.unpick(tag.index) }
+                    // (The tags are made anew: on to the field, never to the
+                    // next person's Remove.)
+                    function removed() {
+                        if (root.disabled) return
+                        const i = tag.index
+                        field.forceActiveFocus(Qt.OtherFocusReason)
+                        root.unpick(i)
+                    }
+                    Keys.onDeletePressed: tag.removed()
+                    Keys.onPressed: e => { if (e.key === Qt.Key_Backspace) { e.accepted = true; tag.removed() } }
+                    Rectangle {
+                        visible: tag.activeFocus
+                        anchors.fill: parent; radius: 12
+                        color: "transparent"; border.width: 2; border.color: root.th.focusRing(tag)
+                    }
+                    Accessible.onPressAction: tag.removed()
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Remove %1").arg(root.nameOf(modelData))
                 }
@@ -154,8 +191,15 @@ Item {
                     color: root.th.onFill(box, root.disabled ? root.th.disabled : root.th.pick("#707070", "#ADADAD", "#FFFFFF"))
                 }
                 onActiveFocusChanged: if (!activeFocus) root.open = false
-                // The dialog's Escape: close the list first.
-                function closeDropForEscape() { if (!root.open) return false; root.open = false; return true }
+                activeFocusOnTab: true
+                // Esc closes an open list alone: a dialog's own Escape
+                // shortcut would be asked first.
+                Keys.onShortcutOverride: e => e.accepted = root.open && e.key === Qt.Key_Escape
+                Keys.onEscapePressed: e => { e.accepted = root.open; root.open = false }
+                Keys.onLeftPressed: e => {
+                    e.accepted = field.cursorPosition === 0 && !field.selectedText && root.picked.length > 0
+                    if (e.accepted) tagRepeater.itemAt(root.picked.length - 1).forceActiveFocus(Qt.BacktabFocusReason)
+                }
                 Keys.onDownPressed: { root.open = true; root.move(1) }
                 Keys.onUpPressed: root.move(-1)
                 Keys.onReturnPressed: root.enter()
@@ -165,6 +209,7 @@ Item {
                 }
                 Accessible.role: Accessible.ComboBox
                 Accessible.name: root.placeholder
+                Accessible.description: root.label
             }
         }
     }
@@ -203,12 +248,15 @@ Item {
                     color: root.th.onFill(row, root.th.text)
                 }
                 HoverHandler { id: rowH; cursorShape: Qt.PointingHandCursor }
+                // keyboard: the field's Up and Down mark it, Enter picks it
                 TapHandler { onTapped: root.pick(row.modelData) }
                 Accessible.role: Accessible.ListItem
                 Accessible.name: root.nameOf(modelData)
             }
         }
     }
+    /// The keyboard to the field, the list closed.
+    function focusField() { field.forceActiveFocus(Qt.OtherFocusReason) }
     function openForTest() { field.forceActiveFocus(); open = true }
     function typeForTest(t) { field.forceActiveFocus(); field.text = t; open = true }
 }

@@ -6,6 +6,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
 import com.ost.desktop
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 
 // Teams' Meeting options dialog (Controls ▸ View more options; calling
 // meeting options form), measured on winpc 2026-11-10 (CSS px):
@@ -24,6 +26,12 @@ import com.ost.desktop
 //   something changes. Apply saves every option (Teams' POST of all of
 //   them) and the dialog stays open.
 // The labels and value names are Teams' (read from the live dialog).
+// By keyboard (TASK-0857.04): Close; the tabs, one stop (the arrows move,
+// Enter or Space goes to the section); then each section's own controls in
+// their order, a radio group or the picture cards one stop where the arrows
+// choose (nothing is written before Apply); Apply while something changed.
+// Esc closes an open list first, then the dialog, which asks when something
+// changed.
 Popup {
     id: root
     // (No meeting's people: the meeting's options, the organizer's (an organizer's masking never tightens); what is typed in it stays when a
@@ -82,7 +90,17 @@ Popup {
     /// A link from the dialog's notes and alerts, in the system browser.
     function openLink(url) { Backends.core.openExternal(url) }
     readonly property bool premiumBanner: freePlan && Object.keys(options).some(k => !!options[k].isPremium && !!options[k].isDisabled)
-    onAboutToShow: changes = ({})
+    onAboutToShow: {
+        changes = ({})
+        // (Opened again it starts over, at the first section too: the scope
+        // would keep the stop left.)
+        contentItem.focus = true
+        currentSection = 0
+        flick.contentY = 0
+    }
+    // (Closed by its window while it asks: the question goes first, so that
+    // the focus goes back through the dialog to where it was.)
+    onAboutToHide: unsaved.close()
     function isPeople(o) { return !!o && (o.type === "PeopleSelection" || o.type === "PresenterSelection") }
     function value(n) {
         if (changes[n] !== undefined) return changes[n]
@@ -129,9 +147,8 @@ Popup {
     // A picker that must name someone: specific presenters or producers
     // while "Specific people" is chosen (Teams' isValid).
     function invalid(n) {
-        if (n === "SpecifiedPresenters") return value("PresenterOption") === "SpecifiedPeople" && value(n).length === 0
-        if (n === "SpecifiedProducers") return value("ProducerOption") === "SpecifiedPeople" && value(n).length === 0
-        return false
+        const by = n === "SpecifiedPresenters" ? "PresenterOption" : n === "SpecifiedProducers" ? "ProducerOption" : ""
+        return by !== "" && !!options[n] && value(by) === "SpecifiedPeople" && value(n).length === 0
     }
     // Teams' planning-group note over Who can present: shown once there
     // are co-organizers, or only some people present.
@@ -141,7 +158,11 @@ Popup {
     // one is shown instead of saving.
     function tryApply() {
         for (let i = 0; i < sections.length; i++) {
-            if (sections[i].fields.some(f => f.kind === "people" && shown(f) && invalid(f.name))) { scrollTo(i); return }
+            const empty = sections[i].fields.find(f => f.kind === "people" && shown(f) && invalid(f.name))
+            if (!empty) continue
+            scrollTo(i)
+            if (hcFill2.activeFocus) pickerOf(empty.name)?.focusField()
+            return
         }
         const out = {}
         Object.keys(changes).forEach(k => {
@@ -150,15 +171,12 @@ Popup {
         apply(out)
         changes = ({})
     }
-    // Escape closes an open picker list first, then the dialog.
+    // (An open list of a dropdown or a people picker keeps its Escape:
+    // Keys.onShortcutOverride there.)
     Shortcut {
         sequence: "Escape"
         enabled: root.opened && !unsaved.opened
-        onActivated: {
-            const f = root.contentItem.Window.activeFocusItem
-            if (f && typeof f.closeDropForEscape === "function" && f.closeDropForEscape()) return
-            root.tryClose()
-        }
+        onActivated: root.tryClose()
     }
     readonly property bool dirty: Object.keys(changes).length > 0
 
@@ -303,11 +321,15 @@ Popup {
         return by ? (strings["meetingsOptions_" + n + "_LockedBy_" + by] || "") : ""
     }
     property int currentSection: 0
+    /// scrollTo moves the list: the tab is set already.
+    property bool going: false
     function scrollTo(i) {
         currentSection = i
+        going = true
         const item = sectionRepeater.itemAt(i)
         // The section's title at the top, 8.5 down, as Teams scrolls it.
         if (item) flick.contentY = Math.min(item.y + (i > 0 ? 0.67 + 56.3 - 8.5 : 0), Math.max(0, flick.contentHeight - flick.height))
+        going = false
     }
 
     Text {
@@ -344,15 +366,30 @@ Popup {
         FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
         HoverHandler { id: closeH; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.tryClose() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.tryClose() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.tryClose() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.tryClose() }
+        FocusOutline {}
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Close")
+        Accessible.onPressAction: root.tryClose()
     }
 
     // The tab list.
-    Column {
+    RovingColumn {
+        id: tabList
         x: 24; y: 78.5; width: 215
         spacing: 4
+        items: [tabRepeater]
+        wrap: true
+        /// The chosen tab: where Tab lands.
+        readonly property Item selected: tabRepeater.count ? tabRepeater.itemAt(root.currentSection) : null
+        onSelectedChanged: current = selected
+        Accessible.role: Accessible.PageTabList
+        Accessible.name: qsTr("Meeting options")
         Repeater {
+            id: tabRepeater
             model: root.sections
             Rectangle {
                 id: tab
@@ -377,6 +414,8 @@ Popup {
                 }
                 HoverHandler { id: tabH; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.scrollTo(tab.index) }
+                FocusOutline {}
+                Accessible.onPressAction: root.scrollTo(tab.index)
                 Accessible.role: Accessible.PageTab
                 Accessible.name: tab.modelData.title
                 Accessible.selected: tab.chosen
@@ -407,6 +446,11 @@ Popup {
             Text { id: upLabel; anchors.centerIn: parent; text: qsTr("Upgrade"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(upgradeButton, root.th.text) }
             HoverHandler { id: upH; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.upgrade() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.upgrade() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.upgrade() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.upgrade() }
+            FocusOutline {}
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Upgrade")
             Accessible.onPressAction: root.upgrade()
@@ -421,7 +465,8 @@ Popup {
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
         // The tab follows the section at the top as the list scrolls.
-        onContentYChanged: if (moving || dragging) {
+        // (By the keyboard too: Tab from field to field scrolls it.)
+        onContentYChanged: if (moving || dragging || (!root.going && FocusWithin.within(Window.activeFocusItem, sectionsCol))) {
             for (let i = root.sections.length - 1; i >= 0; i--) {
                 const it = sectionRepeater.itemAt(i)
                 if (it && it.y <= contentY + 8) { root.currentSection = i; break }
@@ -492,8 +537,9 @@ Popup {
                                     width: 498.7; height: noteText.implicitHeight + 10; radius: 5
                                     color: root.th.pick("#F5F5F5", "#2E2E2E", "#000000")
                                     FluentIcon { x: 5; y: 5.5; name: "info-16"; size: 16; color: root.th.text }
-                                    Text {
+                                    LinkText {
                                         id: noteText
+                                        url: "https://support.microsoft.com/teams/meetings/chat-with-event-group-microsoft-teams"
                                         x: 25; y: 5; width: 468.7
                                         wrapMode: Text.Wrap
                                         textFormat: Text.StyledText
@@ -534,7 +580,7 @@ Popup {
                                     LabelButton {
                                         visible: root.freePlan && !!field.opt.isPremium && !!field.opt.isDisabled
                                         glyph: "premium-24-filled"; regular: "premium-16"; tip: qsTr("Upgrade to access"); label: field.modelData.label
-                                        TapHandler { onTapped: root.upgrade() }
+                                        onActivated: root.upgrade()
                                     }
                                     LabelButton { id: infoBtn; visible: parent.valueInfo !== ""; glyph: "info-16"; regular: "info-16-regular"; tip: parent.valueInfo; label: field.modelData.label }
                                 }
@@ -567,11 +613,14 @@ Popup {
                                 }
                                 // Manage what attendees see: Teams' radio group
                                 // (Off, On, On with preview; 145 apart).
-                                Row {
+                                ChoiceRow {
                                     visible: field.modelData.kind === "radio"
+                                    option: field.modelData.name; label: field.modelData.label
+                                    choices: radioRepeater
                                     enabled: !field.locked
                                     opacity: field.locked ? 0.5 : 1
                                     Repeater {
+                                        id: radioRepeater
                                         model: field.modelData.kind === "radio" ? (field.opt.values && field.opt.values.length ? field.opt.values : Object.keys(root.labels[field.modelData.name] || {})) : []
                                         Item {
                                             id: radioItem
@@ -592,6 +641,8 @@ Popup {
                                             }
                                             HoverHandler { id: radioHover; cursorShape: Qt.PointingHandCursor }
                                             TapHandler { onTapped: root.change(field.modelData.name, radioItem.modelData) }
+                                            FocusOutline {}
+                                            Accessible.onPressAction: root.change(field.modelData.name, radioItem.modelData)
                                             Accessible.role: Accessible.RadioButton; Accessible.checked: radioItem.chosen
                                             Accessible.name: root.valueName(field.modelData.name, radioItem.modelData)
                                         }
@@ -604,12 +655,15 @@ Popup {
                                 // brand, the other NeutralStroke1 (Teams 26334,
                                 // read live in s45 2026-12-20). OST draws its
                                 // own previews (Teams' pictures are its own).
-                                Row {
+                                ChoiceRow {
                                     visible: field.modelData.kind === "pattern"
+                                    option: field.modelData.name; label: field.modelData.label
+                                    choices: cardRepeater
                                     spacing: 17
                                     enabled: !field.locked
                                     opacity: field.locked ? 0.5 : 1
                                     Repeater {
+                                        id: cardRepeater
                                         model: field.modelData.kind === "pattern" ? (field.opt.values && field.opt.values.length ? field.opt.values : ["tiled", "single"]) : []
                                         Rectangle {
                                             id: card
@@ -659,18 +713,8 @@ Popup {
                                             }
                                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                                             TapHandler { onTapped: root.change(field.modelData.name, card.modelData) }
-                                            // By keyboard too: a Tab stop, Space or
-                                            // Enter picks it, Fluent's 2 px ring.
-                                            activeFocusOnTab: true
-                                            Keys.onSpacePressed: root.change(field.modelData.name, card.modelData)
-                                            Keys.onReturnPressed: root.change(field.modelData.name, card.modelData)
-                                            Keys.onEnterPressed: root.change(field.modelData.name, card.modelData)
-                                            Rectangle {
-                                                visible: card.activeFocus
-                                                anchors.fill: parent; radius: 4
-                                                color: "transparent"; border.width: 2
-                                                border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
-                                            }
+                                            FocusOutline {}
+                                            Accessible.onPressAction: root.change(field.modelData.name, card.modelData)
                                             Accessible.role: Accessible.RadioButton; Accessible.checked: card.chosen
                                             Accessible.name: root.valueName(field.modelData.name, card.modelData)
                                         }
@@ -720,11 +764,27 @@ Popup {
                                             onPressed: m => sliderArea.setFrom(m.x)
                                             onPositionChanged: m => { if (sliderArea.pressed) sliderArea.setFrom(m.x) }
                                         }
+                                        // (A range input's keys, as Fluent's Slider is
+                                        // one: one up or down, Page Up / Down ten.)
                                         activeFocusOnTab: true
-                                        Keys.onLeftPressed: root.change(field.modelData.name, Math.max(rangeRow.minV, rangeRow.cur - 1))
-                                        Keys.onRightPressed: root.change(field.modelData.name, Math.min(rangeRow.maxV, rangeRow.cur + 1))
+                                        function to(v) { root.change(field.modelData.name, Math.max(rangeRow.minV, Math.min(rangeRow.maxV, v))) }
+                                        Keys.onPressed: e => {
+                                            if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+                                            if (e.key === Qt.Key_Left || e.key === Qt.Key_Down) slider.to(rangeRow.cur - 1)
+                                            else if (e.key === Qt.Key_Right || e.key === Qt.Key_Up) slider.to(rangeRow.cur + 1)
+                                            else if (e.key === Qt.Key_PageDown) slider.to(rangeRow.cur - 10)
+                                            else if (e.key === Qt.Key_PageUp) slider.to(rangeRow.cur + 10)
+                                            else if (e.key === Qt.Key_Home) slider.to(rangeRow.minV)
+                                            else if (e.key === Qt.Key_End) slider.to(rangeRow.maxV)
+                                            else return
+                                            e.accepted = true
+                                        }
+                                        FocusOutline {}
                                         Accessible.role: Accessible.Slider
                                         Accessible.name: field.modelData.label
+                                        Accessible.description: Math.round(rangeRow.cur) + "%"
+                                        Accessible.onIncreaseAction: slider.to(rangeRow.cur + 1)
+                                        Accessible.onDecreaseAction: slider.to(rangeRow.cur - 1)
                                     }
                                     Rectangle {
                                         width: Math.max(47, pct.implicitWidth + 16); height: 31; radius: 4
@@ -758,8 +818,9 @@ Popup {
                                     color: root.th.pick("#F5F5F5", "#141414", "#000000")
                                     border.width: root.th.highContrast ? 1 : 0; border.color: root.th.stroke
                                     FluentIcon { x: 8; y: 8.8; name: "info-16"; size: 16; color: root.th.text }
-                                    Text {
+                                    LinkText {
                                         id: alertText
+                                        url: alert.more ? "https://" + alert.more : ""
                                         x: 30.4; y: 8; width: parent.width - 30.4 - 8
                                         wrapMode: Text.Wrap
                                         textFormat: Text.StyledText
@@ -786,6 +847,7 @@ Popup {
                                     disabled: field.locked || (candidates.length === 0 && picked.length === 0)
                                     hasError: root.invalid(field.modelData.name)
                                     placeholder: qsTr("Search for participants")
+                                    label: field.modelData.label
                                     onChanged: list => root.change(field.modelData.name, list)
                                 }
                             }
@@ -808,13 +870,20 @@ Popup {
                                     color: sw.on ? (sw.usable ? root.th.hc("white", "#000000") : root.th.disabled) : (!sw.usable ? root.th.disabled : swH.hovered ? root.th.text : root.th.textSecondary)
                                 }
                                 HoverHandler { id: swH; cursorShape: sw.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                                TapHandler {
-                                    enabled: sw.usable
-                                    onTapped: {
-                                        if (field.modelData.kind === "audio" || field.modelData.kind === "video") root.setBit(field.modelData.kind, !sw.on)
-                                        else root.change(field.modelData.name, !sw.on)
-                                    }
+                                function toggle() {
+                                    if (!sw.usable) return
+                                    if (field.modelData.kind === "audio" || field.modelData.kind === "video") root.setBit(field.modelData.kind, !sw.on)
+                                    else root.change(field.modelData.name, !sw.on)
                                 }
+                                TapHandler { enabled: sw.usable; onTapped: sw.toggle() }
+                                // (Locked while it has the focus, it keeps it.)
+                                activeFocusOnTab: usable || activeFocus
+                                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) sw.toggle() }
+                                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) sw.toggle() }
+                                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) sw.toggle() }
+                                FocusOutline { radius: 12; anchors.margins: -2 }
+                                Accessible.onPressAction: sw.toggle()
+                                Accessible.onToggleAction: sw.toggle()
                                 Accessible.role: Accessible.CheckBox
                                 Accessible.name: field.modelData.label
                                 Accessible.checked: on
@@ -825,6 +894,8 @@ Popup {
             }
         }
     }
+
+    FocusFollow { view: flick }
 
     // Apply.
     Rectangle {
@@ -840,6 +911,13 @@ Popup {
         }
         HoverHandler { id: applyH; enabled: root.dirty; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: root.dirty; onTapped: root.tryApply() }
+        // (Off again once it's applied, it keeps the focus.)
+        activeFocusOnTab: root.dirty || activeFocus
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e, root.dirty)) root.tryApply() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e, root.dirty)) root.tryApply() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e, root.dirty)) root.tryApply() }
+        FocusOutline { over: hcFill2 }
+        Accessible.onPressAction: if (root.dirty) root.tryApply()
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Apply")
     }
@@ -886,6 +964,13 @@ Popup {
                     Text { id: contLabel; anchors.centerIn: parent; text: qsTr("Continue editing"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.th.textOnBrand) }
                     HoverHandler { id: contH; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: unsaved.close() }
+                    focus: true
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) unsaved.close() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) unsaved.close() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) unsaved.close() }
+                    FocusOutline { over: hcFill3 }
+                    Accessible.onPressAction: unsaved.close()
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Continue editing")
                 }
@@ -896,14 +981,23 @@ Popup {
                     border.color: root.th.stroke; border.width: 0.67
                     Text { id: discLabel; anchors.centerIn: parent; text: qsTr("Discard"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill4, root.th.text) }
                     HoverHandler { id: discH; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { unsaved.close(); root.changes = ({}); root.close() } }
+                    function discard() { unsaved.close(); root.changes = ({}); root.close() }
+                    TapHandler { onTapped: hcFill4.discard() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) hcFill4.discard() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) hcFill4.discard() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) hcFill4.discard() }
+                    FocusOutline { over: hcFill4 }
+                    Accessible.onPressAction: hcFill4.discard()
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Discard")
                 }
             }
         }
     }
-    function pickerForTest(n) {
+    function pickerForTest(n) { return pickerOf(n) }
+    /// The people picker of option `n`, if it shows.
+    function pickerOf(n) {
         for (let i = 0; i < sectionRepeater.count; i++) {
             const sec = sectionRepeater.itemAt(i)
             const found = sec ? findPicker(sec, n) : null
@@ -921,6 +1015,72 @@ Popup {
         return null
     }
 
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        /// The fill it is drawn on, where that isn't the dialog's own.
+        property Item over: null
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.focusRing(over)
+    }
+    // A radio group: one Tab stop, on the chosen one; the arrows (Up and
+    // Down too, as radio buttons take all four) choose the next, round at
+    // the ends. Nothing is written before Apply.
+    component ChoiceRow: RovingRow {
+        id: group
+        required property string option
+        required property string label
+        required property Repeater choices
+        items: [choices]
+        wrap: true
+        // The chosen one: where Tab lands (none: on the first, which that
+        // alone doesn't choose).
+        selected: {
+            const v = root.value(group.option)
+            for (var i = 0; i < group.choices.count; i++) {
+                const it = group.choices.itemAt(i)
+                if (it && it["modelData"] === v) return it
+            }
+            return null
+        }
+        onSelectedChanged: if (selected) current = selected
+        /// The place of the one with the focus, or -1.
+        function at() {
+            for (var i = 0; i < choices.count; i++) if (choices.itemAt(i)?.activeFocus) return i
+            return -1
+        }
+        // An arrow goes from one to another: that one is chosen.
+        onCurrentChanged: if (current && current !== selected && at() >= 0) root.change(option, current["modelData"])
+        // (Up and Down aren't a row's own keys.)
+        function step(d) {
+            const i = at()
+            if (i < 0) return
+            const to = choices.itemAt((i + d + choices.count) % choices.count)
+            current = to
+            to.forceActiveFocus(d < 0 ? Qt.BacktabFocusReason : Qt.TabFocusReason)
+        }
+        Keys.onUpPressed: step(-1)
+        Keys.onDownPressed: step(1)
+        Accessible.role: Accessible.Grouping
+        Accessible.name: label
+    }
+    // A note's text (12/16) with a link at its end: a Tab stop while it has
+    // one, Enter or Space opens it.
+    component LinkText: Text {
+        id: lt
+        property string url: ""
+        activeFocusOnTab: url !== "" || activeFocus
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e, url !== "")) root.openLink(url) }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e, url !== "")) root.openLink(url) }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e, url !== "")) root.openLink(url) }
+        FocusOutline { anchors.margins: -2 }
+        Accessible.ignored: url === ""
+        Accessible.role: Accessible.Link
+        Accessible.name: qsTr("Learn more")
+        Accessible.onPressAction: if (url !== "") root.openLink(url)
+    }
+
     component LabelButton: Rectangle {
         id: lb
         property string glyph
@@ -936,7 +1096,16 @@ Popup {
             color: lbH.hovered ? root.th.brand : root.th.textStrong
         }
         HoverHandler { id: lbH }
-        ArrowTip { visible: lbH.hovered; tipText: lb.tip }
+        // (The lock and the info only have their tip, on the keyboard too.)
+        ArrowTip { visible: lbH.hovered || lb.activeFocus; tipText: lb.tip }
+        signal activated()
+        TapHandler { onTapped: lb.activated() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) lb.activated() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) lb.activated() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) lb.activated() }
+        FocusOutline {}
+        Accessible.onPressAction: lb.activated()
         Accessible.role: Accessible.Button
         Accessible.name: lb.label + " " + lb.tip
     }

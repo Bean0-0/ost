@@ -31,8 +31,8 @@ import "key_press.mjs" as KeyPress
 // conversationNotificationSettings, followAllRc and alerts.
 // By keyboard (TASK-0857): the cards are one Tab stop, on the chosen one, Up
 // and Down choosing the next, round at the ends (Teams' are a radio group,
-// and nothing is written before Save); then the chosen card's boxes, Cancel
-// and Save, a stop each; Esc closes.
+// and nothing is written before Save); then the chosen card's boxes, the
+// desktop preference (Dropdown.qml), Cancel and Save, a stop each; Esc closes.
 Popup {
     id: dlg
     /// The window's theme, typed (one context lookup for the whole file).
