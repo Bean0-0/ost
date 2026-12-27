@@ -37,6 +37,12 @@ Rectangle {
     /// Your own presence (the roster shows it on your row).
     property string myPresence: ""
     property string typingText: ""
+    /// New chat's messages waiting in Main's queue, by chat (TASK-1083:
+    /// each sent once its chat is open and the box holds nothing of
+    /// yours), and how many wait for this one: the line over the box says
+    /// so while any does.
+    property var firstQueues: ({})
+    readonly property int firstWaiting: (root.firstQueues[root.chatId] || []).length
     /// The typer whose avatar the typing indicator shows.
     property string typingAvatar: ""
     property string typingAvatarId: ""
@@ -217,12 +223,23 @@ Rectangle {
                 // in Teams).
                 const after = m.thread_bookmark > 0 ? m.thread_bookmark : (m.thread_read_to || 0)
                 const unread = after > 0 ? g.replies.filter(x => Number(x.id) > after).length : 0
-                out.push(Object.assign({}, m, { thread_unread: unread, thread_replies: g.replies.length, thread_last: last ? last.time : "", thread_last_sender: last ? last.sender : "", thread_last_mri: last ? last.sender_mri : "", thread_last_text: last ? last.text : "", thread_last_id: last ? last.id : "", thread_last_mine: last ? !!last.mine : false, thread_repliers: g.replies.map(x => ({ name: x.sender, mri: x.sender_mri })) }))
+                out.push(Object.assign({}, m, { thread_title: root.threadTitle(m), thread_unread: unread, thread_replies: g.replies.length, thread_last: last ? last.time : "", thread_last_sender: last ? last.sender : "", thread_last_mri: last ? last.sender_mri : "", thread_last_text: last ? last.text : "", thread_last_id: last ? last.id : "", thread_last_mine: last ? !!last.mine : false, thread_repliers: g.replies.map(x => ({ name: x.sender, mri: x.sender_mri })) }))
             } else if (m.shared_in_main) {
-                out.push(Object.assign({}, m, { thread_title: g.root ? (g.root.text || "").split("\n")[0] : "" }))
+                out.push(Object.assign({}, m, { thread_title: root.threadTitle(g.root) }))
             }
         }
         return out
+    }
+    /// What Teams calls a thread: its first message's first line or, when
+    /// it has no text, what it is. A deleted first message, one that isn't
+    /// loaded (null) and one with nothing to name: "Thread" (TASK-1228;
+    /// tst_threads_pane_no_text.qml).
+    function threadTitle(m) {
+        const line = m ? (m.text || "").split("\n")[0] || m.meeting_title || "" : ""
+        if (line) return line
+        if (m && !m.deleted && m.forward) return qsTr("Forwarded a message", "messaging:k9d6qptd8")
+        if (m && !m.deleted && (m.files || []).length) return qsTr("Sent a file", "messaging:k8dmr6j2d")
+        return qsTr("Thread", "messaging:k7wbv5ymj")
     }
     /// Channel tabs a message may link (a tab conversation's first post
     /// links its tab): [{id, name, icon}].
@@ -1017,9 +1034,11 @@ Rectangle {
     // container, as Teams hosts it (ChannelPageTab, docs/spec/loop-host.md).
     readonly property var webTab: channelTabs.find(t => t.name === tab && t.kind === "ChannelPage") || null
     // New pages this OST added (their pages are made when they open), and
-    // whether the tab being added is one.
+    // the channels one is being added in: the answer names its channel and
+    // may come once another is open (TASK-0961;
+    // tst_conversation_added_tabs.qml).
     property var newPageTabs: []
-    property bool pendingNewPage: false
+    property var newPagesAsked: []
     function openTab(i) { if (i < tabNames.length) tab = i === 0 ? "" : tabNames[i] }
     // A tab picked from "+N": a website tab opens in the browser, as
     // Teams opens it; any other becomes the open tab.
@@ -1046,10 +1065,11 @@ Rectangle {
         else if (key === "existingPage") existingPageDialog.start(root.teamId, root.chatId)
         // New page: Teams adds an "Untitled page" tab at once and opens it;
         // Loop's page container makes the page.
-        else if (key === "newPage") { root.pendingNewPage = true; Backends.appHost.addNewPageTab(root.teamId, root.chatId) }
+        else if (key === "newPage") { root.newPagesAsked = root.newPagesAsked.concat([root.chatId]); Backends.appHost.addNewPageTab(root.teamId, root.chatId) }
     }
     // A tab just added opens, as Teams opens it (not a website tab, which
-    // opens in the browser).
+    // opens in the browser), once the tabs are read again; not when you
+    // come back after opening another chat or channel first.
     property string pendingOpenTab: ""
     onChannelTabsChanged: if (pendingOpenTab) {
         const t = channelTabs.find(x => x.id === pendingOpenTab)
@@ -1789,7 +1809,7 @@ Rectangle {
         tabExpanded = false
         tabConversationTab = null
         openedAt = new Date()
-        tab = ""; finding = false; findMark = { id: "", terms: [] }; seekId = ""; participants.visible = false
+        tab = ""; pendingOpenTab = ""; finding = false; findMark = { id: "", terms: [] }; seekId = ""; participants.visible = false
         channelPosts.heldPost = ""
         // (Teams closes a chat's Copilot when another chat opens.)
         copilotOpen = false; copilotHistoryOpen = false; copilotUnread = 0
@@ -3864,7 +3884,7 @@ Rectangle {
         // "… is typing" shows) and 6 more, its newest message's bottom 34
         // over the box (TASK-0701); the meeting chat pane's last row or
         // message too (TASK-0717, read 2026-12-13).
-        anchors.bottomMargin: root.chatRequest || root.selecting || root.peerNoteShown ? 12 : 34
+        anchors.bottomMargin: (root.chatRequest || root.selecting || root.peerNoteShown ? 12 : 34) + root.waitingSpace
         clip: true
         spacing: 0
         verticalLayoutDirection: ListView.BottomToTop
@@ -6132,11 +6152,44 @@ Rectangle {
             }
         }
     }
+    // A message New chat kept for this chat and hasn't sent yet (Main's
+    // first-message queue, TASK-1083): "A message is waiting to be sent"
+    // over the box while any waits, for the open chat only; gone once
+    // none waits. Teams has no such line, as it keeps no such queue. A
+    // screen reader hears it once as it comes, not again as the count
+    // changes. The typing indicator and suggested replies sit over it.
+    Text {
+        id: waitingLine
+        visible: root.firstWaiting > 0 && compose.visible
+        x: compose.x + 16; y: compose.y - 4 - height
+        width: compose.width - 32; height: 16
+        verticalAlignment: Text.AlignVCenter
+        textFormat: Text.PlainText
+        text: qsTr("A message is waiting to be sent")
+        elide: Text.ElideRight
+        font.pixelSize: 12
+        color: root.th.textSecondary
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
+        onVisibleChanged: if (visible) root.announceWaiting()
+    }
+    /// Room the waiting line takes over the box: the typing indicator,
+    /// which otherwise tucks its avatar 8 px under the box's edge, goes up
+    /// by the line and that 8, and the messages with it.
+    readonly property real waitingSpace: waitingLine.visible ? 28 : 0
+    /// Times the waiting line was read out (tests).
+    property int waitingAnnounced: 0
+    function announceWaiting() {
+        root.waitingAnnounced += 1
+        waitingLine.Accessible.announce(waitingLine.text)
+    }
+    function waitingLineForTest() { return waitingLine }
+    function typingRowForTest() { return typingRow }
     Row {
         id: smartReplyRow
         visible: (root.smartReplyItems.special.length + root.smartReplyItems.text.length) > 0 && compose.visible && root.typingText.length === 0
         anchors.right: compose.right
-        y: compose.y - 8 - height
+        y: (waitingLine.visible ? waitingLine.y - 4 : compose.y - 8) - height
         height: 24
         Accessible.role: Accessible.ToolBar
         Accessible.name: qsTr("Suggested reply")
@@ -6437,7 +6490,7 @@ Rectangle {
     Row {
         id: typingRow
         visible: root.typingText.length > 0
-        x: compose.x + 16; y: compose.y - 24
+        x: compose.x + 16; y: waitingLine.visible ? waitingLine.y - height : compose.y - 24
         height: 32
         Accessible.role: Accessible.StaticText
         Accessible.name: root.typingText
@@ -7209,10 +7262,14 @@ Rectangle {
             if (r.op === "rename" && renameDialog.tab && r.tab === renameDialog.tab.id) {
                 if (r.ok) { if (root.tab === renameDialog.tab.name) root.tab = renameField.text.trim(); renameDialog.close() }
                 else { renameDialog.saving = false; renameDialog.failure = qsTr("Unable to save %1 tab configuration.").arg(renameDialog.tab.name) }
-            } else if (r.op === "add" && r.ok && r.conversation === root.chatId && r.tab && root.visible) {
+            } else if (r.op === "add") {
                 // A New page's tab: its page is made when it opens.
-                if (root.pendingNewPage) { root.newPageTabs = root.newPageTabs.concat([r.tab]); root.pendingNewPage = false }
-                root.pendingOpenTab = r.tab
+                const asked = root.newPagesAsked.indexOf(r.conversation)
+                if (asked >= 0) {
+                    root.newPagesAsked = root.newPagesAsked.filter((_, i) => i !== asked)
+                    if (r.ok && r.tab) root.newPageTabs = root.newPageTabs.concat([r.tab])
+                }
+                if (r.ok && r.conversation === root.chatId && r.tab && root.visible) root.pendingOpenTab = r.tab
             } else if (r.op === "remove" && removeDialog.tab && r.tab === removeDialog.tab.id) {
                 if (r.ok) { if (root.tab === removeDialog.tab.name) root.tab = ""; removeDialog.close() }
                 else { removeDialog.removing = false; removeDialog.failure = qsTr("We couldn't remove your tab. Please try later.") }
@@ -7420,7 +7477,7 @@ Rectangle {
         function start(m) { member = m; leaving = false; open() }
         function startLeave(m) { member = m; leaving = true; open() }
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-        Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         Text {
             x: 24.7; y: 24.7; width: 550; height: 28; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
             textFormat: Text.PlainText
@@ -8231,7 +8288,8 @@ Rectangle {
         // The app card's settings button: Settings ▸ Privacy (Teams).
         onAppCardSettingsRequested: root.openPrivacySettings()
         onAppCardPermissionsRequested: id => root.openAppDetails(id)
-        visible: root.chatName.length > 0 && !root.chatRequest && (!root.isChannel || ((root.posting || root.threadsLayout) && root.tab === "")) && ["Attendance", "Breakout Rooms", "Q&A", "Meeting Whiteboard", "Notes", "Recap", "Storyline", "Shared"].indexOf(root.tab) < 0 && !(root.tab === "Files" || root.personal && root.tab === "Photos") && !root.channelTabs.some(t => t.name === root.tab && !root.isChannel) && !root.readOnly && !root.selecting
+        // (An open thread always has it, whatever the thread is called.)
+        visible: (root.chatName.length > 0 || (root.threadPane && root.threadRoot.length > 0)) && !root.chatRequest && (!root.isChannel || ((root.posting || root.threadsLayout) && root.tab === "")) && ["Attendance", "Breakout Rooms", "Q&A", "Meeting Whiteboard", "Notes", "Recap", "Storyline", "Shared"].indexOf(root.tab) < 0 && !(root.tab === "Files" || root.personal && root.tab === "Photos") && !root.channelTabs.some(t => t.name === root.tab && !root.isChannel) && !root.readOnly && !root.selecting
         // New posts at the top: in the list's top card, scrolling with it.
         readonly property bool atTop: post && channelPosts.newestAtTop
         anchors { left: parent.left; right: parent.right }

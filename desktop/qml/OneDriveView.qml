@@ -338,14 +338,67 @@ Item {
     /// The rows picked with their selection circles (ids); a reload keeps
     /// those still there, so another folder starts with none.
     property var selectedIds: []
+    /// The last item clicked, used as the anchor for Shift+click and
+    /// Ctrl+Shift+click range selection (TASK-1056).
+    property string selectionAnchorId: ""
     readonly property var selection: items.filter(i => selectedIds.indexOf(i.id) >= 0)
-    onItemsChanged: selectedIds = selectedIds.filter(id => items.some(i => i.id === id))
+    /// Items in the order shown on screen (Tiles puts folders first).
+    readonly property var visibleOrder: tilesShown ? shown.filter(i => i.is_folder).concat(shown.filter(i => !i.is_folder)) : shown
+    onItemsChanged: {
+        selectedIds = selectedIds.filter(id => items.some(i => i.id === id))
+        if (selectionAnchorId && !items.some(i => i.id === selectionAnchorId)) selectionAnchorId = ""
+    }
+    onSelectedIdsChanged: if (!selectedIds.length) selectionAnchorId = ""
     function toggle(it) {
         const on = selectedIds.indexOf(it.id) < 0
+        selectionAnchorId = it.id
         selectedIds = on ? selectedIds.concat([it.id]) : selectedIds.filter(i => i !== it.id)
         if (on) actions.prefetchSharing(it)
     }
-    function selectOnly(it) { selectedIds = [it.id]; actions.prefetchSharing(it) }
+    function selectOnly(it) { selectionAnchorId = it.id; selectedIds = [it.id]; actions.prefetchSharing(it) }
+    function selectRange(it, additive) {
+        const order = visibleOrder
+        const to = order.findIndex(x => x.id === it.id)
+        if (to < 0) return
+        const from = selectionAnchorId ? order.findIndex(x => x.id === selectionAnchorId) : -1
+        if (from < 0) {
+            selectionAnchorId = it.id
+            if (additive) {
+                if (selectedIds.indexOf(it.id) < 0) selectedIds = selectedIds.concat([it.id])
+            } else {
+                selectedIds = [it.id]
+            }
+            actions.prefetchSharing(it)
+            return
+        }
+        const lo = Math.min(from, to), hi = Math.max(from, to)
+        const range = order.slice(lo, hi + 1).map(x => x.id)
+        if (additive) {
+            const next = selectedIds.slice()
+            for (const id of range) if (next.indexOf(id) < 0) next.push(id)
+            selectedIds = next
+        } else {
+            selectedIds = range
+        }
+        actions.prefetchSharing(it)
+    }
+    function clickItem(it, modifiers, openFolderOnPlain) {
+        const shift = !!(modifiers & Qt.ShiftModifier)
+        const ctrl = !!(modifiers & Qt.ControlModifier)
+        if (shift) { selectRange(it, ctrl); return }
+        if (ctrl) { toggle(it); return }
+        if (openFolderOnPlain && it.is_folder) {
+            if (it.remote_id) openFolder(it.name, it.remote_drive_id, it.remote_id)
+            else openFolder(it.name, it.drive_id, it.id)
+            return
+        }
+        selectOnly(it)
+    }
+    /// A click on an item's selection circle: Shift selects a range here too.
+    function clickCircle(it, modifiers) {
+        if (modifiers & Qt.ShiftModifier) selectRange(it, !!(modifiers & Qt.ControlModifier))
+        else toggle(it)
+    }
     // The Details pane follows the selected item.
     onSelectionChanged: if (details.item && selection.length === 1 && selection[0].id !== details.item.id) details.item = selection[0]
 
@@ -1138,7 +1191,7 @@ Item {
                             color: frow.sel ? root.accent : root.th.surface
                             border.width: frow.sel ? 0 : 1; border.color: root.strong
                             FluentIcon { visible: frow.sel; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.onFill(circle, "white") }
-                            TapHandler { onTapped: root.toggle(frow.modelData) }
+                            TapHandler { onTapped: root.clickCircle(frow.modelData, point.modifiers) }
                             Accessible.role: Accessible.CheckBox
                             Accessible.name: frow.modelData.name
                             Accessible.checked: frow.sel
@@ -1284,9 +1337,10 @@ Item {
                         HoverHandler { id: fh; onHoveredChanged: hovered ? rowDwell.restart() : rowDwell.stop() }
                         Timer { id: rowDwell; interval: 250; onTriggered: root.prefetch(frow.modelData) }
                         // A click selects the row alone (Ctrl adds or removes
-                        // it); a double click opens it.
+                        // it, Shift selects a range, Ctrl+Shift adds the
+                        // range); a double click opens it.
                         TapHandler {
-                            onTapped: (ev, button) => (point.modifiers & Qt.ControlModifier) ? root.toggle(frow.modelData) : root.selectOnly(frow.modelData)
+                            onTapped: (ev, button) => root.clickItem(frow.modelData, point.modifiers, false)
                             onDoubleTapped: frow.activate()
                         }
                         Accessible.role: Accessible.Row
@@ -2017,7 +2071,7 @@ Item {
                     color: sr.sel ? root.accent : root.th.surface
                     border.width: sr.sel ? 0 : 1; border.color: root.strong
                     FluentIcon { visible: sr.sel; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.onFill(srCircle, "white") }
-                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.toggle(sr.modelData) }
+                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.clickCircle(sr.modelData, point.modifiers) }
                     Accessible.role: Accessible.CheckBox
                     Accessible.name: sr.modelData.title || sr.modelData.name
                     Accessible.checked: sr.sel
@@ -2161,7 +2215,7 @@ Item {
                 }
                 HoverHandler { id: srh }
                 TapHandler {
-                    onTapped: (ev, button) => (point.modifiers & Qt.ControlModifier) ? root.toggle(sr.modelData) : root.selectOnly(sr.modelData)
+                    onTapped: (ev, button) => root.clickItem(sr.modelData, point.modifiers, false)
                     onDoubleTapped: root.openSharedFile(sr.modelData)
                 }
                 TapHandler {
@@ -2372,7 +2426,7 @@ Item {
             color: tile.sel ? root.accent : root.th.surface
             border.width: tile.sel ? 0 : 1; border.color: root.strong
             FluentIcon { visible: tile.sel; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.onFill(hcFill7, "white") }
-            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.toggle(tile.modelData) }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.clickCircle(tile.modelData, point.modifiers) }
             Accessible.role: Accessible.CheckBox
             Accessible.name: tile.modelData.name
             Accessible.checked: tile.sel
@@ -2458,7 +2512,7 @@ Item {
         HoverHandler { id: tileHover; cursorShape: Qt.PointingHandCursor; onHoveredChanged: hovered ? tileDwell.restart() : tileDwell.stop() }
         Timer { id: tileDwell; interval: 250; onTriggered: root.prefetch(tile.modelData) }
         TapHandler {
-            onTapped: (ev, button) => (point.modifiers & Qt.ControlModifier) ? root.toggle(tile.modelData) : tile.modelData.remote_id && tile.modelData.is_folder ? root.openFolder(tile.modelData.name, tile.modelData.remote_drive_id, tile.modelData.remote_id) : tile.modelData.is_folder ? root.openFolder(tile.modelData.name, tile.modelData.drive_id, tile.modelData.id) : root.selectOnly(tile.modelData)
+            onTapped: (ev, button) => root.clickItem(tile.modelData, point.modifiers, true)
             onDoubleTapped: if (!tile.modelData.is_folder && tile.modelData.web_url) Backends.files.openFile(tile.modelData.web_url, tile.modelData.name, JSON.stringify(tile.modelData))
         }
         TapHandler { acceptedButtons: Qt.RightButton; onTapped: (ev) => actions.popup(tile.modelData, tile, ev.position.x, ev.position.y) }

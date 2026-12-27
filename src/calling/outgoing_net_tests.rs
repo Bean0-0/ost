@@ -1165,6 +1165,8 @@ async fn participants_come_back_in_roster_form() {
         ] }),
     );
     let people = call().participants().await.unwrap();
+    // (A list doesn't say whose identity a meeting hides: TASK-0901.)
+    assert!(people.iter().all(|p| p.listed_only && !p.identity_masked));
     let mut names: Vec<(String, String)> = people.into_iter().map(|p| (p.id, p.name)).collect();
     names.sort();
     assert_eq!(
