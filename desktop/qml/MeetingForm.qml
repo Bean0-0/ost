@@ -800,6 +800,7 @@ Item {
         titleInput.text = ""; editor.text = ""; peopleInput.text = ""; optionalInput.text = ""
         channelInput.text = ""; locationInput.text = ""; places = []
         addedTabs = []; pendingAddedTab = ""
+        transactionId = ""; firstTry = ""; lastSent = ""; mayBeMade = false
         invNotes.reset()
         startSeen = new Date(startAt)
         loading = false
@@ -808,6 +809,7 @@ Item {
         reset()
         loading = true
         mode = "new"; event = ({}); detail = ({})
+        transactionId = newTransactionId()
         const s = start ? new Date(start) : nextSlot()
         startAt = s; endAt = new Date(s.getTime() + 30 * 60000)
         required = (attendees || []).filter(a => a && a.address).map(a => ({ address: a.address, name: a.name || a.address }))
@@ -1236,7 +1238,8 @@ Item {
             templateId: virtualAppointment ? "firstparty_e514e598-fba6-4e1f-b8b3-138dd3bca748" : "",
             outlook: outlookPage ? outlookDiff : ({}),
             guests: virtualAppointment ? guests.map(g => ({ displayName: g.name.trim(), emailAddress: g.email.trim() })) : [],
-            schedulingEvent: personalMeeting
+            schedulingEvent: personalMeeting,
+            transactionId: mode === "new" ? transactionId : ""
         }
     }
     function primaryAction() {
@@ -6454,6 +6457,51 @@ Item {
     /// A personal account's new meeting, made when its Meeting options
     /// first open (the scheduling service's answer); Save books it.
     property var personalMeeting: null
+    /// A new meeting's TransactionId (TASK-1213), as Teams' form keeps its
+    /// clientOptimisticEventId: made when the form opens, sent unchanged by
+    /// every Save of it, so a Save after one that got no answer can't make
+    /// a second meeting (the service answers ErrorDuplicateTransactionId,
+    /// taken as made). "" for an event that exists.
+    property string transactionId: ""
+    /// What this form's first Save sent (TASK-1213, JSON; CalendarView.qml
+    /// sets it): a meeting that try made and the service finds again is
+    /// compared with what the form holds by it. "" before the first Save,
+    /// and again with a new transactionId.
+    property string firstTry: ""
+    /// The service may already have the meeting, but it couldn't be read
+    /// back (TASK-1213): its sentence is shown, and the next Save is a new
+    /// create, with a new id.
+    function renewTransactionId() { transactionId = newTransactionId(); firstTry = ""; lastSent = ""; mayBeMade = false }
+    /// What the last Save of a new meeting sent (TASK-1213).
+    property string lastSent: ""
+    /// The meeting took the last Save's update, but not all of it was
+    /// saved: it has that Save's body and repeat now, so the next Save
+    /// compares those with what it sent (the first try's other values stay:
+    /// the patch that would have changed them failed). Codex on #1080.
+    function updateTaken() {
+        if (!firstTry || !lastSent) return
+        const first = JSON.parse(firstTry), last = JSON.parse(lastSent)
+        first.bodyHtml = last.bodyHtml
+        first.recurrence = last.recurrence
+        firstTry = JSON.stringify(first)
+    }
+    /// A Save of this id failed with an outcome that may have made the
+    /// meeting (no answer, or the meeting made and the last change not all
+    /// saved): from then on its first try stays what it compares with.
+    property bool mayBeMade: false
+    /// A Save failed: `refused`, its create had a definite no and made
+    /// nothing. Unless an earlier Save may have made the meeting, the next
+    /// Save is the first try again (its content, not the refused one's, is
+    /// what a meeting it makes is compared with). Codex on #1080.
+    function saveFailed(refused) {
+        if (!refused) mayBeMade = true
+        else if (!mayBeMade) { firstTry = ""; lastSent = "" }
+    }
+    function newTransactionId() {
+        const n = []
+        for (let i = 0; i < 5; i++) n.push(Math.floor(Math.random() * 4294967296))
+        return n.join("-")
+    }
     /// Which draft the personal options' answers are for (a new form
     /// ignores the answers of the one before).
     property int personalDraft: 0

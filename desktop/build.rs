@@ -56,6 +56,7 @@ fn main() {
         "qml/call_after_open.js",
         "qml/meet_now.js",
         "qml/CallInOneOnOne.qml",
+        "qml/NewTeamJump.qml",
         "qml/NewChatFirstMessages.qml",
         "qml/QuickMessageSender.qml",
         "qml/MeetNowTitle.qml",
@@ -389,6 +390,7 @@ fn main() {
         "qml/CallHealthPane.qml",
         "qml/RoomRemotePane.qml",
         "qml/TimerSpin.qml",
+        "qml/ToastTimer.qml",
         "qml/NotificationBanners.qml",
         "qml/EnrollmentDone.qml",
         "qml/FaceCaptureDialog.qml",
@@ -776,6 +778,26 @@ fn main() {
         && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
     {
         println!("cargo::rustc-link-arg=-Wl,-z,pack-relative-relocs");
+    }
+    // WebEngine's user-namespace check through glibc's fork
+    // (src/userns_check.c, TASK-1215): the binary defines clone and exports
+    // that one symbol, so libQt6WebEngineCore's clone reaches it first.
+    // Only the binary: tests keep libc's clone. The comparison switch
+    // (OST_USERNS_CHECK=clone) exists in test-harness builds only.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
+        && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
+    {
+        let mut c = cc::Build::new();
+        c.file("src/userns_check.c")
+            .warnings(true)
+            .extra_warnings(true);
+        if harness {
+            c.define("OST_USERNS_CHECK_SWITCH", None);
+        }
+        c.compile("ost_userns_check");
+        println!("cargo::rerun-if-changed=src/userns_check.c");
+        println!("cargo::rustc-link-arg-bin=ost-desktop=-Wl,--undefined=clone");
+        println!("cargo::rustc-link-arg-bin=ost-desktop=-Wl,--export-dynamic-symbol=clone");
     }
     // The functions OST runs once it's idle after the away trim, then those
     // of its start-up, laid out first and together in .text

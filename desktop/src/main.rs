@@ -53,6 +53,7 @@ mod net_guard_test;
 mod net_state;
 mod notify_bus;
 mod open_timing;
+mod player_proxy;
 mod presence_watch;
 #[cfg(test)]
 mod qml_cache_key;
@@ -1866,6 +1867,9 @@ fn main() {
     // at the system's Qt, which crashed it at start; their values go back
     // to the programs OST starts. Before any thread exists (qt_env.rs).
     qt_env::shield();
+    // The player reads OST's own loopback server itself, not through the
+    // user's proxy; before any thread too (player_proxy.rs).
+    player_proxy::except_loopback();
     // (The restart for another account, TASK-1153: its one-shot mark.)
     account_restart::take_restarted_env();
     // The allocator's limits, before any thread exists (TASK-0492).
@@ -2428,6 +2432,11 @@ fn main() {
     launcher_badge::up_next_at_quit();
     // The desktop's notifications OST still shows go with it.
     notify_bus::close_all_at_quit();
+    // The meetings' name masking still being written goes to disk before
+    // the process ends or restarts (at most about 2 s; TASK-0901).
+    if !backend::identity_mask::flush_kept(Some(std::time::Duration::from_secs(2))) {
+        tracing::warn!("the meetings' name masking wasn't all kept in time");
+    }
     // --check-web: its page's verdict is the exit status.
     if check_web {
         drop(engine);

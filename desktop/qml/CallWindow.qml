@@ -479,13 +479,31 @@ Window {
             isScreenSharerOnT2: "true", osType: "Linux", meetingType: String(contentMeetingType),
             meetingTenantId: shareHost.tenantId(), screenSharer: "1" }))
     }
+    // Annotate's board didn't load (AnnotationOverlay's failed): its
+    // window goes at once, Annotate stops, and Teams' content error says
+    // so (TASK-1151).
+    property bool annotationGaveUp: false
+    property bool annotationFailedNotice: false
+    // A new Annotate drops the last one's notice (a new call too,
+    // onStateChanged) and may make its window again. Not as Annotate goes
+    // off: annotationFrameUrl may still have its address then, and the
+    // window was made once more over the whole screen.
+    onAnnotatingChanged: if (annotating) { annotationFailedNotice = false; annotationGaveUp = false }
+    function annotationBoardFailed() {
+        // Annotate already off (its window on its way out): nothing to say.
+        if (!annotating) return
+        annotationGaveUp = true
+        annotationFailedNotice = true
+        Backends.call.contentShareStop()
+    }
     Loader {
-        active: win.annotationFrameUrl !== "" && win.sharing
+        active: win.annotationFrameUrl !== "" && win.sharing && !win.annotationGaveUp
         sourceComponent: AnnotationOverlay {
             visible: true
             frameUrl: win.annotationFrameUrl
             thread: Backends.call.callThreadId
             meetingTitle: win.peer
+            onFailed: win.annotationBoardFailed()
             onBoardReported: (url, passThrough) => {
                 const u = url.indexOf("annotation=true") >= 0 ? url : url + (url.indexOf("?") >= 0 ? "&" : "?") + "annotation=true"
                 Backends.call.contentShareState(JSON.stringify(passThrough !== undefined && passThrough !== null ? { url: u, passThrough: passThrough } : { url: u }))
@@ -1885,7 +1903,7 @@ Window {
         if (state === "calling") lobbyToast.resetForCall()
         if (state === "calling" || state === "connecting") { transcriptRan = false; openTranscriptWhenStarted = false; hoistedControls = [] }
         // (A new call's notices: TASK-0642.)
-        if (state === "calling" || state === "connecting") { maskAlertShown = false; overflowAlertShown = false; complianceAlert = null; complianceShownFor = "" }
+        if (state === "calling" || state === "connecting") { maskAlertShown = false; overflowAlertShown = false; complianceAlert = null; complianceShownFor = ""; annotationFailedNotice = false }
         // The speaker's mute is the call's (Teams' toggleMuteSpeaker): a
         // call that ends muted gives the volume back. The volume itself
         // (as last set, loaded at start; Teams' starts at 50) carries into
@@ -6150,7 +6168,7 @@ Window {
         || mismatchCard.visible || pptTakenAlert.visible || signAlert.visible || handAlert.visible
         || lowerHandAlert.visible || ledAlert.visible || breakoutCallAlert.visible || lobbyToast.visible
         || greenRoomAlert.visible || recordingConsent.noticeHeight > 0 || controlAlertCard.visible
-        || rosterPushNotice.visible
+        || rosterPushNotice.visible || annotationAlert.visible
     NoMicAlert {
         id: noMicCard
         th: theme
@@ -6283,6 +6301,18 @@ Window {
                 handAlert.visible = false; win.handAlertId = ""; win.handsBefore = []
             }
         }
+    }
+    // Teams' content-sharing error alert (its RendererInitFailed words).
+    CallAlert {
+        id: annotationAlert
+        visible: win.annotationFailedNotice
+        x: stage.x + (stage.width - width) / 2
+        y: win.belowBar + 10.7
+        z: 6
+        icon: "warning-20-filled"
+        title: qsTr("Can’t display content", "calling:kdqhvf1v2")
+        text: qsTr("There was a problem displaying the content.", "calling:k8vrojtc5")
+        onDismissed: win.annotationFailedNotice = false
     }
     CallAlert {
         id: ledAlert

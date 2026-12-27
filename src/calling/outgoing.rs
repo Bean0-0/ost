@@ -113,6 +113,9 @@ pub struct OutgoingCall {
     /// What the meeting last said about itself (locked, attendee
     /// restrictions).
     capability: super::meeting_options::MeetingCapability,
+    /// What the join's answer said about hiding names (meeting_options::
+    /// masking_named): None when it said nothing (TASK-0901).
+    masking_named: Option<bool>,
     /// The meeting's call recorder: its command URL (Record and
     /// transcribe) and what it does (transcript, recording, captions,
     /// Copilot).
@@ -829,7 +832,7 @@ impl OutgoingCall {
     }
 
     /// A getAllParticipants reply in roster form.
-    fn participants_from(reply: &serde_json::Value) -> Vec<super::roster::Participant> {
+    pub fn participants_from(reply: &serde_json::Value) -> Vec<super::roster::Participant> {
         let list = reply
             .pointer("/response/participants")
             .or_else(|| reply.get("participants"))
@@ -859,7 +862,13 @@ impl OutgoingCall {
             })
             .collect();
         let event = serde_json::json!({ "callAgentPath": "conversation/rosterUpdate/", "body": { "participants": by_mri } });
-        super::roster::roster_delta(&event.to_string()).unwrap_or_default()
+        // (A list says nothing of whose identity the meeting hides: not
+        // said, until a roster update says; TASK-0901, Codex.)
+        let mut people = super::roster::roster_delta(&event.to_string()).unwrap_or_default();
+        for p in &mut people {
+            p.listed_only = true;
+        }
+        people
     }
 
     /// Who is waiting in the meeting's lobby: (MRI, name), as Teams asks
@@ -1495,6 +1504,12 @@ impl OutgoingCall {
             has_admit = self.admit_links.0.is_some(),
             "admitted from the lobby"
         );
+    }
+
+    /// Whether the join's answer said the meeting hides attendee names:
+    /// None when it said nothing about it (TASK-0901).
+    pub fn masking_named(&self) -> Option<bool> {
+        self.masking_named
     }
 
     /// The meeting's lock and attendee restrictions, as last reported.
@@ -6903,6 +6918,9 @@ impl Placed<'_> {
                 .and_then(|v| super::ai_interpreter::meeting_state(&v))
                 .unwrap_or_default(),
             capability: capability.unwrap_or_default(),
+            masking_named: serde_json::from_str::<serde_json::Value>(response)
+                .ok()
+                .and_then(|v| super::meeting_options::masking_named(&v)),
             recorder: serde_json::from_str::<serde_json::Value>(response)
                 .map(|v| super::recorder::Tracker::from_join(&v))
                 .unwrap_or_default(),
