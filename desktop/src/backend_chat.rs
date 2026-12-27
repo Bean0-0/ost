@@ -5743,7 +5743,7 @@ impl qobject::ChatBackend {
             .reminders_saving
             .insert(id.clone(), save);
         // (Through a hold, as Teams', TASK-1179.)
-        let waiting = self.waiting_action(crate::user_actions::Kind::Save, &conv, &id, "");
+        let waiting = self.waiting_action(crate::user_actions::Kind::Save, &conv, &id);
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = crate::user_actions::run_as(waiting, |client| {
@@ -8718,7 +8718,7 @@ impl qobject::ChatBackend {
         // As message_action (through a hold, TASK-1179), but a failure
         // marks the message as Teams does ("Delete failed" by it) and it
         // shows again as it was (nobody signed in too: a plain failure).
-        let waiting = self.waiting_action(crate::user_actions::Kind::Delete, &chat_id, &id, "");
+        let waiting = self.waiting_action(crate::user_actions::Kind::Delete, &chat_id, &id);
         let qt = self.qt_thread();
         // (It says it waits on the message, as an edit does.)
         let (tell, at_chat, at_id) = (qt.clone(), chat_id.clone(), id.clone());
@@ -8851,23 +8851,18 @@ impl qobject::ChatBackend {
 
     /// The person's own action `kind` in `chat` (on `message`, "" for the
     /// chat's own) as kept while it waits, by the account signed in now;
-    /// None while none is (TASK-1179). `text`: an edit's new text, kept
-    /// whole; nothing of other messages is kept.
+    /// None while none is (TASK-1179).
     pub(super) fn waiting_of(
         &self,
         kind: crate::user_actions::Kind,
         chat: &str,
         message: &str,
-        text: &str,
     ) -> Option<crate::user_actions::Waiting> {
         // (Its file, should no start have opened it yet.)
         crate::user_actions::open(state_file(USER_ACTIONS_STEM));
         let account = crate::user_actions::me()?;
         let name = chat_logic::call_chat_name(&self.rust().chats, chat).unwrap_or_default();
-        Some(
-            crate::user_actions::Waiting::new(kind, chat, &name, text, &account)
-                .on_message(message),
-        )
+        Some(crate::user_actions::Waiting::new(kind, chat, &name, &account).on_message(message))
     }
 
     /// [`waiting_of`](Self::waiting_of) pressed now, on the Qt thread: kept
@@ -8879,9 +8874,8 @@ impl qobject::ChatBackend {
         kind: crate::user_actions::Kind,
         chat: &str,
         message: &str,
-        text: &str,
     ) -> crate::user_actions::Pressed {
-        crate::user_actions::press(self.waiting_of(kind, chat, message, text))
+        crate::user_actions::press(self.waiting_of(kind, chat, message))
     }
 
     /// An edit of `message_id` (edit_message_rich's or edit_message_with's)
@@ -8962,7 +8956,7 @@ impl qobject::ChatBackend {
         // the next start tells a saved one by; nobody signed in: a plain
         // failure, its own failure path runs.)
         let waiting =
-            crate::user_actions::press(self.waiting_of(kind, &chat_id, message_id, "").map(|w| {
+            crate::user_actions::press(self.waiting_of(kind, &chat_id, message_id).map(|w| {
                 match &edit {
                     Some(e) => w.edit(
                         e,
@@ -9083,13 +9077,8 @@ impl qobject::ChatBackend {
         let (shown_id, undo_key, replaced) = (message_id.clone(), key.clone(), replaces.clone());
         // (Kept from the press, before it waits its turn: TASK-1179.)
         let waiting = crate::user_actions::press(
-            this.waiting_of(
-                crate::user_actions::Kind::Reaction,
-                &chat_id,
-                &message_id,
-                "",
-            )
-            .map(|w| w.reaction(&key, on)),
+            this.waiting_of(crate::user_actions::Kind::Reaction, &chat_id, &message_id)
+                .map(|w| w.reaction(&key, on)),
         );
         runtime().spawn(async move {
             // One reaction write at a time: the service rejects concurrent
@@ -12238,7 +12227,7 @@ impl qobject::ChatBackend {
         };
         core_status(QString::from(tr("Adding people…")));
         // (Through a hold, as Teams', TASK-1179.)
-        let waiting = self.waiting_action(crate::user_actions::Kind::AddMembers, &chat_id, "", "");
+        let waiting = self.waiting_action(crate::user_actions::Kind::AddMembers, &chat_id, "");
         let at = waiting.at_ms();
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -12273,8 +12262,7 @@ impl qobject::ChatBackend {
             return;
         }
         // (Through a hold, as Teams', TASK-1179.)
-        let waiting =
-            self.waiting_action(crate::user_actions::Kind::RemoveMember, &chat_id, "", "");
+        let waiting = self.waiting_action(crate::user_actions::Kind::RemoveMember, &chat_id, "");
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = crate::user_actions::run_as(waiting, |client| {
@@ -12329,7 +12317,7 @@ impl qobject::ChatBackend {
         api::meeting_wake::own_act(session, &chat_id, api::meeting_wake::Field::Alerts, at);
         self.as_mut().publish_chats();
         // (Through a hold, as Teams', TASK-1179.)
-        let waiting = self.waiting_action(crate::user_actions::Kind::Mute, &chat_id, "", "");
+        let waiting = self.waiting_action(crate::user_actions::Kind::Mute, &chat_id, "");
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = crate::user_actions::run_as(waiting, |client| {
@@ -12369,7 +12357,7 @@ impl qobject::ChatBackend {
             return;
         }
         // (Through a hold, as Teams', TASK-1179.)
-        let waiting = self.waiting_action(crate::user_actions::Kind::Rename, &thread, "", "");
+        let waiting = self.waiting_action(crate::user_actions::Kind::Rename, &thread, "");
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = crate::user_actions::run_as(waiting, |client| {
@@ -12407,8 +12395,7 @@ impl qobject::ChatBackend {
             _ => return,
         };
         // (Through a hold, as Teams', TASK-1179.)
-        let waiting =
-            self.waiting_action(crate::user_actions::Kind::AnswerRequest, &chat_id, "", "");
+        let waiting = self.waiting_action(crate::user_actions::Kind::AnswerRequest, &chat_id, "");
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result =
@@ -12486,7 +12473,7 @@ impl qobject::ChatBackend {
         self.as_mut()
             .set_current_chat_name(QString::from(topic.as_str()));
         // (Through a hold, as Teams', TASK-1179.)
-        let waiting = self.waiting_action(crate::user_actions::Kind::Rename, &chat_id, "", "");
+        let waiting = self.waiting_action(crate::user_actions::Kind::Rename, &chat_id, "");
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = crate::user_actions::run_as(waiting, |client| {
@@ -12585,7 +12572,7 @@ impl qobject::ChatBackend {
         // Teams flips the label at once and puts it back if the save fails.
         self.as_mut().update_shown(&id, |m| m.saved = save);
         // (Through a hold, as Teams', TASK-1179.)
-        let waiting = self.waiting_action(crate::user_actions::Kind::Save, &chat_id, &id, "");
+        let waiting = self.waiting_action(crate::user_actions::Kind::Save, &chat_id, &id);
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = crate::user_actions::run_as(waiting, |client| {
@@ -12626,7 +12613,7 @@ impl qobject::ChatBackend {
             self.as_mut().publish_chats();
         }
         // (Through a hold, as Teams', TASK-1179.)
-        let waiting = self.waiting_action(crate::user_actions::Kind::MarkUnread, &chat_id, &id, "");
+        let waiting = self.waiting_action(crate::user_actions::Kind::MarkUnread, &chat_id, &id);
         let at = waiting.at_ms();
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -12665,7 +12652,6 @@ impl qobject::ChatBackend {
             },
             &chat_id,
             &id,
-            "",
         );
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -12797,7 +12783,7 @@ impl qobject::ChatBackend {
         let targets: Vec<serde_json::Value> =
             serde_json::from_str(&targets_json.to_string()).unwrap_or_default();
         let group_chats = group_chat_ids(&self.rust().chats_json.to_string());
-        let waiting = self.waiting_action(crate::user_actions::Kind::Forward, &source, &ids[0], "");
+        let waiting = self.waiting_action(crate::user_actions::Kind::Forward, &source, &ids[0]);
         let qt = self.qt_thread();
         // (A refusal's restart waits for it until its answer is shown, or
         // what was sent is back: SEND_HOLD_MAX into the wait at most,
@@ -14542,7 +14528,7 @@ impl qobject::ChatBackend {
         let id = chat_id.to_string();
         // (Through a hold, as Teams', TASK-1179: hidden as of now, so what
         // is said while it waits lists the chat again.)
-        let waiting = self.waiting_action(crate::user_actions::Kind::Hide, &id, "", "");
+        let waiting = self.waiting_action(crate::user_actions::Kind::Hide, &id, "");
         let at = waiting.at_ms();
         // Show it at once, as Teams does.
         if let Some(c) = self
@@ -14593,7 +14579,7 @@ impl qobject::ChatBackend {
         let id = chat_id.to_string();
         // (Through a hold, as Teams', TASK-1179: the history up to now,
         // whatever comes while it waits; Codex on #1155.)
-        let waiting = self.waiting_action(crate::user_actions::Kind::ClearHistory, &id, "", "");
+        let waiting = self.waiting_action(crate::user_actions::Kind::ClearHistory, &id, "");
         let at = waiting.at_ms();
         self.as_mut().chat_removed(chat_id.clone());
         if let Some(c) = self
@@ -14663,7 +14649,7 @@ impl qobject::ChatBackend {
     pub fn leave_chat(self: Pin<&mut Self>, chat_id: &QString) {
         let id = chat_id.to_string();
         // (Through a hold, as Teams', TASK-1179.)
-        let waiting = self.waiting_action(crate::user_actions::Kind::Leave, &id, "", "");
+        let waiting = self.waiting_action(crate::user_actions::Kind::Leave, &id, "");
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = crate::user_actions::run_as(waiting, |client| {
@@ -16284,7 +16270,7 @@ impl qobject::ChatBackend {
         }
         // (Through a hold, as Teams', TASK-1179.)
         let waiting = crate::user_actions::press(
-            self.waiting_of(crate::user_actions::Kind::Reaction, &chat, &message, "")
+            self.waiting_of(crate::user_actions::Kind::Reaction, &chat, &message)
                 .map(|w| w.reaction(&key, true)),
         );
         let qt = self.qt_thread();
