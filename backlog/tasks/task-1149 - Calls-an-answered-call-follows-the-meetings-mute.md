@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-25T12:34:00Z'
-updated_date: '2026-12-26T14:05:00Z'
+updated_date: '2026-12-27T00:03:00Z'
 labels:
   - calls
   - parity
@@ -24,7 +24,7 @@ When the meeting mutes you (an organizer's Mute, or Mute all) in a call you answ
 - [x] #1 In a call you answered, the meeting muting you shows you muted and stops your microphone, as in a call you joined
 - [x] #2 Unmuting after the meeting muted you asks the meeting first, and the microphone opens only once it lets you, as in a call you joined
 - [ ] #3 Net tests for both, and a live check with Teams on the other side muting you
-- [ ] #4 While the meeting has turned attendees' microphones off (no unmute link), the mute button is disabled with Teams' words ("Cannot unmute"), as Teams disables its button
+- [x] #4 While the meeting has turned attendees' microphones off (no unmute link), the mute button is disabled with Teams' words ("Unable to unmute yourself."), as Teams disables its button
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -41,4 +41,7 @@ Evidence: #1034's runs at ed53b21de, on the branch merged with main 422bc6446: t
 Open:
 - #3: the net tests for both are there (above), but the live check with Teams on the other side muting us hasn't run yet.
 - #4: the Mic button is disabled while the meeting has muted us and gives no unmute link (backend::join_audio_tests::cannot_unmute_self_follows_the_call_shown and the other cannot_unmute_self tests, calling::incoming::net_tests::answered_cannot_unmute_self_only_when_the_meeting_muted_us; drills d1-d5 and bd1-bd4). Its words are Teams' Mic button reason, 'Unable to unmute yourself.', but the criterion quotes 'Cannot unmute' (Teams' People pane). Not ticked until the criterion's quote is settled.
+
+State check 2026-12-27 (main d2a30e618): #4 quoted the wrong words: "Cannot unmute" is what Teams' People pane says beside a person, and the Mic button says "Unable to unmute yourself." (the coordinator, 2026-12-27). OST's Mic button says exactly that today (CallWindow.qml micReasonText, with Teams' own text id), and its People pane says "Cannot unmute". So #4 is met on main by the tests named above: cannot_unmute_self_follows_the_call_shown (the button's state and its words) and answered_cannot_unmute_self_only_when_the_meeting_muted_us.
+Open: #3's live check, Teams desktop muting OST in a call OST answered (a test PC with Teams).
 <!-- SECTION:NOTES:END -->
