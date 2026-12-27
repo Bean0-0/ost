@@ -23,7 +23,12 @@ Item {
         Ost.MeetingForm.OutlookSwitch { id: sw; accessible: "Switch"; onToggled: on = !on }
         Ost.MeetingForm.OutlookFieldButton { id: field; icon: "add-20"; label: "Field" }
         Ost.MeetingForm.OutlookToolButton { id: tool; icon: "add-20"; tip: "Tool" }
-        Ost.MeetingForm.OutlookBarButton { id: bar; icon: "add-20"; label: "Bar" }
+        // (The command bar is one stop: its buttons are in a RovingRow.)
+        Ost.RovingRow {
+            items: [bar, bar2]
+            Ost.MeetingForm.OutlookBarButton { id: bar; icon: "add-20"; label: "Bar" }
+            Ost.MeetingForm.OutlookBarButton { id: bar2; icon: "add-20"; label: "Bar 2" }
+        }
         Item { id: after; width: 10; height: 10; activeFocusOnTab: true }
     }
 
