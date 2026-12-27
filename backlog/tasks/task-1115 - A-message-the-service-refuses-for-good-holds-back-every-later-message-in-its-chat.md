@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T17:48:00Z'
-updated_date: '2026-12-24T17:51:00Z'
+updated_date: '2026-12-27T01:31:00Z'
 labels:
   - compose
   - outbox
@@ -30,3 +30,15 @@ Found offline in the 0.6.5 replay: with a failed head (a 201 without a Location 
 - [ ] #4 Which answers end a message for good is stated and tested: a 4xx other than 408 and 429 marks it failed and lets later messages in the chat go
 - [ ] #5 A 2xx without a usable id (no Location) counts as sent: it isn't POSTed again, doesn't hold back later messages, and takes its id from the echo or the history (same clientmessageid); tested with a service answer that has no Location
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Read in the code of Teams 26334.1703.5459.7547 on 2026-12-27 (file and character position; nothing tried live).
+- Later messages don't wait. Every message is tried at once on its first send, whatever is waiting ahead of it in its chat, unless it was marked as depending on an earlier action that isn't done. (precompiled-shared-worker-a4bc541cdf3e6f62.js, 9641375 to 9645800 and 9652283.) A strict order per queue exists, but its setting is off in the production configuration (config-prod-f36e33779b121485.js, 29097); a server-side setting can turn it on.
+- An answer that isn't final: the message shows as retrying and goes into the stored queue, to be tried again (for 48 hours or 10 counted failures at most; the send's own transport tries a few times before that, up to 7 when there is no network). Such answers are 401, 412, 429, 500, 502, 503, 504, 507, 509, 511, 599, and no answer at all. (precompiled-shared-worker-a4bc541cdf3e6f62.js, 9638499 to 9639400 and 12637478 to 12640800; the transport 12209591; limits in config-prod, 29231, 29297 and 536947.)
+- Any other status that isn't 2xx is final (400, 403, 404 and also 408): the message shows as failed, leaves the queue, and doesn't hold back what comes after it. (Same places, and 13065538.) #2 and #4 here count 408 as temporary; Teams doesn't.
+- A scheduled message is the exception: any failed answer shows it as failed.
+- With the order setting on, a message waits until those before it have gone or failed for good.
+- Not covered by reading: what is on screen while later messages overtake one that is retrying.
+<!-- SECTION:NOTES:END -->
