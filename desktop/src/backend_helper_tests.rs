@@ -2525,7 +2525,7 @@ fn a_busy_camera_shows_from_its_fifth_failed_start_in_the_call() {
 #[test]
 fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
     use crate::{edit_drafts, scheduled_cancels, timeline_cache};
-    let _opens = net_tests::KEPT_OPEN_TURN.blocking_lock();
+    let _opens = KEPT_OPEN_TURN.blocking_lock();
     let turn = |lock: &'static std::sync::Mutex<()>| lock.lock().unwrap_or_else(|e| e.into_inner());
     let _account = turn(&beyond_latest_tests::ACCOUNT_TURN);
     let _cancels = turn(&scheduled_cancels::TEST_LOCK);
