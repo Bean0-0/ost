@@ -5127,8 +5127,10 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
     ("ChannelFiles.qml", &["trail"], NotMeeting("a folder trail")),
     (
         "ChannelMeetingsPane.qml",
-        &["pane.roster", "pane.organizer", "personList.currentIndex"],
-        NotMeeting("a channel's meeting organizers (a filter you choose)"),
+        &["pane.roster", "pane.organizer", "marked"],
+        NotMeeting(
+            "a channel's meeting organizers (a filter you choose), and the one the arrows went to",
+        ),
     ),
     (
         "ChannelMenu.qml",
@@ -5700,9 +5702,11 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
             "slashPerson",
             "topPeople",
             "field.text",
-            "notePicker.current",
+            "marked",
         ],
-        NotMeeting("go-to and search people (the directory)"),
+        NotMeeting(
+            "go-to and search people (the directory), and the person the arrows went to in the status note's @ list",
+        ),
     ),
     (
         "TransferDialog.qml",
