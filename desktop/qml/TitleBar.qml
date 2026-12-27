@@ -464,8 +464,8 @@ Rectangle {
             }
             // The arrows move through the suggestions; Enter opens the one
             // picked, else the results.
-            Keys.onDownPressed: suggestions.move(1)
-            Keys.onUpPressed: suggestions.move(-1)
+            Keys.onDownPressed: { suggestions.move(1); root.markSlash() }
+            Keys.onUpPressed: { suggestions.move(-1); root.markSlash() }
             // Alt+arrows scroll the scope pills that don't fit.
             Keys.onLeftPressed: e => { if (e.modifiers & Qt.AltModifier) suggestions.scrollPills(-1); else e.accepted = false }
             Keys.onRightPressed: e => { if (e.modifiers & Qt.AltModifier) suggestions.scrollPills(1); else e.accepted = false }
@@ -791,11 +791,16 @@ Rectangle {
             return
         }
         // /chat, /call: their person first.
-        root.slashCmd = c.name; root.slashPerson = null
+        root.slashCmd = c.name; root.slashPerson = null; root.slashMark = null
         field.text = ""
         field.forceActiveFocus()
         root.askSuggestions()
     }
+    /// The person the arrows went to for /chat, /call, with the text then
+    /// typed (TASK-1272).
+    property var slashMark: null
+    function markSlash() { slashMark = slashCmd ? { text: field.text, mri: (suggestions.options[suggestions.current] || {}).mri || "" } : null }
+    onSlashPeopleChanged: if (slashMark && slashMark.text === field.text) suggestions.current = slashPeople.findIndex(p => p.mri === slashMark.mri)
     function pickSlashPerson(p) {
         const name = p.plain_name || p.name || ""
         if (root.slashCmd === "call") {
@@ -1082,6 +1087,10 @@ Rectangle {
     }
     // Enter: the picked row, else the results (with the filters).
     function enter() {
+        // (/chat, /call: gone, Enter marks the first.)
+        const m = root.slashCmd && root.slashMark && root.slashMark.text === field.text ? suggestions.options.findIndex(p => p.mri === root.slashMark.mri) : -2
+        if (m >= 0) { root.pick(suggestions.options[m]); return }
+        if (m === -1 && suggestions.options.length) { suggestions.current = 0; root.markSlash(); field.Accessible.announce(suggestions.options[0].plain_name || suggestions.options[0].name || ""); return }
         const o = suggestions.current >= 0 ? suggestions.options[suggestions.current] : null
         if (o) { root.pick(o); return }
         root.submitResults()

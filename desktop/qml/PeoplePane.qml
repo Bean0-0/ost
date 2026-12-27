@@ -410,11 +410,12 @@ Rectangle {
                 picker.results = []
                 picker.highlighted = 0
                 picker.keyed = false
+                picker.lost = false
                 if (root.canInvite && root.query.length > 0) pickDebounce.restart()
             }
-            Keys.onDownPressed: { picker.highlighted = Math.min(picker.options.length - 1, picker.highlighted + 1); picker.keyed = true }
-            Keys.onUpPressed: { picker.highlighted = Math.max(0, picker.highlighted - 1); picker.keyed = true }
-            Keys.onReturnPressed: if (picker.shown) picker.choose(picker.options[picker.highlighted])
+            Keys.onDownPressed: picker.go(Math.min(picker.options.length - 1, picker.highlighted + 1))
+            Keys.onUpPressed: picker.go(Math.max(0, picker.highlighted - 1))
+            Keys.onReturnPressed: if (picker.shown) { if (picker.lost) { picker.go(0); Accessible.announce(picker.options[0].name || "") } else picker.choose(picker.options[picker.highlighted]) }
             Keys.onEscapePressed: field.text = ""
             Accessible.role: Accessible.EditableText
             Accessible.name: root.canInvite || root.meeting ? root.invitePlaceholder : qsTr("Type a name")
@@ -494,6 +495,12 @@ Rectangle {
         /// The arrow keys moved the active option: only then is it drawn
         /// highlighted (Fluent's TagPicker; people_picker.mjs).
         property bool keyed: false
+        /// The one the arrows went to: answers and people joining the call
+        /// keep them marked; gone, Enter marks the first (TASK-1272).
+        property string markedMri: ""
+        property bool lost: false
+        function go(i) { highlighted = i; keyed = true; lost = false; markedMri = (options[i] || {}).mri || "" }
+        onOptionsChanged: if (keyed) { const i = options.findIndex(o => o.mri === markedMri); highlighted = Math.max(0, i); lost = i < 0; keyed = !lost }
         readonly property string tag: "callinvite" + Math.floor(Math.random() * 1e9).toString(36)
         /// The number what's typed reads as (pickerPhoneNumber's {mri,
         /// display}), once your dial plan is read, so the number is the
@@ -579,8 +586,6 @@ Rectangle {
                 try { v = JSON.parse(json) } catch (e) {}
                 if (v.q !== root.query) return
                 picker.results = v.people || []
-                picker.highlighted = 0
-                picker.keyed = false
             }
         }
         visible: shown

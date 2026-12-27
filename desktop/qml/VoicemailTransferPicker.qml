@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop // qmllint disable unused-imports
 
 // Teams' voicemail transfer target (settings-app `rg`, measured on winpc
 // 2026-11-19): with no target, its people picker ("Type a name or number",
@@ -70,9 +71,15 @@ Item {
             for (const p of people.filter(p => exclude.indexOf(Mri.work(p.id)) < 0).slice(0, 8)) out.push({ kind: "person", name: p.name || "", sub: p.sub || "", mri: Mri.work(p.id), oid: p.id })
         return out
     }
-    property int current: 0
+    /// The person the arrows or the pointer's own move went to; a new answer
+    /// keeps them marked; gone (-1), Enter marks the first (TASK-1272).
+    property string markedMri: ""
+    readonly property int current: markedMri ? rows.findIndex(r => r.mri === markedMri) : 0
+    function mark(i) { markedMri = rows[i] ? rows[i].mri : "" }
+    function enter() { if (current < 0) { mark(0); field.Accessible.announce(rows[0].name) } else choose(rows[current]) }
+    property var hoverSeen: null
     onTargetMriChanged: { list.close(); field.text = "" }
-    function typeForTest(q) { field.forceActiveFocus(); field.text = q; root.current = 0; root.search(q.trim()); if (q.trim()) list.open() }
+    function typeForTest(q) { field.forceActiveFocus(); field.text = q; root.markedMri = ""; root.search(q.trim()); if (q.trim()) list.open() }
     function rowsForTest() { return { open: list.opened, rows: rows.map(r => [r.kind, r.name, r.sub || "", r.mri]), list: list.opened ? [list.x, list.y, list.width, list.height] : null } }
     function choose(r) {
         root.picked(r.mri, r.oid, r.kind === "pstn" ? r.name : r.name)
@@ -100,12 +107,12 @@ Item {
             x: 12; width: parent.width - (text ? 42 : 24); anchors.verticalCenter: parent.verticalCenter
             font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
             selectByMouse: true
-            onTextEdited: { root.current = 0; searchDelay.restart(); if (text.trim()) list.open(); else list.close() }
+            onTextEdited: { root.markedMri = ""; searchDelay.restart(); if (text.trim()) list.open(); else list.close() }
             Text { visible: !field.text; textFormat: Text.PlainText; text: root.placeholder; font: field.font; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
-            Keys.onDownPressed: { if (!list.opened && root.rows.length) list.open(); root.current = Math.min(root.current + 1, root.rows.length - 1) }
-            Keys.onUpPressed: root.current = Math.max(root.current - 1, 0)
-            Keys.onReturnPressed: if (list.opened && root.rows.length) root.choose(root.rows[root.current])
-            Keys.onEnterPressed: if (list.opened && root.rows.length) root.choose(root.rows[root.current])
+            Keys.onDownPressed: { if (!list.opened && root.rows.length) list.open(); root.mark(Math.min(root.current + 1, root.rows.length - 1)) }
+            Keys.onUpPressed: root.mark(Math.max(root.current - 1, 0))
+            Keys.onReturnPressed: if (list.opened && root.rows.length) root.enter()
+            Keys.onEnterPressed: if (list.opened && root.rows.length) root.enter()
             Keys.onEscapePressed: { text = ""; list.close() }
             Accessible.role: Accessible.EditableText
             Accessible.name: root.accessibleName
@@ -116,6 +123,7 @@ Item {
             id: list
             y: box.height; width: box.width; padding: 4
             visible: opened && root.rows.length > 0
+            onAboutToShow: root.hoverSeen = null
             closePolicy: Popup.CloseOnPressOutsideParent | Popup.CloseOnEscape
             background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
             contentItem: Column {
@@ -165,7 +173,8 @@ Item {
                             font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                             color: root.th.onFill(row, root.th.textSecondary)
                         }
-                        HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) root.current = row.index }
+                        // (Only the pointer's own move marks: Qt hovers a row shown under a still one.)
+                        HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor; onPointChanged: { const p = point.scenePosition, s = root.hoverSeen; if (hovered && s && (s.x !== p.x || s.y !== p.y)) root.mark(row.index); root.hoverSeen = p } }
                         TapHandler { onTapped: root.choose(row.modelData) }
                         Accessible.role: Accessible.ListItem
                         Accessible.name: row.modelData.name + (row.modelData.kind === "pstn" ? ", " + qsTr("External") : "")
