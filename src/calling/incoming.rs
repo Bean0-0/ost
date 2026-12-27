@@ -1522,6 +1522,8 @@ fn find_key<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::V
 /// An answered call. Dropping it stops the media; call [`ActiveCall::hang_up`]
 /// to also end the call for the other side.
 pub struct ActiveCall {
+    /// It counts as a call to be ended while it is there.
+    _open: super::open_calls::OpenCall,
     notification: CallNotification,
     /// The accepted leg (the acceptance's callLeg link), for keep-alives
     /// and hang-up.
@@ -1803,6 +1805,7 @@ impl ActiveCall {
         // (As every answer does: a new address is told of what was given.)
         me.given.note("call/end/");
         let mut call = ActiveCall {
+            _open: super::open_calls::OpenCall::begin(),
             notification,
             call_leg: None,
             keep_alive: None,
@@ -1919,6 +1922,7 @@ impl ActiveCall {
         notification.conversation = Some(conversation);
         notification.meeting_details = meeting_details;
         ActiveCall {
+            _open: super::open_calls::OpenCall::begin(),
             notification,
             call_leg: None,
             keep_alive: None,
@@ -3321,6 +3325,8 @@ pub async fn answer_unless_left(
         call.notification.is_some() || call.attached.is_some() || call.forked.is_some(),
         "Not a call invitation"
     );
+    // (Until it is answered, and then counts itself, or is withdrawn.)
+    let _open = super::open_calls::OpenCall::begin();
     let key = call.key.clone();
     // Answered while the push channel is (re)connecting: the answer waits
     // for it, as a placed call does (TASK-0803); Leave stops the wait.
@@ -3575,6 +3581,7 @@ async fn answer_notification(
     };
 
     let call = ActiveCall {
+        _open: super::open_calls::OpenCall::begin(),
         notification,
         call_leg: leg.url,
         keep_alive,
@@ -3710,6 +3717,7 @@ async fn answer_webrtc(
         Err(e) => (None, Some(anyhow::anyhow!("WebRTC audio task failed: {e}"))),
     };
     let call = ActiveCall {
+        _open: super::open_calls::OpenCall::begin(),
         notification,
         call_leg: leg.url,
         keep_alive,
@@ -3855,6 +3863,7 @@ async fn answer_meeting_offer(
         ),
     };
     let call = ActiveCall {
+        _open: super::open_calls::OpenCall::begin(),
         notification,
         call_leg: leg.url,
         keep_alive,
