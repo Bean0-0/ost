@@ -3302,7 +3302,7 @@ async fn cold_and_warm_opens_send_exactly_these_requests() {
 
     // An earlier run's full reads, kept on disk with their syncStates.
     for (_, chat, last, thread) in &chats {
-        load_messages(chat.clone(), false, false, row(*last, *thread))
+        load_messages(chat.clone(), false, false, row(last, thread))
             .await
             .unwrap();
     }
@@ -3325,7 +3325,7 @@ async fn cold_and_warm_opens_send_exactly_these_requests() {
         read_at_open().lock().unwrap().remove(chat);
         api::messages::remember_read_position(chat, 1);
         let before = reads(chat.as_str());
-        load_messages(chat.clone(), false, false, row(*last, *thread))
+        load_messages(chat.clone(), false, false, row(last, thread))
             .await
             .unwrap();
         let cold = sent(before, chat.as_str());
@@ -3349,7 +3349,7 @@ async fn cold_and_warm_opens_send_exactly_these_requests() {
         );
         // Warm: again in this run.
         let before = reads(chat.as_str());
-        load_messages(chat.clone(), false, false, row(*last, *thread))
+        load_messages(chat.clone(), false, false, row(last, thread))
             .await
             .unwrap();
         assert_eq!(
