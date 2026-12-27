@@ -8083,6 +8083,12 @@ impl qobject::CallBackend {
                 });
                 return;
             }
+            // So with a consult's own; the window asks once it's the call.
+            if !muted && consult_blocks(&slot) {
+                tracing::info!("unmute held back: the consult's recording asks for consent");
+                show_consult_muted(&qt, &slot);
+                return;
+            }
             if let Some(call) = slot.active.as_ref() {
                 call.set_muted(muted);
             }
@@ -8728,7 +8734,7 @@ impl qobject::CallBackend {
             end_start(&mute);
             slot.cancel_consult = None;
             match result {
-                Ok(call)
+                Ok(mut call)
                     if matches!(
                         slot.consult_state,
                         teams_cli::calling::consult::Consult::Placing { .. }
@@ -8738,9 +8744,16 @@ impl qobject::CallBackend {
                         replace = call.replace_link().is_some(),
                         "consult call answered"
                     );
-                    let shown =
-                        settle_start(&mute, call.mute_flag().as_ref(), |m| call.set_muted(m));
+                    // Consent kept while it rang (TASK-1324).
+                    adopt_early_consent_placed(&mut slot, &mut call);
+                    let shown = settle_start_gated(
+                        &mute,
+                        call.recording_consent_required(),
+                        call.mute_flag().as_ref(),
+                        |m| call.set_muted(m),
+                    );
                     show_started_mute(&qt, shown);
+                    first_takes_window_mute(&slot);
                     window_shows_audio(call.audio_on());
                     slot.consult = Some(call);
                     let (next, _) = slot.consult_state.step(Event::Answered);
@@ -8955,6 +8968,9 @@ impl qobject::CallBackend {
                     }
                     slot.outgoing = slot.consult.take();
                     publish_consult(&qt, &slot);
+                    // Its own recording consent, which nobody was asked
+                    // while it was a consult (TASK-1324).
+                    tell_stored_consent(&qt, &slot);
                     drop(slot);
                     // A silent merge moves the person's leg out of the held
                     // call: leaving it before the service has done so loses
