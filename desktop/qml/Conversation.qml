@@ -873,6 +873,8 @@ Rectangle {
             else root.windowMembers = Array.isArray(v) ? v : []
         }
     }
+    /// The group's new name, once it has it, for its own window's title.
+    signal renamedHere(string name)
     // A chat's own window follows what was changed in its chat (the main
     // window's roster and status line are the open chat's): its people once
     // they changed, or why they, or its name, couldn't be changed.
@@ -882,6 +884,7 @@ Rectangle {
             if (id !== root.chatId) return
             if (error) compose.showBanner(error, true, 8000)
             else if (change === "people") root.loadWindowMembers()
+            else if (change === "name") root.renamedHere(value)
         }
     }
     // Teams' Attendance card shows to the meeting's organizer and

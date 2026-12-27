@@ -87,18 +87,13 @@ Window {
         width: visible ? 360 : 0
         onClosed: chat.copilotHistoryOpen = false
     }
-    // The group's new name, once it has it (its people, and what couldn't
-    // be changed: the Conversation's).
-    Connections {
-        target: chatBackend
-        function onChatChangedHere(id, change, value, error) { if (id === win.chatId && change === "name" && !error) win.chatName = value }
-    }
     Conversation {
         id: chat
         anchors { top: titleRow.bottom; left: parent.left; right: copilot.left; bottom: parent.bottom }
         popout: true
         chatId: win.chatId
         chatName: win.chatName
+        onRenamedHere: name => win.chatName = name
         // (A 19:uni01_… one-on-one the chat list knows as such isn't.)
         isGroup: (win.chatId.endsWith("@thread.v2") || win.chatId.indexOf("meeting_") >= 0) && ((chatStore.byId[win.chatId] || {}).isGroup !== false)
         chatPhotoId: win.photoId
