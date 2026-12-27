@@ -7,6 +7,58 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+## [0.6.11] - 2026-12-27
+
+A bug-fix release. In some calls OST didn't notice that a recording had
+begun to ask for your consent, so your microphone, camera or sharing could
+be on in it without your agreement. Everyone on 0.6.10 or earlier should
+upgrade.
+
+- **A recording that starts asking for your consent is no longer missed.**
+  In 0.5.0 to 0.6.10, OST lost that question when it came while you were in
+  a breakout room or waited in the meeting's lobby to come back, while a
+  call you placed was still ringing, or while a call was being transferred.
+  Nobody asked you then, and your microphone could be on in the recording;
+  a video call you placed also started its camera. OST now takes the
+  question for the call it belongs to, shuts your microphone and camera
+  there, and asks you before they can come on again (TASK-1321).
+- **A second call you start to ask someone first asks for your consent
+  too.** In 0.5.0 to 0.6.10, OST lost the question of a recording that began
+  asking in that second call. Your microphone could be on in that recording
+  from then on, and once the calls were merged or the first one ended, your
+  camera and sharing worked in it too, without your agreement. Its
+  microphone now stays off, and the first call's with it, and OST asks you
+  before your microphone, camera or sharing can come on in it (TASK-1324).
+- **A consent question left over from the last call closes with it.** "Do
+  you agree to the use of your audio and video?" stayed open in the next
+  call, where Yes would have agreed to a recording there that nobody had
+  asked about (TASK-1257).
+- **Changing one of your channel meetings no longer removes the people
+  invited to it.** Changing the title or dragging the meeting right after
+  opening it, before its people had loaded, took them all off when the
+  update was sent. With a personal account, an event opened with Edit on
+  its card now shows its invitees, and adding someone who is invited
+  already no longer removes the others (TASK-1256).
+- **Changing an event right after opening it no longer empties its text.**
+  When you had opened another event before, an update sent before the
+  event's details had loaded took its agenda and the join details in its
+  text away for everybody. What you type before they have loaded stays,
+  above the event's own text (TASK-1276).
+- **Editing a message keeps its quoted lines as a quote.** Until now,
+  editing a message that held a quote sent the quoted lines back as plain
+  text, although nobody had touched them (TASK-1255).
+- **A team you create from scratch on the Create a team page asks before
+  it discards what you typed.** The dialog has its Close button there too,
+  as Teams has. Before, Cancel threw everything away at once, and could
+  open the template under it as well.
+- **Removing an email reminder while you edit another one no longer loses
+  a reminder.** With a reminder above the one you were editing removed,
+  Save wrote your changes over the reminder after it (TASK-0857).
+- In the lists of people for "/call", for adding someone to a call and for
+  voicemail and forwarding in Settings, Enter takes the person you marked,
+  even if the list has changed since. Before, it took whoever had moved into
+  that row, and rang or saved them at once (TASK-1272).
+
 ## [0.6.10] - 2026-12-27
 
 A security and bug-fix release. A call you put on hold no longer goes on

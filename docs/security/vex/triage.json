@@ -433,7 +433,7 @@
     "openssl-dtls-limited": {
       "status": "not_affected",
       "justification": "inline_mitigations_already_exist",
-      "impact": "OST limits what this can take. Since 0.6.10 a call's peer may send handshake messages of 32 KB at most (SSL_CTRL_SET_MAX_CERT_LIST, src/calling/webrtc_audio.rs). OpenSSL keeps ten messages that arrive out of order, so they take about 360 KB per handshake instead of 1.4 MB (read in OpenSSL 3.5.5's source, not measured). A call has one DTLS session, and a second only while a new offer's session replaces it. Calls are the only DTLS in OST: FFmpeg is built without its dtls protocol, OST doesn't use Qt's DTLS, and QtWebEngine has its own TLS code. OST 0.6.9 and earlier don't have this limit."
+      "impact": "OST limits what this can take. Since 0.6.10 a call's peer may send handshake messages of 32 KB at most (SSL_CTRL_SET_MAX_CERT_LIST, src/calling/webrtc_audio.rs). OpenSSL keeps ten messages that arrive out of order, so they take 361 KB per handshake instead of 1.4 MB (361 KB measured with OpenSSL 3.5.5; 1.4 MB read in its source). A call has one DTLS session, and a second only while a new offer's session replaces it. Calls are the only DTLS in OST: FFmpeg is built without its dtls protocol, OST doesn't use Qt's DTLS, and QtWebEngine has its own TLS code. OST 0.6.9 and earlier don't have this limit."
     },
     "openssl-qt-verify": {
       "status": "affected",
