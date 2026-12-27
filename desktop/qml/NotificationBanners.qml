@@ -519,6 +519,7 @@ Window {
                         return q.map(k => k === "yes" && backend.skinTone > 0 ? "yes-tone" + backend.skinTone : k)
                     }
                     delegate: Rectangle {
+                        id: quick
                         required property var modelData
                         readonly property string key: typeof modelData === "string" ? modelData : (modelData.key || modelData.id || "")
                         width: 32; height: 31.33; radius: 4
@@ -527,7 +528,8 @@ Window {
                         HoverHandler { id: emoHover; cursorShape: Qt.PointingHandCursor }
                         MouseArea { anchors.fill: parent; onClicked: { reactMenu.close(); rb.reacted(parent.key) } }
                         Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("React with %1").arg(parent.key)
+                        // (Teams' words; Teams puts the reaction's id in them, "yes".)
+                        Accessible.name: qsTr("%1 emoji").arg(backend.emoticonName(quick.key))
                     }
                 }
             }
