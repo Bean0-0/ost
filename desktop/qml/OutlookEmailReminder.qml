@@ -88,7 +88,9 @@ Popup {
         list = l; editing = -2; custom = false; message.text = ""
         saved(list)
     }
-    function removeRow(i) { list = list.filter((_, j) => j !== i); saved(list) }
+    // (One above the reminder being edited moves that one's row up:
+    // `editing` is its row, and Save would write over the one after it.)
+    function removeRow(i) { if (editing >= 0 && i < editing) editing--; list = list.filter((_, j) => j !== i); saved(list) }
     /// A typed time ("9:15 AM", "21:15") on Custom's day.
     function setTyped(t) {
         const m = /^\s*(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?\s*m?\.?\s*$/i.exec(t)
