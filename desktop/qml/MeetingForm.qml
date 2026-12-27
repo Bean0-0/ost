@@ -465,7 +465,11 @@ Item {
                 html = html.replace(m[0], "")
             }
         }
+        // (What was typed before the event's own text came stays, above it.)
+        const typed = bodyKnown ? "" : bodyHtml(), at = editor.cursorPosition
         setBody(html); bodyAtLoad = bodyHtml()
+        if (typed) { setBody(typed + html); editor.cursorPosition = at }
+        bodyKnown = true
         // A series' repeat (an occurrence shows its series').
         if (detail.recurrence && !dirty) { recurrence = scopedRecurrence(fromGraph(detail.recurrence, startAt)); recurrenceAtLoad = recurrenceKey(recurrence) }
         if (detail.reminder !== undefined) reminder = detail.reminder
@@ -496,6 +500,9 @@ Item {
     /// The details as the form opened them (an update sends the body only
     /// when it changed).
     property string bodyAtLoad: ""
+    /// Whether the form holds the event's own text: one opened to edit does
+    /// once its details are in. Until then an update sends no text.
+    property bool bodyKnown: true
 
     // Links in the details as Teams' event page draws them (Outlook's
     // editor, measured 2026-11-23): the browser's #0000EE in light, #BA7CFF
@@ -617,6 +624,7 @@ Item {
         lobbyBypass = PaneOptions.ORG_DEFAULT; recordAuto = PaneOptions.ORG_DEFAULT; optionPicks = ({})
         reminder = 15; sensitivity = "normal"; eventCategories = []
         virtualAppointment = false; guests = [{ name: "", email: "" }]; noticeClosed = false
+        bodyAtLoad = ""; bodyKnown = true
         titleInput.text = ""; editor.text = ""; peopleInput.text = ""; optionalInput.text = ""
         channelInput.text = ""; locationInput.text = ""; places = []
         addedTabs = []; pendingAddedTab = ""
@@ -649,6 +657,7 @@ Item {
         loading = true
         event = ev || ({}); detail = ({})
         mode = asOrganizer ? "edit" : "view"
+        bodyKnown = false
         scope = !isSeries ? "" : withScope ? withScope : event.event_type === "seriesMaster" ? "series" : "occurrence"
         editingId = ev.id || ""
         titleInput.text = ev.subject || ""
@@ -909,7 +918,7 @@ Item {
             locations: placesListed ? places.map(p => p.name) : null,
             rooms: placesListed && roomsKnown ? places.filter(p => p.room).map(p => p.address) : null,
             bodyHtml: bodyHtml(),
-            bodyChanged: bodyHtml() !== bodyAtLoad,
+            bodyChanged: bodyKnown && bodyHtml() !== bodyAtLoad,
             recurrenceChanged: recurrenceEdited,
             recurrenceKept: SeriesKept.flags(recurrence, recurrenceEdited).recurrenceKept,
             recurrenceRangeSet: SeriesKept.flags(recurrence, recurrenceEdited).recurrenceRangeSet,
@@ -940,6 +949,14 @@ Item {
     function primaryAction() {
         if (primaryKind === "join") { if (event.join_url) root.join(); return }
         if (!primaryEnabled) return
+        // (Text typed while the event's own isn't known would replace it:
+        // not sent, and the details are asked for again. A channel meeting
+        // without its iCalUId goes out with the whole text.)
+        if (existing && !bodyKnown && (bodyHtml() || channel && !event.ical_uid)) {
+            backend.showToast(qsTr("This event's details couldn't be read, so nothing was changed. Try again in a moment."), "error")
+            calendarCall("detail", { calendar: event.calendar_id || "" })
+            return
+        }
         // A new repeat for a series asks first (Outlook's "Edit series");
         // this and all following events are sent as they are.
         if (existing && isSeries && recurrenceEdited && scope !== "following") { editSeriesDialog.open(); return }
