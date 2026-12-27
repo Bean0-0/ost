@@ -3,10 +3,11 @@ id: TASK-1139
 title: >-
   A message whose Teams picture OST cannot load still shows, with the picture as
   its text
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-25T07:20:00Z'
-updated_date: '2026-12-26T17:14:00Z'
+updated_date: '2026-12-27T00:04:00Z'
 labels:
   - chat
   - parity
