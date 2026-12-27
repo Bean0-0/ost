@@ -20,6 +20,8 @@ import QtQuick.Controls.Basic
 // The component itself is Loop's own (LoopPage, docs/spec/loop-host.md).
 Rectangle {
     id: root
+    /// Popups declared in an item of their own (close_popups.mjs).
+    readonly property var morePopups: [moreMenu, accessPop, locations]
 
     // Qt WebEngine loaded ahead of this file's first web page, as soon as
     // the intent is known (TASK-0492): loading LoopPageWeb.qml by its address

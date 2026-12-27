@@ -15,6 +15,7 @@ import "audio_dropin.mjs" as AudioDropIn
 import "returned_files.mjs" as ReturnedFiles
 import "box_card.mjs" as BoxCard
 import "chat_session.mjs" as ChatSession
+import "close_popups.mjs" as ClosePopups
 
 // The open chat: header with tabs and actions, message list, compose box.
 Rectangle {
@@ -1204,7 +1205,9 @@ Rectangle {
         parentItem: root
         component: Component {
             LeaveChatDialog {
-                onConfirmed: removeHistory => { const id = root.chatId; chatBackend.leaveChat(id); if (removeHistory) chatBackend.removeChatHistory(id) }
+                property string chat: ""
+                onAboutToShow: chat = root.chatId
+                onConfirmed: removeHistory => { chatBackend.leaveChat(chat); if (removeHistory) chatBackend.removeChatHistory(chat) }
             }
         }
     }
@@ -1239,13 +1242,16 @@ Rectangle {
     ConfirmDialog {
         id: groupCallConfirm
         property bool video: false
+        property string chat: ""
+        onAboutToShow: chat = root.chatId
         dialogWidth: 600
         bodyless: true
         body: ""
         title: qsTr("Are you sure you want to call everyone in the group?", "calling:k2mjfalip")
         cancelText: qsTr("Cancel", "calling:k9przwwus")
         confirmText: qsTr("Confirm", "calling:k2w4a4b0a")
-        onConfirmed: groupCallConfirm.video ? root.videoCall() : root.call()
+        // (The call is the open chat's.)
+        onConfirmed: if (chat === root.chatId) { if (video) root.videoCall(); else root.call() }
     }
     ConfirmDialog {
         id: removeHistoryAsk
@@ -1253,7 +1259,9 @@ Rectangle {
         title: qsTr("Remove chat history?")
         body: qsTr("This will remove the chat from your list and search. It affects you only.")
         confirmText: qsTr("Remove")
-        onConfirmed: chatBackend.removeChatHistory(root.chatId)
+        property string chat: ""
+        onAboutToShow: chat = root.chatId
+        onConfirmed: chatBackend.removeChatHistory(chat)
     }
     // Go to a message (a quote card's target), if it is loaded.
     // The chat's call: one going on (a start with no end), whether we're in
@@ -1627,7 +1635,16 @@ Rectangle {
     function sendForTest() { root.sendCompose() }
     function chatAppsForTest() { return chatApps }
     function insertTextForTest(t) { compose.insertText(t) }
+    /// What has popups here besides those declared right in this item
+    /// (close_popups.mjs): the header's, and the parts with their own.
+    readonly property var morePopups: [renamePopup, tabOverflowMenu, addTabMenu, tabDropdownMenu, callMenu, liveRosterPopover, ringOthersDialog, groupCallMenu,
+        audiencePop, channelMeetMenu, chatMenu, pinMenu, compose, cloudAttach, msgHost, channelMenu, cardActions, chatApps,
+        channelFilesLoader.item, sharedPane.item, personalFilesLoader.item]
     onChatIdChanged: {
+        // (Before anything of the last chat is put away: what was open over
+        // it was opened for it. What asks to change a chat keeps the chat it
+        // was opened for besides: `chat` of each.)
+        ClosePopups.closePopups(root)
         if (focusLatestPending && focusLatestChat !== chatId) focusLatestPending = false
         root.deleteFailedIds = ({})
         safeBarTimer.stop(); root.safeBarId = ""
@@ -2259,6 +2276,9 @@ Rectangle {
                 height: 16 + 20 + 4 + 32 + (renameError.visible ? 4 + 16 : 0) + 16 + 32 + 16
                 focus: true
                 background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+                property string chat: ""
+                onAboutToShow: chat = root.chatId
+                function save() { chatBackend.renameChat(chat, nameField.text); close() }
                 onOpened: { nameField.text = root.chatName; nameField.selectAll(); nameField.forceActiveFocus() }
                 readonly property string error: nameField.text.length > 250 ? qsTr("Your group name can't be longer than %1 characters.").arg(250)
                     : nameField.text.indexOf(":") >= 0 ? qsTr("'%1' is not a valid character in group names.").arg(":") : ""
@@ -2273,7 +2293,7 @@ Rectangle {
                         x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
                         font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
                         Text { visible: !nameField.text; text: qsTr("Type a group name"); font: nameField.font; color: theme.textSecondary }
-                        Keys.onReturnPressed: if (!renamePopup.error && nameField.text.trim()) { chatBackend.renameChat(root.chatId, nameField.text); renamePopup.close() }
+                        Keys.onReturnPressed: if (!renamePopup.error && nameField.text.trim()) renamePopup.save()
                         Accessible.role: Accessible.EditableText
                         Accessible.name: qsTr("Group name")
                     }
@@ -2300,7 +2320,7 @@ Rectangle {
                         color: !can ? theme.bgDisabled : rsHover.hovered ? theme.brandHover : theme.brandFill
                         Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, parent.can ? "white" : theme.disabledStrong) }
                         HoverHandler { id: rsHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { enabled: parent.can; onTapped: { chatBackend.renameChat(root.chatId, nameField.text); renamePopup.close() } }
+                        TapHandler { enabled: parent.can; onTapped: renamePopup.save() }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Save")
                     }
@@ -7012,12 +7032,14 @@ Rectangle {
         Accessible.name: qsTr("Leave")
     }
     function openAddPeople() {
+        addPeople.chat = root.chatId
         addPeople.members = participants.rosterMembers().map(m => m.mri)
         addPeople.start()
     }
     AddPeopleDialog {
         id: addPeople
-        onAccepted: (people, days) => chatBackend.addChatMembers(root.chatId, JSON.stringify(people.map(p => p.mri)), days)
+        property string chat: ""
+        onAccepted: (people, days) => chatBackend.addChatMembers(chat, JSON.stringify(people.map(p => p.mri)), days)
     }
     function addPeopleForTest() { return addPeople }
     // Teams' remove-user-dialog: 600 wide, radius 8; the title 20/28
@@ -7030,10 +7052,11 @@ Rectangle {
         anchors.centerIn: Overlay.overlay
         closePolicy: Popup.CloseOnEscape
         property var member: null
+        property string chat: ""
         // Leaving (yourself): Teams' "Leave the conversation?".
         property bool leaving: false
-        function start(m) { member = m; leaving = false; open() }
-        function startLeave(m) { member = m; leaving = true; open() }
+        function start(m) { chat = root.chatId; member = m; leaving = false; open() }
+        function startLeave(m) { chat = root.chatId; member = m; leaving = true; open() }
         background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
         Overlay.modal: Rectangle { color: theme.hc("#66000000", "#80000000") }
         Text {
@@ -7073,7 +7096,7 @@ Rectangle {
         function confirm() {
             const m = member
             close()
-            if (m) chatBackend.removeChatMember(root.chatId, m.mri)
+            if (m) chatBackend.removeChatMember(chat, m.mri)
         }
     }
     function memberRemoveDialogForTest() { return memberRemoveDialog }

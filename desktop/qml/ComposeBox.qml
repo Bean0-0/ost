@@ -45,6 +45,9 @@ import "draft_keys.mjs" as DraftKeys
 //   becomes "Add a subheading" 12 under it.
 Item {
     id: root
+    /// Popups declared in an item of their own, and what has some
+    /// (close_popups.mjs).
+    readonly property var morePopups: [olderCard, schemes, sendToMenu, formatBar, loopCard, editLoopCard]
     /// The window's theme (Main.qml's), read once.
     readonly property Theme th: theme
     property bool editing: false
