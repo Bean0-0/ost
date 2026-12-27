@@ -6012,30 +6012,25 @@ impl qobject::CallBackend {
             // A participant's main meeting held under a refused room: its
             // breakout state comes back with it.
             let (breakout, breakout_room) = slot.held_breakout.take().unwrap_or_default();
+            // The room's own end is that call's, not the main meeting's.
+            slot.left_tags
+                .extend(room.as_ref().map(|r| r.call_tag().to_string()));
             drop(slot);
-            if let Some(room) = room {
-                // The room's own end is that call's, not the main meeting's.
-                let tag = room.call_tag().to_string();
-                call_slot().lock().await.left_tags.push(tag);
-                if let Err(e) = room.hang_up().await {
-                    tracing::warn!("leaving the room: {}", short_error(&e));
-                }
-            }
             let Some((mut main, url, title)) = held else {
+                call_handover_logic::leave_room_call(room).await;
                 let _ = qt.queue(|mut this| this.as_mut().end_call_ui());
                 return;
             };
             if !resume {
                 held_main_compliance().clear();
-                if let Err(e) = main.hang_up().await {
-                    tracing::warn!("leaving the meeting: {}", short_error(&e));
-                }
+                call_handover_logic::leave_room_and_main(room, main).await;
                 let _ = qt.queue(|mut this| {
                     calling::set_call_held_meeting_json(QString::default());
                     this.as_mut().end_call_ui();
                 });
                 return;
             }
+            call_handover_logic::leave_room_call(room).await;
             // The mute and the audio as the window shows them (the room's,
             // or the main meeting's if the room never came), set before
             // it's resumed, in the slot at once so a click reaches it.
