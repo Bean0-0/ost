@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-27T04:23:00Z'
-updated_date: '2026-12-27T04:36:00Z'
+updated_date: '2026-12-27T07:07:00Z'
 labels:
   - ci
 dependencies: []
@@ -47,4 +47,6 @@ A backlog-only pull request runs all of CI's 134 machine minutes, and a QML-only
 - Simulated the changes step on scratch repos (14 cases: new QML/docs/Rust PRs, a PR rewriting the classifier, base without one, a broken base copy, push, and the synchronize shortcut with skipped/failed/other-base previous heads): all as intended.
 - Drills (a) a .rs file in QML-only fixture #1064: rust=true, golden test red; (b) rule_for answering documents: 10 of 15 tests red; (c) a new Node test reading docs/GUIDs.md: the read test red. Each restored, git diff empty.
 - AC #6's merge-gate half is the coordinator's merge_pr.sh: rule handed over separately.
+
+Built so far (#1120): CI runs only the heavy jobs a change can affect, with its tests and drills. #6 is ticked once the merge gate has judged a pull request with a skipped job.
 <!-- SECTION:NOTES:END -->

@@ -3,8 +3,9 @@ id: TASK-1103
 title: A message in one chat doesn't read the whole chat list again
 status: To Do
 assignee:
-  - '@compose-agent'
+  - '@coverage-agent'
 created_date: '2026-12-24T14:55:00Z'
+updated_date: '2026-12-27T00:11:00Z'
 labels:
   - performance
   - parity
@@ -31,3 +32,14 @@ Teams desktop updates the one conversation a push names and doesn't read the lis
 - [ ] #3 Teams desktop's behaviour for the same push is read and written down (requests seen on winpc), and OST matches it
 - [ ] #4 main is checked for the same reads; the fix goes where they happen
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Live capture 2026-12-26 17:05-17:11 UTC (@coverage-agent's slot runner s1103cap, linuxlt, OST as OST Test 3 in the three-member fixture chat; OST's own send and delete, ids from OST's answers, both proven gone after): after an own DELETE, OST reads the whole chat list every time; after an own SEND, only when a second Conversation push says Later.
+- A1 (send): pushes Message (list_read None), Conversation (None), Conversation (Later); whole list read +4.4 s (321 chats, 9 pages), reloaded.
+- B1 (delete): one Thread push (Later); whole list read +4.8 s (321 chats, 9 pages), reloaded.
+- A2 (send): Message and Conversation, both None; no list read.
+- B2 (delete): one Thread push (Later); whole list read +7.6 s (321 chats, 9 pages), reloaded.
+- No push lines for other chats in any leg. The idle baseline wasn't proven (the runner opened the chat after it). What Teams desktop does on the same actions is the next capture (winpc).
+<!-- SECTION:NOTES:END -->

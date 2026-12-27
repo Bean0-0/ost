@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@coverage-agent'
 created_date: '2026-12-19T05:54:00Z'
-updated_date: '2026-12-26T10:41:00Z'
+updated_date: '2026-12-27T03:46:00Z'
 labels:
   - meetings
   - chat
@@ -68,4 +68,7 @@ Gap, named (coordinator's question, 2026-12-26): while a channel call's post isn
 Drills, one hunk each (box winpc at d444ca92f; tests strengthened in 1a54d0f02): the preheat note's named, union's stricter rule, bound_thread, the join's masking_named (teams-cli), the preheat's event json, meeting_key's post, shown_quote, forget()'s call post (its test alone in its own process too), keep_prejoin's merge, its roster-of-only-you guard and its call's-own-masking guard each turn their own tests red. The preheat passing the event's json to note is held by a source-text check only, because preheat_for_prejoin's loop has no unit seam.
 
 Codex on 5222e2353, three findings, one kind (the pre-join lacked steps the joined call takes), fixed in eb77baa3b: the joined call's demotion rule on the preheat's roster; every tagged update from while the preheat is placed kept in order and noted through the same note() as a live one (PrejoinMaskFeed), lost updates (hub lag, push loss, over 256 kept) strict while the masking isn't named, the participant list asked for once placed and again after a loss; union() takes the real name of anyone it hides out of the text, both ways (a property test over 1,800 cases). Box winpc at eb77baa3b: both clippies clean, identity_mask 137 passed; drills e1-e11 each red at their own test (e4 one assert earlier than written, the same property), g6 red alone (its test shares the kept-mask writer with others in the process).
+
+Round 13 (#803, Codex, 2026-12-26): a participant list's names are learned for the masking whatever its filter drops, before the real ones go, in the pre-join and the joined call alike (1e2417220); a channel call whose post isn't known yet keeps the union of the channel's earlier masking and its own in what's kept for the channel, so a call that ends before its post, or a file written meanwhile, no longer weakens the channel's masking (166f082dc).
+Round 14 (#803, Codex, 2026-12-27): a masking a presenter's pre-join lifted is written to the kept file with the others, marked as lifted, so after a restart a demotion starts from it and not from the roster alone (1278ad6c7). #803 is on main since 2026-12-27 03:43 UTC.
 <!-- SECTION:NOTES:END -->
