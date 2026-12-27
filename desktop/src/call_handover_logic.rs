@@ -240,6 +240,28 @@ pub(super) fn consult_replaced(slot: &mut CallSlot) -> Option<OutgoingCall> {
     slot.consult.take()
 }
 
+/// The breakout room's call (none when the room never came) hung up.
+pub(super) async fn leave_room_call(room: Option<OutgoingCall>) {
+    if let Some(room) = room
+        && let Err(e) = room.hang_up().await
+    {
+        tracing::warn!("leaving the room: {}", short_error(&e));
+    }
+}
+
+/// Leave meeting from a breakout room: the room's call and the main meeting
+/// held behind it are hung up together. The main meeting's hang-up never
+/// waits for the answer to the room's: OST quitting while the room was slow
+/// to answer lost it, and we stayed in the meeting (TASK-1360).
+pub(super) async fn leave_room_and_main(room: Option<OutgoingCall>, main: OutgoingCall) {
+    let main = async {
+        if let Err(e) = main.hang_up().await {
+            tracing::warn!("leaving the meeting: {}", short_error(&e));
+        }
+    };
+    tokio::join!(main, leave_room_call(room));
+}
+
 /// The transfer failed: the call stays with us, a consult call too.
 pub(super) fn transfer_failed(slot: &mut CallSlot) {
     // (no longer out: a later transfer's acceptance isn't this one's)
