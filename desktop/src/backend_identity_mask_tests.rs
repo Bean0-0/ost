@@ -8789,6 +8789,80 @@ fn a_mask_lifted_for_a_presenter_comes_back_with_the_people_who_left() {
     forget();
 }
 
+/// Codex: a mask a presenter's pre-join lifted outlasts a restart. The
+/// app's own writes put it in the kept file marked as lifted; read back in
+/// a fresh state, it still doesn't mask the chat while you present, and a
+/// demotion afterwards starts from it, so someone it hid who left before
+/// the restart stays hidden. A meeting that says it hides no names takes
+/// it out of the file too. Made-up names.
+#[test]
+fn a_mask_lifted_for_a_presenter_outlasts_a_restart() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let mut with_gil = roster("attendee");
+    with_gil.push(
+        json!({ "id": GONE, "name": "Gil Gone", "role": "attendee", "identity_masked": true }),
+    );
+    let attendee =
+        |people: &[Value]| mask_of(true, people, ME, THREAD, "Attendee", "Attendee (%1)");
+    let text = || {
+        let msg = json!([{ "sender_mri": PRESENTER, "chat_id": THREAD, "text": "Hi Gil Gone" }])
+            .to_string();
+        serde_json::from_str::<Value>(&scrub_chat_json(THREAD, &msg)).unwrap()[0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+    let dir = std::env::temp_dir().join(format!("ost-mask-lifted-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("meeting-masks.json");
+    let marked = || {
+        flush_kept(None);
+        load_kept_known(&path, "a")
+            .0
+            .keys()
+            .filter(|k| k.starts_with(LIFTED_MARK))
+            .count()
+    };
+    // (Back to no file however the test ends.)
+    struct NoFile;
+    impl Drop for NoFile {
+        fn drop(&mut self) {
+            *TEST_KEPT_PATH.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+    }
+    let _no_file = NoFile;
+    *TEST_KEPT_PATH.lock().unwrap_or_else(|e| e.into_inner()) = Some(path.clone());
+    own(&mut state(), "a".into(), Some(&path));
+    assert!(keep_prejoin(attendee(&with_gil)));
+    assert!(lift_prejoin(THREAD, "0", 1));
+    assert_eq!(marked(), 1, "lifted: in the file, marked");
+    // OST starts again.
+    forget();
+    own(&mut state(), "a".into(), Some(&path));
+    let held = state().lifted.len();
+    assert_eq!(held, 1, "restart: still held");
+    assert_eq!(
+        text(),
+        "Hi Gil Gone",
+        "restart: not applied while you present"
+    );
+    // Gil left before the restart; made an attendee again.
+    assert!(keep_prejoin(attendee(&roster("attendee"))));
+    assert_eq!(
+        text(),
+        "Hi Attendee",
+        "demoted after a restart: Gil stays hidden"
+    );
+    // Lifted again, then the meeting hides no names: out of the file too.
+    assert!(lift_prejoin(THREAD, "0", 1));
+    assert_eq!(marked(), 1);
+    assert!(!unkeep(THREAD, None), "nothing kept stopped masking");
+    assert_eq!(marked(), 0, "no names hidden: the mark goes from the file");
+    let _ = std::fs::remove_dir_all(&dir);
+    forget();
+}
+
 /// A channel meeting's masking a presenter's pre-join lifted, joined as an
 /// attendee before its post is known (TASK-0901): once the post is, the
 /// call's masking starts from what was held, so someone it hid who left

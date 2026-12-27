@@ -2175,7 +2175,7 @@ fn note_post(call: Option<(&str, &str)>) -> bool {
     if !s.owner.is_empty()
         && let Some(path) = kept_path()
     {
-        save_kept_later(path, s.owner.clone(), s.kept.clone());
+        save_kept_later(path, s.owner.clone(), s.to_keep());
     }
     changed
 }
@@ -2212,7 +2212,8 @@ struct State {
     /// Meetings whose pre-join let go of their kept masking because it
     /// named you organizer, co-organizer or presenter ([`lift_prejoin`]):
     /// what was kept, by [`meeting_key`], the latest last, at most
-    /// `PREJOIN_ASKED_KEPT`, this run only. Named attendee again (before
+    /// `PREJOIN_ASKED_KEPT`, in the kept file too ([`LIFTED_MARK`]), so a
+    /// restart keeps them. Named attendee again (before
     /// joining, or in the call), the meeting's masking starts from it, so
     /// the people it hid who left meanwhile stay hidden (TASK-0901, Codex).
     lifted: Vec<(String, Mask)>,
@@ -2223,7 +2224,36 @@ struct State {
     call_names: Option<(String, HashMap<String, Vec<String>>)>,
 }
 
+/// How a masking a presenter's pre-join lifted ([`State::lifted`]) is
+/// marked in the kept file: under its meeting's key behind this, so a
+/// restart still has it for a demotion, and a file written before reads as
+/// nothing lifted (Codex; a thread's key starts "19:").
+const LIFTED_MARK: &str = "lifted:";
+
 impl State {
+    /// What goes in the kept file: the kept masks, and the lifted ones
+    /// marked ([`LIFTED_MARK`]; a key kept again isn't lifted).
+    fn to_keep(&self) -> HashMap<String, Mask> {
+        let mut out = self.kept.clone();
+        for (key, mask) in &self.lifted {
+            if !self.kept.contains_key(key) {
+                out.insert(format!("{LIFTED_MARK}{key}"), mask.clone());
+            }
+        }
+        out
+    }
+
+    /// When `asked`, the kept file written again ([`to_keep`], by the
+    /// writer) once an owner is known.
+    fn save_if(&self, asked: bool) {
+        if asked
+            && !self.owner.is_empty()
+            && let Some(path) = kept_path()
+        {
+            save_kept_later(path, self.owner.clone(), self.to_keep());
+        }
+    }
+
     /// The masking lifted for meeting `key` ([`State::lifted`]), taken.
     fn take_lifted(&mut self, key: &str) -> Option<Mask> {
         let i = self.lifted.iter().position(|(k, _)| k == key)?;
@@ -2271,12 +2301,21 @@ fn kept_path() -> Option<std::path::PathBuf> {
     super::state_file("meeting-masks")
 }
 
-/// Unit tests keep nothing on disk (the file's tests use their own).
+/// Unit tests keep nothing on disk (the file's tests use their own), but
+/// for a test that names a file ([`TEST_KEPT_PATH`]).
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 fn kept_path() -> Option<std::path::PathBuf> {
-    None
+    TEST_KEPT_PATH
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
 }
+
+/// The kept file a test has the app's own writes go to (none: nothing is
+/// written).
+#[cfg(test)]
+static TEST_KEPT_PATH: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
 
 fn read_kept(path: &std::path::Path) -> KeptFile {
     std::fs::read(path)
@@ -2482,7 +2521,17 @@ fn own(s: &mut State, me: String, path: Option<&std::path::Path>) {
     }
     let (kept, known) = path.map_or((HashMap::new(), false), |p| load_kept_known_now(p, &me));
     for (thread, mask) in kept {
-        s.kept.entry(thread).or_insert(mask);
+        match thread.strip_prefix(LIFTED_MARK) {
+            Some(key) if s.lifted.len() < PREJOIN_ASKED_KEPT => {
+                if !s.lifted.iter().any(|(k, _)| k == key) {
+                    s.lifted.push((key.to_string(), mask));
+                }
+            }
+            Some(_) => {}
+            None => {
+                s.kept.entry(thread).or_insert(mask);
+            }
+        }
     }
     s.owner = me;
     s.known = known;
@@ -3067,6 +3116,9 @@ fn tightens(before: Option<&Mask>, now: &Mask) -> bool {
 /// change); whether it changed.
 pub(crate) fn set(mut mask: Mask) -> bool {
     let mut s = state();
+    // (Whether what a presenter's pre-join lifted was taken: the file
+    // must lose its mark too, whatever is kept.)
+    let held = s.lifted.len();
     // (A call that ended without its post: what it kept for the whole
     // channel stays so.)
     if !mask.active {
@@ -3096,7 +3148,9 @@ pub(crate) fn set(mut mask: Mask) -> bool {
             mask = learned(before, mask);
         }
     }
+    let took = s.lifted.len() != held;
     if s.call.as_ref() == Some(&mask) {
+        s.save_if(took);
         return false;
     }
     // Whether it hides more than the masking before it for this meeting:
@@ -3141,11 +3195,9 @@ pub(crate) fn set(mut mask: Mask) -> bool {
         };
         s.kept.insert(key, kept);
         s.bound(&mask.thread);
-        if !s.owner.is_empty()
-            && let Some(path) = kept_path()
-        {
-            save_kept_later(path, s.owner.clone(), s.kept.clone());
-        }
+        s.save_if(true);
+    } else {
+        s.save_if(took);
     }
     s.call = Some(mask);
     true
@@ -3192,7 +3244,7 @@ pub(crate) fn keep_prejoin(mask: Mask) -> bool {
     if !s.owner.is_empty()
         && let Some(path) = kept_path()
     {
-        save_kept_later(path, s.owner.clone(), s.kept.clone());
+        save_kept_later(path, s.owner.clone(), s.to_keep());
     }
     true
 }
@@ -3221,6 +3273,7 @@ pub(crate) fn keep_prejoin_stale(mask: Mask) -> bool {
     if let Some((_, lifted)) = s.lifted.iter_mut().find(|(k, _)| *k == key) {
         *lifted = union(std::mem::take(lifted), mask);
         lifted.post = post;
+        s.save_if(true);
         return false;
     }
     let before = s.kept.get(&key).cloned();
@@ -3241,7 +3294,7 @@ pub(crate) fn keep_prejoin_stale(mask: Mask) -> bool {
     if !s.owner.is_empty()
         && let Some(path) = kept_path()
     {
-        save_kept_later(path, s.owner.clone(), s.kept.clone());
+        save_kept_later(path, s.owner.clone(), s.to_keep());
     }
     true
 }
@@ -3277,7 +3330,7 @@ pub(crate) fn lift_prejoin(thread: &str, post: &str, request: u64) -> bool {
     if !s.owner.is_empty()
         && let Some(path) = kept_path()
     {
-        save_kept_later(path, s.owner.clone(), s.kept.clone());
+        save_kept_later(path, s.owner.clone(), s.to_keep());
     }
     true
 }
@@ -3305,17 +3358,19 @@ pub(crate) fn unkeep(thread: &str, post: Option<&str>) -> bool {
         return false;
     };
     let mut s = state();
-    // (Nor is what a presenter's pre-join lifted held for it any more.)
+    // (Nor is what a presenter's pre-join lifted held for it any more, on
+    // disk too.)
+    let held = s.lifted.len();
     s.lifted.retain(|(k, _)| *k != key);
-    if s.kept.remove(&key).is_none() {
-        return false;
-    }
-    if !s.owner.is_empty()
+    let lifted = s.lifted.len() != held;
+    let removed = s.kept.remove(&key).is_some();
+    if (removed || lifted)
+        && !s.owner.is_empty()
         && let Some(path) = kept_path()
     {
-        save_kept_later(path, s.owner.clone(), s.kept.clone());
+        save_kept_later(path, s.owner.clone(), s.to_keep());
     }
-    true
+    removed
 }
 
 /// The newest pre-join request (its number) that asked about each meeting
