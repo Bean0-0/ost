@@ -105,7 +105,9 @@ Window {
     /// Settings ▸ Notifications ▸ Size: Compact.
     property bool compact: false
     readonly property bool leftSide: corner.endsWith("L")
-    readonly property color fill: theme.hc("#444791", "#FFFFFF")
+    /// (High contrast as Teams 26334: a black card with a white edge.)
+    readonly property color fill: theme.hc("#444791", "#000000")
+    readonly property bool contrast: theme.highContrast
     /// The app's icon and name in the header (Teams' own there).
     readonly property string appName: "OST"
 
@@ -371,6 +373,7 @@ Window {
         width: 360; height: root.cardHeight(toast)
         radius: 8
         color: root.fill
+        border.width: root.contrast ? 1 : 0; border.color: "white"
         clip: true
         onHeldChanged: {
             if (!toast) return
@@ -394,7 +397,7 @@ Window {
         activeFocusOnTab: true
         // (The keyboard's ring while it holds the focus: Teams' 2 px
         // strokeFocus2 edge.)
-        Rectangle { anchors.fill: parent; z: 50; radius: parent.radius; color: "transparent"; visible: card.activeFocus; border.width: 2; border.color: "white" }
+        Rectangle { anchors.fill: parent; z: 50; radius: parent.radius; color: "transparent"; visible: card.activeFocus; border.width: 2; border.color: root.contrast ? "#1AEBFF" : "white" }
         Keys.onEscapePressed: if (toast) root.dismiss(toast.id)
         Keys.onReturnPressed: card.activated()
         Accessible.role: Accessible.Grouping
@@ -430,7 +433,7 @@ Window {
     component UrgentBadge: Rectangle {
         id: hcFill1
         width: 16; height: 16; radius: 8
-        color: theme.hc("white", "#000000")
+        color: "white"
         FluentIcon { anchors.centerIn: parent; name: "important-20-filled"; size: 12; color: theme.onFill(hcFill1, theme.hc("#D13438", "#FFFFFF")) }
     }
 
@@ -558,7 +561,8 @@ Window {
         property alias input: field
         signal sent()
         height: 32; radius: 4
-        color: theme.hc("#383966", "#FFFFFF")
+        color: theme.hc("#383966", "#000000")
+        border.width: root.contrast ? 1 : 0; border.color: "white"
         TextInput {
             id: field
             x: 12.67; width: parent.width - 12.67 - 34; height: parent.height
@@ -714,7 +718,7 @@ Window {
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                     width: replyRow.implicitWidth + 17.33; height: 23.33; radius: 4
                     color: "transparent"
-                    border.width: 1; border.color: replyHover.hovered ? theme.hc("white", "#1AEBFF") : Qt.rgba(1, 1, 1, 0.2)
+                    border.width: 1; border.color: replyHover.hovered ? theme.hc("white", "#1AEBFF") : root.contrast ? "#FFFFFF" : Qt.rgba(1, 1, 1, 0.2)
                     Row {
                         id: replyRow
                         anchors.centerIn: parent; spacing: 4
@@ -858,8 +862,9 @@ Window {
                 readonly property bool primary: index === 0
                 width: (acts.width - acts.spacing * (acts.list.length - 1)) / Math.max(1, acts.list.length)
                 height: 32; radius: 4
-                color: primary ? (abMouse.pressed ? theme.hc("#C5CBFA", "#1AEBFF") : abHover.hovered ? theme.hc("#E8EBFA", "#1AEBFF") : theme.hc("white", "#000000"))
-                               : (abMouse.pressed ? Qt.rgba(0, 0, 0, 0.3) : abHover.hovered ? Qt.rgba(0, 0, 0, 0.1) : "transparent")
+                color: primary ? (abMouse.pressed ? theme.hc("#C5CBFA", "#1AEBFF") : abHover.hovered ? theme.hc("#E8EBFA", "#1AEBFF") : "white")
+                               : root.contrast && (abMouse.pressed || abHover.hovered) ? "#1AEBFF"
+                               : abMouse.pressed ? Qt.rgba(0, 0, 0, 0.3) : abHover.hovered ? Qt.rgba(0, 0, 0, 0.1) : "transparent"
                 border.width: 1; border.color: "white"
                 Row {
                     anchors.centerIn: parent; spacing: 6
@@ -929,13 +934,16 @@ Window {
                 visible: false
                 layer.enabled: true
             }
+            // (Not in High contrast, as Teams.)
             MultiEffect {
+                visible: !root.contrast
                 anchors.fill: parent
                 source: plateClip
                 blurEnabled: true; blur: 1.0; blurMax: 32
                 maskEnabled: true; maskSource: plateMask
             }
             Rectangle {
+                visible: !root.contrast
                 anchors.fill: parent; radius: 8
                 gradient: Gradient {
                     GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 0.7) }
@@ -943,6 +951,7 @@ Window {
                 }
             }
             Rectangle {
+                visible: !root.contrast
                 anchors.fill: parent; radius: 8
                 gradient: Gradient {
                     GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 0) }
@@ -1074,7 +1083,7 @@ Window {
         property bool decline: false
         signal clicked()
         width: 102.67; height: 32; radius: 4
-        color: decline ? (cbMouse.pressed ? theme.hc("#A4262C", "#1AEBFF") : cbHover.hovered ? theme.hc("#BC2F32", "#1AEBFF") : theme.hc("#D13438", "#000000"))
+        color: decline ? (cbMouse.pressed ? theme.hc("#A4262C", "#1AEBFF") : cbHover.hovered ? theme.hc("#BC2F32", "#1AEBFF") : theme.hc("#D13438", "#FFFFFF"))
                        : (cbMouse.pressed ? theme.hc("#383966", "#1AEBFF") : cbHover.hovered ? theme.hc("#4F52B2", "#1AEBFF") : theme.hc("#5B5FC7", "#FFFFFF"))
         FluentIcon { anchors.centerIn: parent; name: cb.icon; size: 20; color: theme.onFill(cb, "white") }
         HoverHandler { id: cbHover; cursorShape: Qt.PointingHandCursor }
