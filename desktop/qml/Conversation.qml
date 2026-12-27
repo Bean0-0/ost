@@ -1863,7 +1863,7 @@ Rectangle {
         requestBusy = false
         meetingsOpen = false
         smartReplies = null
-        if (chatId && !isChannel) Backends.chat.loadSmartReplies(chatId)
+        askSmartReplies()
         postViewRoot = ""
         channelAttendance = null
         attendanceTab = false; attendanceCall = ""
@@ -6133,6 +6133,10 @@ Rectangle {
         return { special: special, text: text, feedback: set.feedback === true && (special.length + text.length) > 0 }
     }
     readonly property bool smartRepliesShown: smartReplyRow.visible
+    // Asked for only where they can show (turned on while a chat is open:
+    // then).
+    function askSmartReplies() { if (chatId && !isChannel && !pane && smartRepliesOn) Backends.chat.loadSmartReplies(chatId) }
+    onSmartRepliesOnChanged: askSmartReplies()
     Connections {
         target: Backends.chat
         function onSmartRepliesReady(chatId, json) { if (chatId === root.chatId) root.smartReplies = JSON.parse(json) }
