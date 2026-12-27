@@ -4,9 +4,10 @@ title: >-
   Dialog scrims dim at Teams' 50% in High contrast: 92 dialogs use a fixed 40%
   black
 status: In Progress
-assignee: []
+assignee:
+  - '@meetx-agent'
 created_date: '2026-12-17T03:59:00Z'
-updated_date: '2026-12-27T03:21:00Z'
+updated_date: '2026-12-27T03:49:00Z'
 labels:
   - overlap
   - translucency
