@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calls'
 created_date: '2026-12-25T23:26:00Z'
-updated_date: '2026-12-26T23:57:00Z'
+updated_date: '2026-12-27T00:45:00Z'
 labels:
   - calls
   - bug
@@ -28,7 +28,7 @@ So it isn't the peer's keyframe requests, a size change or the period. The likel
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 The cause is shown: the same busy picture encoded with OpenH264's scene-change detection on and off (keyframes per 60 frames, their size)
-- [ ] #2 On a busy picture OST sends keyframes only at its period and when the peer asks (PLI/FIR, a layer request), and on a drawn moving picture the video sent stays near its target; a test counts keyframes over a busy clip, and one measures the rate over a drawn moving one
+- [x] #2 On a busy picture OST sends keyframes only at its period and when the peer asks (PLI/FIR, a layer request), and on a drawn moving picture the video sent stays near its target; a test counts keyframes over a busy clip, and one measures the rate over a drawn moving one
 - [ ] #3 Each keyframe sent says in the log why it was made (period, PLI/FIR, layer request, new encoder)
 - [ ] #4 Live, a 1:1 call: with the busy test pattern keyframes at the period only, and with a drawn moving picture the sent rate near the target
 <!-- AC:END -->
@@ -63,4 +63,9 @@ State check 2026-12-26 (main f7136c081): the rate half of #2 and #4 is now measu
 - #2: codec_tests.rs a_call_encoder_holds_its_rate_on_a_camera_picture_and_a_cut_reads_without_a_keyframe already measures the encoder on such a picture (at most 1.2 times the target; 0.99 measured on linuxlt).
 - #4 needs a slot: Linux sending both pictures in a 1:1 call, and a test PC with Teams desktop.
 - #3 isn't built.
+
+State check 2026-12-27 (main 70a4378c9): #2 is met as reworded, by two tests in src/calling/codec_tests.rs:
+- the keyframes over a busy clip: a_call_encoder_makes_keyframes_of_a_snowy_picture_only_at_its_period_or_when_asked (the period's keyframes and the one asked for, no others; red in drill run 51910354448);
+- the rate over a drawn moving picture: a_call_encoder_holds_its_rate_on_a_camera_picture_and_a_cut_reads_without_a_keyframe (at most 1.2 times the target; 0.99 measured on linuxlt).
+Open: #3 (not built) and #4 (a slot).
 <!-- SECTION:NOTES:END -->
