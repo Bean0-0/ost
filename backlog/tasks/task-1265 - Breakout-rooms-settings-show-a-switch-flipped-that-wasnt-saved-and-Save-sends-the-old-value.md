@@ -7,6 +7,7 @@ status: To Do
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-27T03:43:00Z'
+updated_date: '2026-12-27T03:45:00Z'
 labels:
   - bug
   - calling
@@ -27,3 +28,9 @@ In a meeting's breakout rooms, Settings: flip a switch, go Back without saving, 
 - [ ] #3 A test per kind turns it, leaves and comes back, red without the fix
 - [ ] #4 A lint rule (or qml_keyboard's) reports a control that assigns its own checked while a caller binds it
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Scan (2026-12-27, small-fixes agent and mine, by grep only, not yet checked by use): the breakout switch at BreakoutRoomsPane.qml:132 and BreakoutSettingsDialog.qml:80; also AdaptiveCard.qml:842, ConfirmDialog.qml:160, ContentCameraDialog.qml:609, SmartReplyFeedback.qml:93, TabConfigDialog.qml:417, TeamActionDialog.qml:125, TitleBar.qml:2568. It bites only where a caller binds the value and the page is shown again. Way to fix: the shared control emits toggled() and leaves checked to its caller (or binds again when shown). The list for criterion #2 says which of these nine really show a wrong value.
+<!-- SECTION:NOTES:END -->
