@@ -1944,258 +1944,272 @@ Item {
         FluentSurface {
             visible: root.outlookPage
             anchors.fill: parent; depth: 4; radius: 8; color: root.pageCard; borderColor: "transparent"
-            Row {
-                id: obLeft
-                x: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                // Too narrow for all of it, the bar's last items go under
-                // its "…", as Outlook's command bar folds them: Print, Apps,
-                // Private, Categories, Reminder, Busy, Duplicate, Share
-                // (CommandBar.barFold, from the items' own widths; the "…"
-                // kept at the end). Items say `shown`; folded ones hide.
-                readonly property real room: parent.width - obRight.width - 24
-                readonly property int fold: {
-                    let w = -spacing
-                    for (const c of children) if (c.shown === true) w += c.width + spacing
-                    if (w <= room) return 0
-                    const gap = x => x.shown ? x.width + spacing : 0
-                    return CommandBar.barFold(w, room - (obMore.shown ? 0 : obMore.width + spacing),
-                        [gap(obPrint), gap(obApps) + gap(obAppsSep), gap(obPrivate), gap(obCats), gap(obReminder), gap(obShowAs) + gap(obSepB), gap(obDup), gap(obShare) + gap(obSepA)])
-                }
-                // An answered invitation: one menu with your answer
-                // (Teams' event page on testpc2 as OST Test 2, 2026-11-29:
-                // "✓ Accepted ▾", 112 wide; its menu the other answers, then
-                // RSVP with note and Propose new time).
-                OutlookBarButton {
-                    id: obAnswer
-                    shown: root.outlookRead && !!root.outlookAnswer
-                    icon: ({ accepted: "checkmark-20", tentativelyAccepted: "question-20", declined: "dismiss-20" })[root.event.response] || ""
-                    iconColor: ({ accepted: theme.hc("#498205", "#3FF23F"), tentativelyAccepted: theme.textStrong, declined: theme.hc("#A4262C", "#FFFFFF") })[root.event.response] || theme.textStrong
-                    label: root.outlookAnswer; chevron: true
-                    onClicked: obAnswerMenu.open()
-                    MenuPopup {
-                        id: obAnswerMenu
-                        tabOut: by => root.tabStep(by)
-                        y: obAnswer.height + 1
-                        readonly property var answers: [
-                            { r: "Accept", key: "accepted", label: qsTr("Accept"), icon: "checkmark-20", iconColor: theme.hc("#498205", "#3FF23F") },
-                            { r: "Decline", key: "declined", label: qsTr("Decline"), icon: "dismiss-20", iconColor: theme.hc("#A4262C", "#FFFFFF") },
-                            { r: "Follow", key: "following", label: qsTr("Follow"), icon: "calendar-eye-20", iconColor: theme.hc("#881798", "#FFFFFF") },
-                            { r: "Tentative", key: "tentativelyAccepted", label: qsTr("Tentative"), icon: "question-20", iconColor: theme.hc("#0078D4", "#FFFFFF") }
-                        ].filter(a => a.key !== root.event.response)
-                        items: answers.map(a => ({ label: a.label, icon: a.icon, iconColor: a.iconColor }))
-                            .concat(root.noteOffered ? [{ label: qsTr("RSVP with note"), icon: "note-20" }] : [])
-                            .concat(root.event.allow_new_time_proposals !== false ? [{ label: qsTr("Propose new time"), icon: "calendar-clock-20" }] : [])
-                        onPicked: i => {
-                            if (i < answers.length) {
-                                const r = answers[i].r
-                                if (root.isSeries) { seriesMenu.response = r; seriesMenu.parent = obAnswer; seriesMenu.y = obAnswer.height + 4; seriesMenu.open() }
-                                else root.answerInvite(r, true, "", false)
-                            } else if (root.noteOffered && i === answers.length) rsvpDialog.openFor()
-                            else root.barCommand("owa:Propose new time")
-                        }
+            // (By keyboard one Tab stop, as Teams' (Teams desktop 26334,
+            // 2026-12-27): Left and Right go over every button, Event and
+            // Series too, and press none; Home and End; Enter and Space
+            // press; Tab leaves the bar. Its right end is part of it.)
+            RovingRow {
+                id: obBar
+                anchors.fill: parent
+                leftPadding: 8; rightPadding: 8
+                spacing: width - 16 - obLeft.width - obRight.width
+                // (The answers' Repeater stands for its buttons, in their order:
+                // among the children they may come last.)
+                items: [...obLeft.children, ...obRight.children].filter(c => c === obAnswers || c.enabledState !== undefined && c.modelData === undefined)
+                Row {
+                    id: obLeft
+                    anchors.verticalCenter: parent.verticalCenter; spacing: 4
+                    // Too narrow for all of it, the bar's last items go under
+                    // its "…", as Outlook's command bar folds them: Print, Apps,
+                    // Private, Categories, Reminder, Busy, Duplicate, Share
+                    // (CommandBar.barFold, from the items' own widths; the "…"
+                    // kept at the end). Items say `shown`; folded ones hide.
+                    readonly property real room: parent.width - obRight.width - 24
+                    readonly property int fold: {
+                        let w = -spacing
+                        for (const c of children) if (c.shown === true) w += c.width + spacing
+                        if (w <= room) return 0
+                        const gap = x => x.shown ? x.width + spacing : 0
+                        return CommandBar.barFold(w, room - (obMore.shown ? 0 : obMore.width + spacing),
+                            [gap(obPrint), gap(obApps) + gap(obAppsSep), gap(obPrivate), gap(obCats), gap(obReminder), gap(obShowAs) + gap(obSepB), gap(obDup), gap(obShare) + gap(obSepA)])
                     }
-                }
-                // An invitation's answers.
-                Repeater {
-                    model: root.outlookRead && !root.outlookAnswer ? [
-                        { r: "Accept", t: qsTr("Accept"), icon: "checkmark-20", c: theme.hc("#498205", "#3FF23F") },
-                        { r: "Decline", t: qsTr("Decline"), icon: "dismiss-20", c: theme.hc("#A4262C", "#FFFFFF") },
-                        { r: "Follow", t: qsTr("Follow"), icon: "calendar-eye-20", c: theme.hc("#881798", "#FFFFFF") }
-                    ] : []
+                    // An answered invitation: one menu with your answer
+                    // (Teams' event page on testpc2 as OST Test 2, 2026-11-29:
+                    // "✓ Accepted ▾", 112 wide; its menu the other answers, then
+                    // RSVP with note and Propose new time).
                     OutlookBarButton {
-                        id: rsvpBtn2
-                        required property var modelData
-                        icon: modelData.icon; iconColor: modelData.c; label: modelData.t
-                        onClicked: {
-                            if (root.isSeries) { seriesMenu.response = modelData.r; seriesMenu.parent = rsvpBtn2; seriesMenu.y = rsvpBtn2.height + 4; seriesMenu.open() }
-                            else root.answerInvite(modelData.r, true, "", false)
+                        id: obAnswer
+                        shown: root.outlookRead && !!root.outlookAnswer
+                        icon: ({ accepted: "checkmark-20", tentativelyAccepted: "question-20", declined: "dismiss-20" })[root.event.response] || ""
+                        iconColor: ({ accepted: theme.hc("#498205", "#3FF23F"), tentativelyAccepted: theme.textStrong, declined: theme.hc("#A4262C", "#FFFFFF") })[root.event.response] || theme.textStrong
+                        label: root.outlookAnswer; chevron: true
+                        onClicked: obAnswerMenu.open()
+                        MenuPopup {
+                            id: obAnswerMenu
+                            tabOut: by => root.tabStep(by)
+                            y: obAnswer.height + 1
+                            readonly property var answers: [
+                                { r: "Accept", key: "accepted", label: qsTr("Accept"), icon: "checkmark-20", iconColor: theme.hc("#498205", "#3FF23F") },
+                                { r: "Decline", key: "declined", label: qsTr("Decline"), icon: "dismiss-20", iconColor: theme.hc("#A4262C", "#FFFFFF") },
+                                { r: "Follow", key: "following", label: qsTr("Follow"), icon: "calendar-eye-20", iconColor: theme.hc("#881798", "#FFFFFF") },
+                                { r: "Tentative", key: "tentativelyAccepted", label: qsTr("Tentative"), icon: "question-20", iconColor: theme.hc("#0078D4", "#FFFFFF") }
+                            ].filter(a => a.key !== root.event.response)
+                            items: answers.map(a => ({ label: a.label, icon: a.icon, iconColor: a.iconColor }))
+                                .concat(root.noteOffered ? [{ label: qsTr("RSVP with note"), icon: "note-20" }] : [])
+                                .concat(root.event.allow_new_time_proposals !== false ? [{ label: qsTr("Propose new time"), icon: "calendar-clock-20" }] : [])
+                            onPicked: i => {
+                                if (i < answers.length) {
+                                    const r = answers[i].r
+                                    if (root.isSeries) { seriesMenu.response = r; seriesMenu.parent = obAnswer; seriesMenu.y = obAnswer.height + 4; seriesMenu.open() }
+                                    else root.answerInvite(r, true, "", false)
+                                } else if (root.noteOffered && i === answers.length) rsvpDialog.openFor()
+                                else root.barCommand("owa:Propose new time")
+                            }
+                        }
+                    }
+                    // An invitation's answers.
+                    Repeater {
+                        id: obAnswers
+                        model: root.outlookRead && !root.outlookAnswer ? [
+                            { r: "Accept", t: qsTr("Accept"), icon: "checkmark-20", c: theme.hc("#498205", "#3FF23F") },
+                            { r: "Decline", t: qsTr("Decline"), icon: "dismiss-20", c: theme.hc("#A4262C", "#FFFFFF") },
+                            { r: "Follow", t: qsTr("Follow"), icon: "calendar-eye-20", c: theme.hc("#881798", "#FFFFFF") }
+                        ] : []
+                        OutlookBarButton {
+                            id: rsvpBtn2
+                            required property var modelData
+                            icon: modelData.icon; iconColor: modelData.c; label: modelData.t
+                            onClicked: {
+                                if (root.isSeries) { seriesMenu.response = modelData.r; seriesMenu.parent = rsvpBtn2; seriesMenu.y = rsvpBtn2.height + 4; seriesMenu.open() }
+                                else root.answerInvite(modelData.r, true, "", false)
+                            }
+                        }
+                    }
+                    OutlookBarButton { shown: root.outlookRead && !root.outlookAnswer && root.noteOffered; icon: "note-20"; accessible: qsTr("RSVP with note"); onClicked: rsvpDialog.openFor() }
+                    OutlookBarButton { shown: root.outlookRead && !root.outlookAnswer && root.event.allow_new_time_proposals !== false; icon: "calendar-clock-20"; accessible: qsTr("Propose new time"); onClicked: root.barCommand("owa:Propose new time") }
+                    OutlookBarButton {
+                        id: obRespMore
+                        shown: root.outlookRead && !root.outlookAnswer
+                        icon: "chevron-down-20"; accessible: qsTr("More options")
+                        onClicked: obRespMoreMenu.open()
+                        MenuPopup {
+                            id: obRespMoreMenu
+                            tabOut: by => root.tabStep(by)
+                            y: obRespMore.height + 1
+                            items: [{ label: qsTr("Tentative"), icon: "question-circle-20" }]
+                            onPicked: i => { if (root.isSeries) { seriesMenu.response = "Tentative"; seriesMenu.parent = obRespMore; seriesMenu.y = obRespMore.height + 4; seriesMenu.open() } else root.answerInvite("Tentative", true, "", false) }
+                        }
+                    }
+                    ObSep { shown: root.outlookRead }
+                    OutlookBarButton { shown: root.outlookRead; icon: "delete-20"; accessible: qsTr("Delete"); onClicked: root.barCommand("delete") }
+                    // Your one-off event: Event | Series.
+                    OutlookBarButton {
+                        shown: root.outlookEdit && !root.isSeries
+                        radio: true; checked: !root.recurrence; icon: "calendar-empty-20-filled"; label: qsTr("Event")
+                        onClicked: if (root.recurrence) { root.recurrence = null; root.markDirty() }
+                    }
+                    OutlookBarButton {
+                        shown: root.outlookEdit && !root.isSeries
+                        radio: true; checked: !!root.recurrence; icon: "arrow-repeat-all-20"; label: qsTr("Series")
+                        onClicked: if (!root.recurrence) { root.recurrence = root.defaultSeries(); root.markDirty(); root.timeOpen = true }
+                    }
+                    ObSep { shown: root.outlookEdit && !root.isSeries }
+                    OutlookBarButton {
+                        id: obCancel
+                        shown: root.outlookEdit
+                        icon: "calendar-cancel-20"; iconColor: theme.pick("#A4262C", "#DC5F63", "#DC5F63"); label: qsTr("Cancel")
+                        chevron: root.seriesScoped && root.scope === "occurrence"
+                        onClicked: { if (chevron) pageCancelMenu2.open(); else root.openCancel(root.seriesScoped ? root.scope : "") }
+                        MenuPopup {
+                            id: pageCancelMenu2
+                            tabOut: by => root.tabStep(by)
+                            y: obCancel.height + 1
+                            items: [{ label: qsTr("This event") }, { label: qsTr("This and all following events") }, { label: qsTr("All events in the series") }]
+                            onPicked: i => root.openCancel(["occurrence", "following", "series"][i])
+                        }
+                    }
+                    OutlookBarButton {
+                        id: obShare
+                        folded: obLeft.fold > 7
+                        // (#3595DE in Dark and High contrast: Teams 26304, cal30b.)
+                        icon: "arrow-forward-20"; iconColor: theme.pick("#0078D4", "#3595DE", "#3595DE"); chevron: true; accessible: qsTr("Share")
+                        onClicked: obShareMenu.open()
+                        MenuPopup {
+                            id: obShareMenu
+                            tabOut: by => root.tabStep(by)
+                            y: obShare.height + 1
+                            items: [{ label: qsTr("Forward this event"), icon: "arrow-forward-20", iconColor: theme.hc("#0078D4", "#FFFFFF") }]
+                                .concat(root.event.join_url ? [{ label: qsTr("Copy join link"), icon: "link-20" }] : [])
+                            onPicked: i => root.barCommand(i === 0 ? "owa:Forward" : "copy")
+                        }
+                    }
+                    OutlookBarButton { id: obDup; folded: obLeft.fold > 6; icon: "square-multiple-20"; accessible: qsTr("Duplicate event"); onClicked: root.barCommand("owa:Duplicate") }
+                    ObSep { id: obSepA; folded: obLeft.fold > 7 }
+                    // Busy ▾ (show as), Reminder ▾, Categories ▾, Private ▾:
+                    // saved as they're picked, as Outlook does.
+                    OutlookBarButton {
+                        id: obShowAs
+                        folded: obLeft.fold > 5
+                        icon: "calendar-pattern-20"; label: root.outlookShowAs[root.showAs] || qsTr("Busy"); chevron: true
+                        enabledState: root.personalEditable
+                        onClicked: obShowAsMenu.open()
+                        MenuPopup {
+                            id: obShowAsMenu
+                            tabOut: by => root.tabStep(by)
+                            y: obShowAs.height + 1
+                            radioColumn: true; radioLabelX: 26
+                            items: ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"].map(k => ({ label: root.outlookShowAs[k], checked: root.showAs === k }))
+                            onPicked: i => { const k = ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"][i]; root.showAs = k; root.barCommand("showAs:" + ({ Free: "free", WorkingElsewhere: "workingElsewhere", Tentative: "tentative", Busy: "busy", Oof: "oof" })[k]) }
+                        }
+                    }
+                    OutlookBarButton {
+                        id: obReminder
+                        folded: obLeft.fold > 4
+                        icon: "clock-alarm-20"; chevron: true; enabledState: root.personalEditable
+                        accessible: qsTr("Reminder, %1 selected").arg(root.reminderLabel(root.reminder))
+                        onClicked: obReminderMenu.open()
+                        MenuPopup {
+                            id: obReminderMenu
+                            tabOut: by => root.tabStep(by)
+                            y: obReminder.height + 1
+                            radioColumn: true; radioLabelX: 26
+                            items: root.reminderChoices.map(m => ({ label: root.reminderLabel(m), checked: root.reminder === m }))
+                                .concat([{ separator: true }, { label: root.emailReminders.length ? qsTr("Edit email reminder") : qsTr("Add email reminder") }])
+                            onPicked: i => {
+                                if (i < root.reminderChoices.length) { root.reminder = root.reminderChoices[i]; root.barCommand("reminder:" + root.reminder) }
+                                else emailReminderDialog.openFor(root.emailReminders)
+                            }
+                        }
+                    }
+                    OutlookBarButton {
+                        id: obCats
+                        folded: obLeft.fold > 3
+                        icon: "tag-20"; chevron: true; enabledState: root.personalEditable; accessible: qsTr("Categories")
+                        onClicked: obCatsMenu.open()
+                        MenuPopup {
+                            id: obCatsMenu
+                            tabOut: by => root.tabStep(by)
+                            y: obCats.height + 1
+                            radioColumn: true; radioLabelX: 50
+                            items: (root.categories || []).map(c => ({ label: c.name, tag: root.categoryTag(c.color), checked: root.eventCategories.indexOf(c.name) >= 0, persist: true }))
+                                .concat([{ separator: true }, { label: qsTr("New category") }])
+                            onPicked: i => {
+                                const c = (root.categories || [])[i]
+                                if (!c) { newCategoryDialog.openNew(); return }
+                                const l = root.eventCategories.slice(), k = l.indexOf(c.name)
+                                if (k >= 0) l.splice(k, 1); else l.push(c.name)
+                                root.eventCategories = l
+                                root.barCommand("cat:" + c.name)
+                            }
+                        }
+                    }
+                    OutlookBarButton {
+                        id: obPrivate
+                        folded: obLeft.fold > 2
+                        icon: root.sensitivity === "private" ? "lock-closed-20" : "lock-open-20"; chevron: true
+                        enabledState: root.personalEditable && root.scope !== "occurrence"
+                        accessible: root.sensitivity === "private" ? qsTr("Private") : qsTr("Not private")
+                        onClicked: obPrivateMenu.open()
+                        MenuPopup {
+                            id: obPrivateMenu
+                            tabOut: by => root.tabStep(by)
+                            y: obPrivate.height + 1
+                            radioColumn: true; radioLabelX: 26
+                            items: [{ label: qsTr("Private"), checked: root.sensitivity === "private" }, { label: qsTr("Not private"), checked: root.sensitivity !== "private" }]
+                            onPicked: i => { const s = i === 0 ? "private" : "normal"; if (s !== root.sensitivity) { root.sensitivity = s; root.barCommand("private") } }
+                        }
+                    }
+                    ObSep { id: obSepB; folded: obLeft.fold > 5 }
+                    // A Teams meeting's Apps (its meeting apps) and divider.
+                    OutlookBarButton { id: obApps; shown: !!root.event.join_url; folded: obLeft.fold > 1; icon: "app-folder-20"; accessible: qsTr("Apps"); onClicked: root.barCommand("apps") }
+                    ObSep { id: obAppsSep; shown: !!root.event.join_url; folded: obLeft.fold > 1 }
+                    OutlookBarButton { id: obPrint; folded: obLeft.fold > 0; icon: "print-20"; accessible: qsTr("Print"); onClicked: root.barCommand("owa:Print") }
+                    // (Answered, the bar has room for Save as .ics; otherwise
+                    // it waits under ···.)
+                    OutlookBarButton { shown: root.outlookRead && !!root.outlookAnswer; icon: "arrow-download-20"; accessible: qsTr("Save as .ics"); onClicked: root.barCommand("owa:Save as .ics") }
+                    OutlookBarButton {
+                        id: obMore
+                        shown: (root.outlookRead && !root.outlookAnswer) || (!root.outlookRead && !!root.event.join_url)
+                        visible: shown || obLeft.fold > 0
+                        icon: "more-horizontal-20"; accessible: qsTr("More options")
+                        onClicked: obMoreMenu.open()
+                        MenuPopup {
+                            id: obMoreMenu
+                            tabOut: by => root.tabStep(by)
+                            y: obMore.height + 1
+                            // What the bar folded, first, in its order (a menu
+                            // as its submenu), then the "…"'s own.
+                            readonly property var foldedItems: [
+                                { item: obShare, label: qsTr("Share"), icon: "arrow-forward-20", menu: obShareMenu },
+                                { item: obDup, label: qsTr("Duplicate event"), icon: "square-multiple-20", cmd: "owa:Duplicate" },
+                                { item: obShowAs, label: obShowAs.label, icon: "calendar-pattern-20", menu: obShowAsMenu },
+                                { item: obReminder, label: qsTr("Reminder"), icon: "clock-alarm-20", menu: obReminderMenu },
+                                { item: obCats, label: qsTr("Categories"), icon: "tag-20", menu: obCatsMenu },
+                                { item: obPrivate, label: obPrivate.accessible, icon: obPrivate.icon, menu: obPrivateMenu },
+                                { item: obApps, label: qsTr("Apps"), icon: "app-folder-20", cmd: "apps" },
+                                { item: obPrint, label: qsTr("Print"), icon: "print-20", cmd: "owa:Print" }
+                            ].filter(f => f.item.shown && f.item.folded)
+                            items: foldedItems.map(f => f.menu ? { label: f.label, icon: f.icon, submenu: f.menu.items, enabled: f.item.enabledState } : { label: f.label, icon: f.icon, enabled: f.item.enabledState })
+                                .concat(!obMore.shown ? [] : root.outlookRead ? [{ label: qsTr("Save as .ics"), icon: "arrow-download-20" }] : [{ label: qsTr("Breakout rooms"), icon: "people-community-20" }])
+                            onPicked: i => {
+                                if (i < foldedItems.length) { if (foldedItems[i].cmd) root.barCommand(foldedItems[i].cmd) }
+                                else root.barCommand(root.outlookRead ? "owa:Save as .ics" : "owa:Breakout rooms")
+                            }
+                            onSubPicked: (i, j) => { if (foldedItems[i] && foldedItems[i].menu) foldedItems[i].menu.picked(j) }
                         }
                     }
                 }
-                OutlookBarButton { shown: root.outlookRead && !root.outlookAnswer && root.noteOffered; icon: "note-20"; accessible: qsTr("RSVP with note"); onClicked: rsvpDialog.openFor() }
-                OutlookBarButton { shown: root.outlookRead && !root.outlookAnswer && root.event.allow_new_time_proposals !== false; icon: "calendar-clock-20"; accessible: qsTr("Propose new time"); onClicked: root.barCommand("owa:Propose new time") }
-                OutlookBarButton {
-                    id: obRespMore
-                    shown: root.outlookRead && !root.outlookAnswer
-                    icon: "chevron-down-20"; accessible: qsTr("More options")
-                    onClicked: obRespMoreMenu.open()
-                    MenuPopup {
-                        id: obRespMoreMenu
-                        tabOut: by => root.tabStep(by)
-                        y: obRespMore.height + 1
-                        items: [{ label: qsTr("Tentative"), icon: "question-circle-20" }]
-                        onPicked: i => { if (root.isSeries) { seriesMenu.response = "Tentative"; seriesMenu.parent = obRespMore; seriesMenu.y = obRespMore.height + 4; seriesMenu.open() } else root.answerInvite("Tentative", true, "", false) }
+                Row {
+                    id: obRight
+                    anchors.verticalCenter: parent.verticalCenter; spacing: 4
+                    OutlookBarButton {
+                        visible: root.outlookEdit && (root.primaryKind === "send" || root.primaryKind === "save")
+                        primary: true; strong: true; icon: root.primaryKind === "save" ? "save-20" : "send-20"; label: root.primaryLabel
+                        onClicked: root.primaryAction()
                     }
+                    OutlookBarButton { visible: !!root.event.join_url; outlined: true; strong: true; icon: "video-20"; label: qsTr("Join"); onClicked: root.join() }
+                    OutlookBarButton { visible: !!root.event.join_url; outlined: true; strong: true; icon: "chat-20"; label: qsTr("Chat"); accessible: qsTr("Chat with participants"); onClicked: root.openChat() }
                 }
-                ObSep { shown: root.outlookRead }
-                OutlookBarButton { shown: root.outlookRead; icon: "delete-20"; accessible: qsTr("Delete"); onClicked: root.barCommand("delete") }
-                // Your one-off event: Event | Series.
-                OutlookBarButton {
-                    shown: root.outlookEdit && !root.isSeries
-                    radio: true; checked: !root.recurrence; icon: "calendar-empty-20-filled"; label: qsTr("Event")
-                    onClicked: if (root.recurrence) { root.recurrence = null; root.markDirty() }
-                }
-                OutlookBarButton {
-                    shown: root.outlookEdit && !root.isSeries
-                    radio: true; checked: !!root.recurrence; icon: "arrow-repeat-all-20"; label: qsTr("Series")
-                    onClicked: if (!root.recurrence) { root.recurrence = root.defaultSeries(); root.markDirty(); root.timeOpen = true }
-                }
-                ObSep { shown: root.outlookEdit && !root.isSeries }
-                OutlookBarButton {
-                    id: obCancel
-                    shown: root.outlookEdit
-                    icon: "calendar-cancel-20"; iconColor: theme.pick("#A4262C", "#DC5F63", "#DC5F63"); label: qsTr("Cancel")
-                    chevron: root.seriesScoped && root.scope === "occurrence"
-                    onClicked: { if (chevron) pageCancelMenu2.open(); else root.openCancel(root.seriesScoped ? root.scope : "") }
-                    MenuPopup {
-                        id: pageCancelMenu2
-                        tabOut: by => root.tabStep(by)
-                        y: obCancel.height + 1
-                        items: [{ label: qsTr("This event") }, { label: qsTr("This and all following events") }, { label: qsTr("All events in the series") }]
-                        onPicked: i => root.openCancel(["occurrence", "following", "series"][i])
-                    }
-                }
-                OutlookBarButton {
-                    id: obShare
-                    folded: obLeft.fold > 7
-                    // (#3595DE in Dark and High contrast: Teams 26304, cal30b.)
-                    icon: "arrow-forward-20"; iconColor: theme.pick("#0078D4", "#3595DE", "#3595DE"); chevron: true; accessible: qsTr("Share")
-                    onClicked: obShareMenu.open()
-                    MenuPopup {
-                        id: obShareMenu
-                        tabOut: by => root.tabStep(by)
-                        y: obShare.height + 1
-                        items: [{ label: qsTr("Forward this event"), icon: "arrow-forward-20", iconColor: theme.hc("#0078D4", "#FFFFFF") }]
-                            .concat(root.event.join_url ? [{ label: qsTr("Copy join link"), icon: "link-20" }] : [])
-                        onPicked: i => root.barCommand(i === 0 ? "owa:Forward" : "copy")
-                    }
-                }
-                OutlookBarButton { id: obDup; folded: obLeft.fold > 6; icon: "square-multiple-20"; accessible: qsTr("Duplicate event"); onClicked: root.barCommand("owa:Duplicate") }
-                ObSep { id: obSepA; folded: obLeft.fold > 7 }
-                // Busy ▾ (show as), Reminder ▾, Categories ▾, Private ▾:
-                // saved as they're picked, as Outlook does.
-                OutlookBarButton {
-                    id: obShowAs
-                    folded: obLeft.fold > 5
-                    icon: "calendar-pattern-20"; label: root.outlookShowAs[root.showAs] || qsTr("Busy"); chevron: true
-                    enabledState: root.personalEditable
-                    onClicked: obShowAsMenu.open()
-                    MenuPopup {
-                        id: obShowAsMenu
-                        tabOut: by => root.tabStep(by)
-                        y: obShowAs.height + 1
-                        radioColumn: true; radioLabelX: 26
-                        items: ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"].map(k => ({ label: root.outlookShowAs[k], checked: root.showAs === k }))
-                        onPicked: i => { const k = ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"][i]; root.showAs = k; root.barCommand("showAs:" + ({ Free: "free", WorkingElsewhere: "workingElsewhere", Tentative: "tentative", Busy: "busy", Oof: "oof" })[k]) }
-                    }
-                }
-                OutlookBarButton {
-                    id: obReminder
-                    folded: obLeft.fold > 4
-                    icon: "clock-alarm-20"; chevron: true; enabledState: root.personalEditable
-                    accessible: qsTr("Reminder, %1 selected").arg(root.reminderLabel(root.reminder))
-                    onClicked: obReminderMenu.open()
-                    MenuPopup {
-                        id: obReminderMenu
-                        tabOut: by => root.tabStep(by)
-                        y: obReminder.height + 1
-                        radioColumn: true; radioLabelX: 26
-                        items: root.reminderChoices.map(m => ({ label: root.reminderLabel(m), checked: root.reminder === m }))
-                            .concat([{ separator: true }, { label: root.emailReminders.length ? qsTr("Edit email reminder") : qsTr("Add email reminder") }])
-                        onPicked: i => {
-                            if (i < root.reminderChoices.length) { root.reminder = root.reminderChoices[i]; root.barCommand("reminder:" + root.reminder) }
-                            else emailReminderDialog.openFor(root.emailReminders)
-                        }
-                    }
-                }
-                OutlookBarButton {
-                    id: obCats
-                    folded: obLeft.fold > 3
-                    icon: "tag-20"; chevron: true; enabledState: root.personalEditable; accessible: qsTr("Categories")
-                    onClicked: obCatsMenu.open()
-                    MenuPopup {
-                        id: obCatsMenu
-                        tabOut: by => root.tabStep(by)
-                        y: obCats.height + 1
-                        radioColumn: true; radioLabelX: 50
-                        items: (root.categories || []).map(c => ({ label: c.name, tag: root.categoryTag(c.color), checked: root.eventCategories.indexOf(c.name) >= 0, persist: true }))
-                            .concat([{ separator: true }, { label: qsTr("New category") }])
-                        onPicked: i => {
-                            const c = (root.categories || [])[i]
-                            if (!c) { newCategoryDialog.openNew(); return }
-                            const l = root.eventCategories.slice(), k = l.indexOf(c.name)
-                            if (k >= 0) l.splice(k, 1); else l.push(c.name)
-                            root.eventCategories = l
-                            root.barCommand("cat:" + c.name)
-                        }
-                    }
-                }
-                OutlookBarButton {
-                    id: obPrivate
-                    folded: obLeft.fold > 2
-                    icon: root.sensitivity === "private" ? "lock-closed-20" : "lock-open-20"; chevron: true
-                    enabledState: root.personalEditable && root.scope !== "occurrence"
-                    accessible: root.sensitivity === "private" ? qsTr("Private") : qsTr("Not private")
-                    onClicked: obPrivateMenu.open()
-                    MenuPopup {
-                        id: obPrivateMenu
-                        tabOut: by => root.tabStep(by)
-                        y: obPrivate.height + 1
-                        radioColumn: true; radioLabelX: 26
-                        items: [{ label: qsTr("Private"), checked: root.sensitivity === "private" }, { label: qsTr("Not private"), checked: root.sensitivity !== "private" }]
-                        onPicked: i => { const s = i === 0 ? "private" : "normal"; if (s !== root.sensitivity) { root.sensitivity = s; root.barCommand("private") } }
-                    }
-                }
-                ObSep { id: obSepB; folded: obLeft.fold > 5 }
-                // A Teams meeting's Apps (its meeting apps) and divider.
-                OutlookBarButton { id: obApps; shown: !!root.event.join_url; folded: obLeft.fold > 1; icon: "app-folder-20"; accessible: qsTr("Apps"); onClicked: root.barCommand("apps") }
-                ObSep { id: obAppsSep; shown: !!root.event.join_url; folded: obLeft.fold > 1 }
-                OutlookBarButton { id: obPrint; folded: obLeft.fold > 0; icon: "print-20"; accessible: qsTr("Print"); onClicked: root.barCommand("owa:Print") }
-                // (Answered, the bar has room for Save as .ics; otherwise
-                // it waits under ···.)
-                OutlookBarButton { shown: root.outlookRead && !!root.outlookAnswer; icon: "arrow-download-20"; accessible: qsTr("Save as .ics"); onClicked: root.barCommand("owa:Save as .ics") }
-                OutlookBarButton {
-                    id: obMore
-                    shown: (root.outlookRead && !root.outlookAnswer) || (!root.outlookRead && !!root.event.join_url)
-                    visible: shown || obLeft.fold > 0
-                    icon: "more-horizontal-20"; accessible: qsTr("More options")
-                    onClicked: obMoreMenu.open()
-                    MenuPopup {
-                        id: obMoreMenu
-                        tabOut: by => root.tabStep(by)
-                        y: obMore.height + 1
-                        // What the bar folded, first, in its order (a menu
-                        // as its submenu), then the "…"'s own.
-                        readonly property var foldedItems: [
-                            { item: obShare, label: qsTr("Share"), icon: "arrow-forward-20", menu: obShareMenu },
-                            { item: obDup, label: qsTr("Duplicate event"), icon: "square-multiple-20", cmd: "owa:Duplicate" },
-                            { item: obShowAs, label: obShowAs.label, icon: "calendar-pattern-20", menu: obShowAsMenu },
-                            { item: obReminder, label: qsTr("Reminder"), icon: "clock-alarm-20", menu: obReminderMenu },
-                            { item: obCats, label: qsTr("Categories"), icon: "tag-20", menu: obCatsMenu },
-                            { item: obPrivate, label: obPrivate.accessible, icon: obPrivate.icon, menu: obPrivateMenu },
-                            { item: obApps, label: qsTr("Apps"), icon: "app-folder-20", cmd: "apps" },
-                            { item: obPrint, label: qsTr("Print"), icon: "print-20", cmd: "owa:Print" }
-                        ].filter(f => f.item.shown && f.item.folded)
-                        items: foldedItems.map(f => f.menu ? { label: f.label, icon: f.icon, submenu: f.menu.items, enabled: f.item.enabledState } : { label: f.label, icon: f.icon, enabled: f.item.enabledState })
-                            .concat(!obMore.shown ? [] : root.outlookRead ? [{ label: qsTr("Save as .ics"), icon: "arrow-download-20" }] : [{ label: qsTr("Breakout rooms"), icon: "people-community-20" }])
-                        onPicked: i => {
-                            if (i < foldedItems.length) { if (foldedItems[i].cmd) root.barCommand(foldedItems[i].cmd) }
-                            else root.barCommand(root.outlookRead ? "owa:Save as .ics" : "owa:Breakout rooms")
-                        }
-                        onSubPicked: (i, j) => { if (foldedItems[i] && foldedItems[i].menu) foldedItems[i].menu.picked(j) }
-                    }
-                }
-            }
-            Row {
-                id: obRight
-                anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                OutlookBarButton {
-                    visible: root.outlookEdit && (root.primaryKind === "send" || root.primaryKind === "save")
-                    primary: true; strong: true; icon: root.primaryKind === "save" ? "save-20" : "send-20"; label: root.primaryLabel
-                    onClicked: root.primaryAction()
-                }
-                OutlookBarButton { visible: !!root.event.join_url; outlined: true; strong: true; icon: "video-20"; label: qsTr("Join"); onClicked: root.join() }
-                OutlookBarButton { visible: !!root.event.join_url; outlined: true; strong: true; icon: "chat-20"; label: qsTr("Chat"); accessible: qsTr("Chat with participants"); onClicked: root.openChat() }
             }
         }
         Row {
@@ -7723,12 +7737,12 @@ Item {
         }
         HoverHandler { id: obbh; enabled: obb.enabledState; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: obb.enabledState; onTapped: obb.clicked() }
-        // (By keyboard as by mouse, TASK-0857.02: a Tab stop while it can
-        // act (or while it has the focus: Qt keeps the active focus item a
-        // stop); Enter, Return or Space acts once; its ring while `ring`.
-        // A folded button is hidden, so no stop: it's in "…".)
+        // (By keyboard as by mouse, TASK-0857.02: the bar is the Tab stop
+        // (RovingRow), its arrows go over the buttons that can act; Enter,
+        // Return or Space acts once; its ring while `ring`. A folded button
+        // is hidden, so the arrows pass it by: it's in "…".)
         property bool ring: true
-        activeFocusOnTab: obb.enabledState || obb.activeFocus
+        readonly property bool disabled: !obb.enabledState
         Accessible.focusable: obb.enabledState
         Keys.onReturnPressed: e => { if (KeyPress.acts(e, obb.enabledState)) obb.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e, obb.enabledState)) obb.clicked() }
