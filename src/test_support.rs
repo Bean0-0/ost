@@ -35,6 +35,13 @@ use crate::api::client::TeamsClient;
 use crate::config::Config;
 use crate::identity::AccountIdentity;
 
+/// The settings of a client for a plain-HTTP server a test runs on this
+/// device: no proxy, since one in the environment would get the requests.
+/// (A [`MockServer`]'s clients use none either.)
+pub fn loopback_client() -> reqwest::ClientBuilder {
+    reqwest::Client::builder().no_proxy()
+}
+
 /// One request the server received.
 #[derive(Debug, Clone)]
 pub struct Request {

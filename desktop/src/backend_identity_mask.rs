@@ -3468,3 +3468,8 @@ pub(crate) fn forget() {
 #[cfg_attr(ost_coverage, coverage(off))]
 #[path = "backend_identity_mask_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+#[path = "backend_identity_mask_branch_tests.rs"]
+mod branch_tests;
