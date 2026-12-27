@@ -2001,6 +2001,29 @@ impl ChatRust {
     pub(super) fn is_open(&self, chat_id: &str) -> bool {
         !chat_id.is_empty() && self.current_chat_id.to_string() == chat_id
     }
+
+    /// The conversation a message action applies to: where that message
+    /// is shown, the open chat, a chat window's chat or a thread window's
+    /// channel.
+    pub(super) fn chat_of(&self, message_id: &str) -> String {
+        let current = self.current_chat_id.to_string();
+        let timelines = server_timelines().lock().unwrap();
+        let has = |key: &str| {
+            timelines
+                .get(key)
+                .is_some_and(|t| t.iter().any(|m| m.id == message_id))
+        };
+        // (With nothing open, a message shown elsewhere, a Discover card's
+        // post, is still found in its thread window.)
+        if !current.is_empty() && has(&current) {
+            return current;
+        }
+        self.thread_windows
+            .iter()
+            .find(|t| has(t))
+            .map(|t| window_channel(t).to_string())
+            .unwrap_or(current)
+    }
 }
 
 #[cfg(test)]
@@ -8801,29 +8824,6 @@ impl qobject::ChatBackend {
         );
     }
 
-    /// The conversation a message action applies to: where that message
-    /// is shown, the open chat or a thread window's channel.
-    pub(super) fn chat_of(&self, message_id: &str) -> String {
-        let current = self.rust().current_chat_id.to_string();
-        let timelines = server_timelines().lock().unwrap();
-        let has = |key: &str| {
-            timelines
-                .get(key)
-                .is_some_and(|t| t.iter().any(|m| m.id == message_id))
-        };
-        // (With nothing open, a message shown elsewhere, a Discover card's
-        // post, is still found in its thread window.)
-        if !current.is_empty() && has(&current) {
-            return current;
-        }
-        self.rust()
-            .thread_windows
-            .iter()
-            .find(|t| has(t))
-            .map(|t| window_channel(t).to_string())
-            .unwrap_or(current)
-    }
-
     /// The messages shown for `chat` (JSON array): the open chat's, or
     /// those of the thread windows in that channel.
     pub(super) fn shown_json_of(&self, chat: &str) -> String {
@@ -9556,11 +9556,12 @@ impl qobject::ChatBackend {
             field(&place, "team_name"),
             field(&place, "channel_name"),
         );
-        // The message's conversation: the open one, unless the view names
-        // its own (Discover's cards are posts of other channels).
+        // The message's conversation: where it's shown (the open one, or a
+        // chat's own window), unless the view names its own (Discover's
+        // cards are posts of other channels).
         let named = field(&place, "conversation").to_string();
         let conv = if named.is_empty() {
-            self.current_chat_id.to_string()
+            self.chat_of(&message_id.to_string())
         } else {
             named
         };
@@ -10170,10 +10171,10 @@ impl qobject::ChatBackend {
     }
 
     pub fn load_message_readers(self: Pin<&mut Self>, message_id: &QString) {
-        let (chat_id, id) = (
-            self.rust().current_chat_id.to_string(),
-            message_id.to_string(),
-        );
+        // (Where the message is shown: a chat's own window has its chat's
+        // readers, not the open chat's.)
+        let id = message_id.to_string();
+        let chat_id = self.chat_of(&id);
         let Ok(arrival) = id.parse::<u64>() else {
             return;
         };

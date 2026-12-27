@@ -6,7 +6,7 @@
 //! window mostly shows another. The QML side, which names it:
 //! desktop/tests/tst_chat_window_own_chat.qml.
 
-use super::ChatRust;
+use super::{ChatRust, server_timelines};
 
 const OPEN: &str = "19:0123456789abcdef0123456789abcdef@thread.v2";
 const OTHER: &str = "19:fedcba9876543210fedcba9876543210@thread.v2";
@@ -74,5 +74,42 @@ fn only_the_open_chat_shows_the_change() {
         let m = method(name);
         assert!(m.contains("roster_changed(&chat_id)"), "{name}");
         assert!(!m.contains("load_chat_members()"), "{name}");
+    }
+}
+
+/// A message's action (its link, who read it, its edit, delete, reaction
+/// and pin) goes to the chat that shows the message: a chat's own window's
+/// with another chat open, and with none.
+#[test]
+fn a_message_in_a_chats_own_window_is_its_chats() {
+    let view = |id: &str| teams_cli::api::messages::MessageView {
+        id: id.into(),
+        ..Default::default()
+    };
+    // (Ids and chats of this test's own: the timelines are the process's.)
+    let (open, own) = ("19:own-chat-open@thread.v2", "19:own-chat-own@thread.v2");
+    {
+        let mut t = server_timelines().lock().unwrap();
+        t.insert(open.into(), vec![view("1797900000101")]);
+        t.insert(format!("win:{own}"), vec![view("1797900000102")]);
+    }
+    for shown in [open, ""] {
+        let mut c = ChatRust::showing_for_tests(shown);
+        c.thread_windows = vec![format!("win:{own}")];
+        assert_eq!(c.chat_of("1797900000102"), own, "open: {shown:?}");
+    }
+    let mut c = ChatRust::showing_for_tests(open);
+    c.thread_windows = vec![format!("win:{own}")];
+    assert_eq!(c.chat_of("1797900000101"), open);
+    // (Shown nowhere: the open chat's, as before.)
+    assert_eq!(c.chat_of("1797900000103"), open);
+    let mut t = server_timelines().lock().unwrap();
+    t.remove(open);
+    t.remove(&format!("win:{own}"));
+    drop(t);
+    for name in ["copy_message_link", "load_message_readers"] {
+        let m = method(name);
+        assert!(m.contains("self.chat_of(&"), "{name}");
+        assert!(!m.contains("current_chat_id"), "{name}: the open chat");
     }
 }
