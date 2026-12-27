@@ -28,6 +28,7 @@ static WEBENGINE_PRELOADED: std::sync::atomic::AtomicBool =
 impl qobject::Backend {
     pub fn start(mut self: Pin<&mut Self>) {
         let _ = QT_THREAD.set(self.qt_thread());
+        identity_mask::on_republish(republish_people_views_soon);
         let _ = GUI_THREAD.set(std::thread::current().id());
         // What other launches handed over while OST started (TASK-1202).
         crate::instance_lines_now();
