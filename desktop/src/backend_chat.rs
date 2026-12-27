@@ -9356,8 +9356,7 @@ impl qobject::ChatBackend {
                 list_changed |= self.as_mut().rust_mut().unread.insert(id);
             } else if id.starts_with("19:")
                 && !id.contains(';')
-                && !id.ends_with("@thread.tacv2")
-                && !id.ends_with("@thread.skype")
+                && !api::is_channel_thread(&id)
                 && !quiet.contains(&id)
             {
                 // A chat's properties changed (a hide or unhide, its read
@@ -17449,8 +17448,7 @@ pub(super) fn push_list_read(
             let chat = id == "48:notes"
                 || ((id.starts_with("19:") || id.starts_with("8:"))
                     && !id.contains(';')
-                    && !id.ends_with("@thread.tacv2")
-                    && !id.ends_with("@thread.skype"));
+                    && !api::is_channel_thread(id));
             if !chat {
                 return ListRead::Soon;
             }
