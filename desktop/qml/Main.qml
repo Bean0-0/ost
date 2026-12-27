@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtMultimedia
 import QtQuick.Window
@@ -130,9 +132,7 @@ Window {
         }
     }
     Connections {
-        // qmllint disable incompatible-type
         target: backend
-        // qmllint enable incompatible-type
         // (Then the freed memory goes back: the renewal's first web profile
         // forks Qt WebEngine's processes from OST, and a fork copies the
         // page tables of every page OST holds; TASK-0492.)
