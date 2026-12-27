@@ -49,6 +49,8 @@ Item {
     property var afterContinue: null
     /// The call (its thread) the question was asked in.
     property string askedThread: ""
+    /// The call shown, read at the moment it's asked for.
+    readonly property var calls: callBackend
 
     /// The questions belong to the call that asked them: when it ends, or
     /// another call takes its place, they close and what waited on the
@@ -69,9 +71,9 @@ Item {
     /// Ask the starter first when the meeting needs everyone's agreement
     /// (Teams' initiator mode of its consent dialog), then `start()`.
     function beforeStart(start) {
-        if (!callBackend.callRecordingConsentEnabled) { start(); return }
+        if (!root.calls.callRecordingConsentEnabled) { start(); return }
         root.afterContinue = start
-        root.askedThread = callBackend.callThreadId
+        root.askedThread = root.calls.callThreadId
         starterDialog.open()
     }
 
@@ -245,19 +247,19 @@ Item {
         target: callBackend
         function onRecordingConsentAsked(action) {
             root.pendingAction = action
-            root.askedThread = callBackend.callThreadId
+            root.askedThread = root.calls.callThreadId
             root.failure = null
             if (!dialog.opened) dialog.open()
         }
         // The call ended (or none is left). Its other states (connecting,
         // connected) are the same call: they keep the question.
         function onCallStateChanged() {
-            const s = callBackend.callState
+            const s = root.calls.callState
             if (s === "" || s === "ended") root.dropQuestions()
         }
         // Another call took this one's place (a held or waiting call).
         function onCallThreadIdChanged() {
-            if (root.askedThread !== "" && callBackend.callThreadId !== root.askedThread) root.dropQuestions()
+            if (root.askedThread !== "" && root.calls.callThreadId !== root.askedThread) root.dropQuestions()
         }
         function onRecordingConsentFailed(agree, reason) {
             root.failure = reason === "no-link"
