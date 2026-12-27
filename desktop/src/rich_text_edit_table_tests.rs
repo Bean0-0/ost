@@ -87,6 +87,9 @@ pub(super) fn every_edit_form_saves_as_it_came() {
     let quote = "<p>\n<blockquote itemscope itemtype=\"http://schema.skype.com/Reply\" itemid=\"1795382862995\"><strong itemprop=\"mri\" itemid=\"8:orgid:4287e791-1b98-4963-8b94-281c50472683\">OST Test 1</strong><span itemprop=\"time\" itemid=\"1795382862995\"></span><p itemprop=\"preview\">OST TEST channel Agent OST TEST 206: create a weekly status report for this channel</p></blockquote>\n\n\n<p>Hi <span itemscope itemtype=\"http://schema.skype.com/Mention\" itemid=\"0\">OST Test 1</span>, here's this week's status report — since the channel launched today, it's a quiet note:</p>\n\n\n<p><span title=\"Page\" type=\"(1f4c4_pagefacingup)\" class=\"animated-emoticon-20-1f4c4_pagefacingup\" itemscope><img itemscope itemtype=\"http://schema.skype.com/Emoji\" itemid=\"1f4c4_pagefacingup\" src=\"https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/1f4c4_pagefacingup/default/20_f.png\" title=\"Page\" alt=\"📄\" style=\"width:20px;height:20px\" /></span> <a href=\"https://scnetsolutions.sharepoint.com/:fl:/r/sites/OSTTEST206agentI/Shared%20Documents/OST%20TEST%20channel/Generated%20Docs/Weekly%20Status%20Report%20%E2%80%94%20Week%20of%20Nov%2017%E2%80%9322,%202026.loop?d=w84f81467346c4a1e868204716bccb9e1&amp;csf=1&amp;web=1&amp;nav=cz0lMkZzaXRlcyUyRk9TVFRFU1QyMDZhZ2VudEkmZD1iIWtVbnUwSkVJMmtHV0FKclFzWjZxRkx4ZnpqTUp0ZUpDaHRGZERXaGtIRE9EWFZhdnZCWXNSTE82THU5MlhadkUmZj0wMVI0RUFLQ1RIQ1Q0SUkzQlVEWkZJTkFRRU9GVjRaT1BCJmM9JTJGJmZsdWlkPTEmcD0lNDBmbHVpZHglMkZsb29wLXBhZ2UtY29udGFpbmVy\" itemtype=\"http://schema.skype.com/FluidAutoEmbedLink\" title=\"https://scnetsolutions.sharepoint.com/:fl:/r/sites/osttest206agenti/shared%20documents/ost%20test%20channel/generated%20docs/weekly%20status%20report%20%e2%80%94%20week%20of%20nov%2017%e2%80%9322,%202026.loop?d=w84f81467346c4a1e868204716bccb9e1&amp;csf=1&amp;web=1&amp;nav=cz0lmkzzaxrlcyuyrk9tvfrfu1qymdzhz2vudekmzd1iiwtvbnuwskvjmmthv0fkclfzwjzxrkx4znpqtup0zupdahrgzerxagtire9ewfzhdnzcwxnste82thu5mlhadkumzj0wmvi0ruflq1riq1q0sukzqlvewkzjtkfrru9gvjrat1bcjmm9jtjgjmzsdwlkptemcd0lndbmbhvpzhglmkzsb29wlxbhz2uty29udgfpbmvy\">Weekly Status Report — Week of Nov 17–22, 2026</a></p>\n\n\n<p>To set up a recurring weekly routine, what day and time would you like the report posted? (e.g., \"every Monday at 9 AM\")</p>\n\n</p>";
     // (From post_edit_as_teams_post_composer: a post with its subject.)
     let post = "<p>Plain post for the edit test.</p>";
+    // (From edit_keeps_or_drops_clips_and_loops_as_teams: "OST TEST 263
+    // edit tools"; the clip is editClip's, never the box's.)
+    let video = "<video src=\"https://us-api.asm.skype.com/v1/objects/0-wus-d10-abc/views/video\" cardId=\"3fa8\" itemscope itemtype=\"http://schema.skype.com/AMSVideo\" data-duration=\"PT3S\" width=\"1280\" height=\"720\">Video-Clip</video>";
     let none = serde_json::json!({});
     let rows: Vec<(&str, serde_json::Value)> = vec![
         ("emoticon, GIF and text", mine(c, none.clone())),
@@ -118,13 +121,49 @@ pub(super) fn every_edit_form_saves_as_it_came() {
             "picture as Graph posts one",
             mine(
                 r#"<p>a <img src="../hostedContents/1/$value" alt="chart"> b</p>"#,
+                none.clone(),
+            ),
+        ),
+        (
+            "clip",
+            mine(&format!("<p>&nbsp;</p>{video}<p>&nbsp;</p>"), none.clone()),
+        ),
+        (
+            "clip and text",
+            mine(
+                &format!("<p>&nbsp;</p>{video}<p>OST TEST 263 edit tools</p>"),
+                none.clone(),
+            ),
+        ),
+        (
+            "clip and a picture the box can't take",
+            mine(
+                &format!(
+                    r#"<p>&nbsp;</p>{video}<p>a <img src="../hostedContents/1/$value" alt="chart"> b</p>"#
+                ),
+                none.clone(),
+            ),
+        ),
+        (
+            "alt with > and a quote",
+            mine(
+                r#"<p>a <img src="https://example.invalid/p.png" alt='say "hi" > ok' width="64" height="48"> b <img src="https://us-api.asm.skype.com/v1/objects/0-wus-d1-abc/views/imgo" alt="a > b" width="320" height="180" itemtype="http://schema.skype.com/AMSImage" itemid="0-wus-d1-abc"> c</p>"#,
                 none,
             ),
         ),
     ];
     for (name, m) in rows {
         let mut v = messages::message_view(&m, "8:orgid:me", "Me").expect(name);
-        assert!(!v.edit_html.is_empty(), "{name}: no edit form");
+        // (A clip alone leaves the box empty: the clip is editClip's.)
+        assert!(
+            !v.edit_html.is_empty() || !v.videos.is_empty(),
+            "{name}: no edit form"
+        );
+        assert!(
+            !v.edit_media.iter().any(|e| e.url.contains("<video")),
+            "{name}: a clip in the box: {:?}",
+            v.edit_media
+        );
         for cached in [false, true] {
             if cached {
                 // (Its AMS pictures as the client shows them: a cached
