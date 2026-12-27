@@ -7964,7 +7964,7 @@ QtObject {
             }
             else if (st === 2) {
                 log("members", JSON.stringify((chatBackend.chatMembersJson ? JSON.parse(chatBackend.chatMembersJson) : []).map(m => m.name)))
-                if (Qt.application.arguments.indexOf("--leave-remove-others") >= 0) for (const m of others()) { log("remove", m.name); chatBackend.removeChatMember(m.mri) }
+                if (Qt.application.arguments.indexOf("--leave-remove-others") >= 0) for (const m of others()) { log("remove", m.name); chatBackend.removeChatMember(chat.id, m.mri) }
             }
             else if (st === 5) { log("left with", JSON.stringify(others().map(m => m.name))); chatList.openRowMenuForTest(chat.id); const r = chatList.rowsForTest[chat.id]; log("menu", r ? JSON.stringify(r.menuItemsForTest().map(i => i.label || "-")) : "no row") }
             else if (st === 6) shot("menu")
@@ -19177,7 +19177,7 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const name = (Qt.application.arguments.find(a => a.startsWith("--rename-test=")) || "").slice(14)
             if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST rename test" }).name); return }
-            if (step === 0) chatBackend.renameChat(name)
+            if (step === 0) chatBackend.renameChat(id, name)
             else if (step === 2) { const c = JSON.parse(chatBackend.chatsJson || "[]").find(c => c.id === id); console.warn("RENAME-TEST", c ? c.name : "?", chatBackend.currentChatName); Qt.quit() }
             step++
         }

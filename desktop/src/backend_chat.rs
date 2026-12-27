@@ -432,13 +432,11 @@ pub mod qobject {
         /// `place_json`: {team_id, team_name, channel_name} for a channel.
         #[qinvokable]
         fn copy_message_link(self: &ChatBackend, message_json: &QString, place_json: &QString);
-        /// Copy the open chat's link as Teams does (rich text named after
-        /// the chat), with Teams' toast.
+        /// Rename the group chat `chat_id` (Teams' Name group chat): the
+        /// one its view shows, which in a chat's own window isn't the open
+        /// one.
         #[qinvokable]
-        fn copy_chat_link(self: Pin<&mut ChatBackend>);
-        /// Rename the open group chat (Teams' Name group chat).
-        #[qinvokable]
-        fn rename_chat(self: Pin<&mut ChatBackend>, topic: &QString);
+        fn rename_chat(self: Pin<&mut ChatBackend>, chat_id: &QString, topic: &QString);
         /// Name a Meet now you started (its pre-join's title field, as
         /// Teams: "<you> named the meeting <title>.").
         #[qinvokable]
@@ -451,7 +449,9 @@ pub mod qobject {
         /// The chat list's Mark as read / Mark as unread for any chat.
         #[qinvokable]
         fn set_chat_unread(self: Pin<&mut ChatBackend>, chat_id: &QString, unread: bool);
-        /// Copy a chat's link (Teams' Copy link), from its menu in the list.
+        /// Copy a chat's link as Teams does (rich text named after the
+        /// chat), with Teams' toast: Copy link in its menu in the list and
+        /// in its header's.
         #[qinvokable]
         fn copy_link_of_chat(self: Pin<&mut ChatBackend>, chat_id: &QString, chat_name: &QString);
         /// A custom emoji's picture URL as messages carry it (the asyncgw
@@ -485,14 +485,21 @@ pub mod qobject {
             mri: &QString,
             action: &QString,
         );
-        /// Add people (`mris_json`, a JSON array of MRIs) to the open group
-        /// chat with Teams' history choice: `days` < 0 none, 0 all, else
-        /// the past `days` days. The roster reloads after.
+        /// Add people (`mris_json`, a JSON array of MRIs) to the group chat
+        /// `chat_id` (the one its view shows, as rename_chat's) with Teams'
+        /// history choice: `days` < 0 none, 0 all, else the past `days`
+        /// days. The roster reloads after.
         #[qinvokable]
-        fn add_chat_members(self: Pin<&mut ChatBackend>, mris_json: &QString, days: i32);
-        /// Remove someone from the open group chat; the roster reloads after.
+        fn add_chat_members(
+            self: Pin<&mut ChatBackend>,
+            chat_id: &QString,
+            mris_json: &QString,
+            days: i32,
+        );
+        /// Remove someone from the group chat `chat_id` (as
+        /// add_chat_members'); the roster reloads after.
         #[qinvokable]
-        fn remove_chat_member(self: Pin<&mut ChatBackend>, mri: &QString);
+        fn remove_chat_member(self: Pin<&mut ChatBackend>, chat_id: &QString, mri: &QString);
         /// Save or unsave a message (Teams' Save this message).
         #[qinvokable]
         fn set_message_saved(self: Pin<&mut ChatBackend>, message_id: &QString, save: bool);
@@ -1985,6 +1992,14 @@ impl ChatRust {
             apply_post(&mut o, p);
         }
         o
+    }
+}
+
+impl ChatRust {
+    /// Whether `chat_id` is the chat open in the main window. A chat's own
+    /// window acts on its chat, which mostly isn't.
+    pub(super) fn is_open(&self, chat_id: &str) -> bool {
+        !chat_id.is_empty() && self.current_chat_id.to_string() == chat_id
     }
 }
 
@@ -9594,12 +9609,6 @@ impl qobject::ChatBackend {
         unsafe { ost_set_clipboard(url.as_ptr(), html.as_ptr()) };
     }
 
-    pub fn copy_chat_link(self: Pin<&mut Self>) {
-        let chat_id = self.rust().current_chat_id.clone();
-        let name = self.rust().current_chat_name.clone();
-        self.copy_link_of_chat(&chat_id, &name);
-    }
-
     pub fn copy_link_of_chat(self: Pin<&mut Self>, chat_id: &QString, chat_name: &QString) {
         let chat_id = chat_id.to_string();
         if chat_id.is_empty() {
@@ -9799,8 +9808,21 @@ impl qobject::ChatBackend {
         });
     }
 
-    pub fn add_chat_members(self: Pin<&mut Self>, mris_json: &QString, days: i32) {
-        let chat_id = self.rust().current_chat_id.to_string();
+    /// `chat_id`'s members changed: the open chat's roster loads again when
+    /// that is the chat.
+    pub(super) fn roster_changed(mut self: Pin<&mut Self>, chat_id: &str) {
+        if self.rust().is_open(chat_id) {
+            self.as_mut().load_chat_members();
+        }
+    }
+
+    pub fn add_chat_members(
+        self: Pin<&mut Self>,
+        chat_id: &QString,
+        mris_json: &QString,
+        days: i32,
+    ) {
+        let chat_id = chat_id.to_string();
         let mris: Vec<String> = serde_json::from_str(&mris_json.to_string()).unwrap_or_default();
         if chat_id.is_empty() || mris.is_empty() {
             return;
@@ -9821,7 +9843,7 @@ impl qobject::ChatBackend {
             let _ = qt.queue(move |mut this| match result {
                 Ok(()) => {
                     core_status(QString::from(""));
-                    this.as_mut().load_chat_members();
+                    this.as_mut().roster_changed(&chat_id);
                     // Its picture shows its members.
                     with_core(|b| b.forget_photos(&format!("chat:{chat_id}")));
                 }
@@ -9835,8 +9857,8 @@ impl qobject::ChatBackend {
         });
     }
 
-    pub fn remove_chat_member(self: Pin<&mut Self>, mri: &QString) {
-        let chat_id = self.rust().current_chat_id.to_string();
+    pub fn remove_chat_member(self: Pin<&mut Self>, chat_id: &QString, mri: &QString) {
+        let chat_id = chat_id.to_string();
         let mri = mri.to_string();
         if chat_id.is_empty() || mri.is_empty() {
             return;
@@ -9850,7 +9872,7 @@ impl qobject::ChatBackend {
             .await;
             let _ = qt.queue(move |mut this| match result {
                 Ok(()) => {
-                    this.as_mut().load_chat_members();
+                    this.as_mut().roster_changed(&chat_id);
                     with_core(|b| b.forget_photos(&format!("chat:{chat_id}")));
                 }
                 Err(e) => {
@@ -9993,9 +10015,9 @@ impl qobject::ChatBackend {
         });
     }
 
-    pub fn rename_chat(mut self: Pin<&mut Self>, topic: &QString) {
+    pub fn rename_chat(mut self: Pin<&mut Self>, chat_id: &QString, topic: &QString) {
         let topic = topic.to_string().trim().to_string();
-        let chat_id = self.rust().current_chat_id.to_string();
+        let chat_id = chat_id.to_string();
         if topic.is_empty()
             || topic.chars().count() > 250
             || topic.contains(':')
@@ -10003,8 +10025,12 @@ impl qobject::ChatBackend {
         {
             return;
         }
-        self.as_mut()
-            .set_current_chat_name(QString::from(topic.as_str()));
+        // (The open chat's header shows the new name at once; another
+        // chat's name isn't the open one's.)
+        if self.rust().is_open(&chat_id) {
+            self.as_mut()
+                .set_current_chat_name(QString::from(topic.as_str()));
+        }
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -14422,6 +14448,9 @@ mod clip_tests;
 #[cfg(test)]
 #[path = "backend_chat_files_back_tests.rs"]
 mod files_back_tests;
+#[cfg(test)]
+#[path = "backend_chat_own_chat_tests.rs"]
+mod own_chat_tests;
 #[cfg(test)]
 #[path = "backend_chat_refusal_tests.rs"]
 mod refusal_tests;

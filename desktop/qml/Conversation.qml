@@ -2259,7 +2259,7 @@ Rectangle {
                         x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
                         font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
                         Text { visible: !nameField.text; text: qsTr("Type a group name"); font: nameField.font; color: theme.textSecondary }
-                        Keys.onReturnPressed: if (!renamePopup.error && nameField.text.trim()) { chatBackend.renameChat(nameField.text); renamePopup.close() }
+                        Keys.onReturnPressed: if (!renamePopup.error && nameField.text.trim()) { chatBackend.renameChat(root.chatId, nameField.text); renamePopup.close() }
                         Accessible.role: Accessible.EditableText
                         Accessible.name: qsTr("Group name")
                     }
@@ -2286,7 +2286,7 @@ Rectangle {
                         color: !can ? theme.bgDisabled : rsHover.hovered ? theme.brandHover : theme.brandFill
                         Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, parent.can ? "white" : theme.disabledStrong) }
                         HoverHandler { id: rsHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { enabled: parent.can; onTapped: { chatBackend.renameChat(nameField.text); renamePopup.close() } }
+                        TapHandler { enabled: parent.can; onTapped: { chatBackend.renameChat(root.chatId, nameField.text); renamePopup.close() } }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Save")
                     }
@@ -3149,7 +3149,7 @@ Rectangle {
                     else if (k === "meetingDetails") root.openMeetingDetails(root.meeting.join_url, root.meeting.ical_uid, root.meeting.start || "")
                     else if (k === "mute") chatBackend.setChatMuted(root.chatId, !root.chatMuted)
                     else if (k === "meeting") root.scheduleMeeting()
-                    else if (k === "link") chatBackend.copyChatLink()
+                    else if (k === "link") chatBackend.copyLinkOfChat(root.chatId, root.chatName)
                     else if (k === "unread") { const m = root.messages.filter(m => m.kind === "message").pop(); if (m) chatBackend.markMessageUnread(m.id, m.client_message_id || ""); header.Accessible.announce(qsTr("Chat marked as unread", "chatList:k1kdnps48")) }
                     else if (k === "window") root.openInNewWindow()
                     else if (k === "share") root.shareScreen()
@@ -7003,7 +7003,7 @@ Rectangle {
     }
     AddPeopleDialog {
         id: addPeople
-        onAccepted: (people, days) => chatBackend.addChatMembers(JSON.stringify(people.map(p => p.mri)), days)
+        onAccepted: (people, days) => chatBackend.addChatMembers(root.chatId, JSON.stringify(people.map(p => p.mri)), days)
     }
     function addPeopleForTest() { return addPeople }
     // Teams' remove-user-dialog: 600 wide, radius 8; the title 20/28
@@ -7059,7 +7059,7 @@ Rectangle {
         function confirm() {
             const m = member
             close()
-            if (m) chatBackend.removeChatMember(m.mri)
+            if (m) chatBackend.removeChatMember(root.chatId, m.mri)
         }
     }
     function memberRemoveDialogForTest() { return memberRemoveDialog }
