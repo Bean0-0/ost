@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-17T02:42:00Z'
-updated_date: '2026-12-26T15:30:00Z'
+updated_date: '2026-12-27T02:12:00Z'
 labels:
   - qml
   - lint
@@ -69,4 +69,6 @@ Not measured in Teams' bar yet, so each is a switch set as Fluent's toolbars do 
 Format bar hosts (2026-12-26, ci, coordinator's reading of the PR): the share dialog's message, an event's description and an event email's body are Tab stops now, keep their selection while the bar has the focus (persistentSelection: a TextEdit drops it, so Bold by Enter bolded nothing there) and are left by Tab / Shift+Tab with no tab character typed, as the compose box is. Discard in the compose box gives the focus back to the message. tst_format_bar_hosts.qml (three hosts, the real components) and a test in tst_compose_toolbar_keys.qml; each red with its fix taken out.
 
 Calendar batch (owner calendar, 2026-12-26, from the sweep of the meeting form's TapHandlers in #1043's review): two child tasks of this one (their parent_task_id), answering an invitation, the recurrence dialog and the suggestion lists by keyboard as by mouse (high, its #1 and #2 before the next feature release), and Outlook's event page by keyboard as by mouse, the page a work account gets for any event opened from the calendar. (Not named by id here: task_refs refuses a parent's line naming its children, which come later.)
+
+The title bar's clear button (search box, 2026-12-27): it is one of TitleBar.qml's pointer-only buttons in the baseline. Code for its keyboard exists already, written with Gemini Neon along with the search box's own fixes and left out there because that task doesn't ask for it: a Tab stop while the button shows, Enter and Space, the accessible press action, a focus ring, and the box's "leave" handlers (Go to, slash commands, suggestions) no longer firing when the focus moves from the box to its button. Patch: ~/.cache/ost-agents/agy/out/n0945/TASK.patch on the laptop, TitleBar.qml's part (the clear button and every `clearButton.activeFocus` condition). To check before using it: the focus ring should be the shared FocusRing, Teams' own Tab order around the box isn't measured, and its test has to be written (the patch's own copies Main.qml's history).
 <!-- SECTION:NOTES:END -->
