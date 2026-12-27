@@ -800,7 +800,7 @@ Item {
         titleInput.text = ""; editor.text = ""; peopleInput.text = ""; optionalInput.text = ""
         channelInput.text = ""; locationInput.text = ""; places = []
         addedTabs = []; pendingAddedTab = ""
-        transactionId = ""; firstTry = ""; lastSent = ""; mayBeMade = false; maybeSent = ""
+        transactionId = ""; firstTry = ""; lastSent = ""; mayBeMade = false; maybeSent = ""; foundId = ""
         invNotes.reset()
         startSeen = new Date(startAt)
         loading = false
@@ -6471,7 +6471,11 @@ Item {
     /// The service may already have the meeting, but it couldn't be read
     /// back (TASK-1213): its sentence is shown, and the next Save is a new
     /// create, with a new id.
-    function renewTransactionId() { transactionId = newTransactionId(); firstTry = ""; lastSent = ""; mayBeMade = false; maybeSent = "" }
+    function renewTransactionId() { transactionId = newTransactionId(); firstTry = ""; lastSent = ""; mayBeMade = false; maybeSent = ""; foundId = "" }
+    /// The meeting a recovery found made already (its id; CalendarView.qml
+    /// sets it): the next Save updates it by this id, never looking for it
+    /// by time again, since a Save may have moved it. Codex on #1080.
+    property string foundId: ""
     /// What the last Save of a new meeting sent (TASK-1213).
     property string lastSent: ""
     /// The meeting took the last Save's update, but not all of it was

@@ -187,6 +187,23 @@ Item {
             verify(scheduled(form).maybeSent === undefined, "cleared")
         }
 
+        // A recovery that found the meeting gives its id: the form's next
+        // Saves send it (the meeting is read by it, never looked for by
+        // time again: Codex on #1080); a new id clears it.
+        function test_the_meeting_found_is_sent_by_its_id() {
+            const form = newForm()
+            const first = scheduled(form)
+            verify(first.foundId === undefined, "none before")
+            view.actionDone("schedule", JSON.stringify({ updateTaken: true, foundId: "IMM-1" }),
+                            "This meeting was scheduled, but your latest changes weren't saved. Save again to send them.")
+            compare(scheduled(form).foundId, "IMM-1")
+            view.actionDone("schedule", "", "We could not schedule this meeting. Please try again.")
+            compare(scheduled(form).foundId, "IMM-1", "kept through another failure")
+            view.actionDone("schedule", JSON.stringify({ renewTransactionId: true }),
+                            "This meeting may already have been scheduled. Check your calendar before you try again.")
+            verify(scheduled(form).foundId === undefined, "a new id: none")
+        }
+
         // "This meeting may already have been scheduled": the form stays
         // open and takes a new id; its next Save is a new create.
         function test_after_may_exist_the_next_save_is_a_new_create() {

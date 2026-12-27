@@ -5406,6 +5406,11 @@ pub struct MeetingForm {
     /// from one of these is sent too, not only one that differs from the
     /// first try's (TASK-1214, after Codex on #1080).
     pub maybe_sent: Vec<MeetingForm>,
+    /// The meeting a recovery of this form found already (its Graph id,
+    /// [`FoundEvent`]): every later recovery reads and updates it by this
+    /// id, never by time, since a Save may have moved it since (Codex on
+    /// #1080). "" before one was found.
+    pub found_id: String,
 }
 
 /// What a new meeting's form says when the service answered that its
@@ -5471,6 +5476,23 @@ impl std::fmt::Display for UpdateMaybeTaken {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("the update may have gone through")
     }
+}
+
+/// On a failure after a recovery found the meeting made already: its id
+/// (the series' own for a series), which the form keeps
+/// ([`MeetingForm::found_id`]) so no later Save looks for it by time again.
+#[derive(Debug)]
+pub struct FoundEvent(pub String);
+
+impl std::fmt::Display for FoundEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the meeting was found already")
+    }
+}
+
+/// The meeting a failed Save's recovery had found ([`FoundEvent`]).
+pub fn found_event(e: &anyhow::Error) -> Option<String> {
+    e.downcast_ref::<FoundEvent>().map(|f| f.0.clone())
 }
 
 /// Whether a failed Save's update may have gone through
@@ -6085,32 +6107,64 @@ async fn made_before(
     if client.is_personal() {
         return Err(for_the_person(MAY_EXIST));
     }
-    // (Over the times the first try had and the form's now: the try that
-    // made it may have had other times.)
-    let tries = std::iter::once(form).chain(form.first_try.as_deref());
-    let starts: Option<Vec<_>> = tries
-        .clone()
-        .map(|f| crate::clock::parse_instant(&f.start))
-        .collect();
-    let ends: Option<Vec<_>> = tries.map(|f| crate::clock::parse_instant(&f.end)).collect();
-    let utc = |t: jiff::Timestamp| crate::clock::format(t, "%Y-%m-%dT%H:%M:%SZ");
-    let (Some(start), Some(end)) = (
-        starts.and_then(|v| v.into_iter().min()).map(utc),
-        ends.and_then(|v| v.into_iter().max()).map(utc),
-    ) else {
-        return Err(for_the_person(MAY_EXIST));
-    };
-    let path = format!(
-        "{calendar}/calendarView?startDateTime={start}&endDateTime={end}&$top=250\
-         &$select=id,subject,start,end,isAllDay,location,organizer,isOnlineMeeting,onlineMeeting,showAs,bodyPreview,isOrganizer,\
+    let select = "id,subject,start,end,isAllDay,location,organizer,isOnlineMeeting,onlineMeeting,showAs,bodyPreview,isOrganizer,\
          iCalUId,type,seriesMasterId,responseStatus,responseRequested,attendees,isCancelled,categories,sensitivity,\
-         isReminderOn,reminderMinutesBeforeStart,transactionId"
-    );
-    let mut ev = match calendar_view_get(client, &path).await {
-        Ok(v) => made_with(&v, tid).ok_or_else(|| for_the_person(MAY_EXIST))?,
-        Err(e) => {
-            tracing::warn!("reading back the event made before: {e:#}");
+         isReminderOn,reminderMinutesBeforeStart,transactionId";
+    let mut ev = if !form.found_id.is_empty() {
+        // (Found by an earlier recovery: read by its id, not looked for by
+        // time again: a Save may have moved it since, and a search that
+        // misses it would let the next Save make a second meeting. Not read,
+        // or not this form's: it exists, the change isn't saved, and the
+        // form keeps its id. Codex on #1080.)
+        let found = || for_the_person(NOT_ALL_SAVED).context(FoundEvent(form.found_id.clone()));
+        let path = format!(
+            "{calendar}/events/{}?$select={select}",
+            event_path_id(&form.found_id).map_err(|_| found())?
+        );
+        let read = async {
+            client
+                .graph_get_with(&path, &[("Prefer", "IdType=\"ImmutableId\"")])
+                .await?
+                .json::<serde_json::Value>()
+                .await
+                .context("Calendar reply")
+        };
+        match read.await {
+            Ok(v) if !tid.is_empty() && v["transactionId"].as_str() == Some(tid) => v,
+            Ok(_) => {
+                tracing::warn!("the meeting found before isn't this form's now");
+                return Err(found());
+            }
+            Err(e) => {
+                tracing::warn!("reading back the meeting found before: {e:#}");
+                return Err(found());
+            }
+        }
+    } else {
+        // (Over the times the first try had and the form's now: the try that
+        // made it may have had other times.)
+        let tries = std::iter::once(form).chain(form.first_try.as_deref());
+        let starts: Option<Vec<_>> = tries
+            .clone()
+            .map(|f| crate::clock::parse_instant(&f.start))
+            .collect();
+        let ends: Option<Vec<_>> = tries.map(|f| crate::clock::parse_instant(&f.end)).collect();
+        let utc = |t: jiff::Timestamp| crate::clock::format(t, "%Y-%m-%dT%H:%M:%SZ");
+        let (Some(start), Some(end)) = (
+            starts.and_then(|v| v.into_iter().min()).map(utc),
+            ends.and_then(|v| v.into_iter().max()).map(utc),
+        ) else {
             return Err(for_the_person(MAY_EXIST));
+        };
+        let path = format!(
+            "{calendar}/calendarView?startDateTime={start}&endDateTime={end}&$top=250&$select={select}"
+        );
+        match calendar_view_get(client, &path).await {
+            Ok(v) => made_with(&v, tid).ok_or_else(|| for_the_person(MAY_EXIST))?,
+            Err(e) => {
+                tracing::warn!("reading back the event made before: {e:#}");
+                return Err(for_the_person(MAY_EXIST));
+            }
         }
     };
     let id = ev["id"].as_str().unwrap_or_default().to_string();
@@ -6150,13 +6204,13 @@ async fn made_before(
     // series a single meeting (Teams' event page has none), so nothing is
     // sent and the form says what stays. Codex on #1080.)
     if now.recurrence_changed && form.recurrence.is_none() {
-        return Err(for_the_person(SERIES_STAYS));
+        return Err(for_the_person(SERIES_STAYS).context(FoundEvent(target.clone())));
     }
     // (The meeting exists; what failed is the last change: the form stays
     // open, its id kept, and says so rather than "could not schedule".)
     let not_saved = |e: anyhow::Error| {
         tracing::warn!("a meeting made already: sending what changed failed ({e:#})");
-        for_the_person(NOT_ALL_SAVED)
+        for_the_person(NOT_ALL_SAVED).context(FoundEvent(target.clone()))
     };
     let mut updated = update_from_form(client, &target, &now, false)
         .await

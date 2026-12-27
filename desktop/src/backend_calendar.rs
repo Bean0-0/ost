@@ -1372,6 +1372,20 @@ impl qobject::CalendarBackend {
                         } else {
                             failed
                         };
+                        // (A recovery found the meeting: the form keeps its
+                        // id, and its next Save updates that meeting by it,
+                        // never looking for it by time again. Codex on #1080.)
+                        let failed = match api::calendar::found_event(&e).filter(|_| op2 == "schedule") {
+                            Some(id) => {
+                                let mut v = serde_json::from_str::<serde_json::Value>(&failed)
+                                    .ok()
+                                    .filter(|v| v.is_object())
+                                    .unwrap_or_else(|| json!({}));
+                                v["foundId"] = json!(id);
+                                v.to_string()
+                            }
+                            None => failed,
+                        };
                         if open && retry_safe {
                             tracing::warn!(op = %op2, %detail, "calendar write failed, outcome open, safe to try again");
                         } else if open {
