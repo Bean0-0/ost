@@ -5228,8 +5228,8 @@ async fn preheat_for_prejoin(
             r = &mut start, if !placed => {
                 placed = true;
                 let mut slot = call_slot().lock().await;
-                match r {
-                    Ok(call) if ours(&slot) => {
+                match prejoin_call_logic::answer(r, ours(&slot)) {
+                    prejoin_call_logic::Answer::Preheated(call) => {
                         tracing::info!(in_lobby = call.in_lobby(), "pre-join: the call is preheated");
                         if let Some(d) = call.joined_details() {
                             phone.answered(d);
@@ -5361,7 +5361,7 @@ async fn preheat_for_prejoin(
                         }
                         expires = Some(tokio::time::Instant::now() + PREHEAT_TIMEOUT);
                     }
-                    Ok(call) => {
+                    prejoin_call_logic::Answer::Withdrawn(call) => {
                         // Cancelled while it was being placed.
                         drop(slot);
                         if let Err(e) = call.leave().await {
@@ -5369,12 +5369,10 @@ async fn preheat_for_prejoin(
                         }
                         return;
                     }
-                    Err(_) if !ours(&slot) => return,
-                    Err(e) => {
+                    prejoin_call_logic::Answer::Nothing => return,
+                    prejoin_call_logic::Answer::Failed(e) => {
                         tracing::info!("pre-join: preheat failed: {}", short_error(&e));
-                        if let Some(p) = slot.preheat.as_mut().filter(|p| p.tag == tag) {
-                            p.cancel = None;
-                        }
+                        prejoin_call_logic::placing_failed(&mut slot, &tag);
                     }
                 }
                 drop(slot);
