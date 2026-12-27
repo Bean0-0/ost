@@ -7,7 +7,7 @@ status: To Do
 assignee:
   - '@coverage-agent'
 created_date: '2026-12-26T15:05:00Z'
-updated_date: '2026-12-27T00:45:00Z'
+updated_date: '2026-12-26T15:07:00Z'
 labels:
   - rust
   - security
@@ -18,7 +18,7 @@ priority: high
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Codex security review on #803, not on main yet (TASK-0901, thread on desktop/src/backend_calling.rs, PrejoinMasking::lost). In #803's code, if the event hub lags or Trouter loses messages while a meeting's pre-join is open, lost() only treats a masking word we haven't had yet as the strict one (hides names). A word already had (the meeting doesn't hide names) and a role already had (you're its presenter) stay as they were. So if the lost updates were the service turning name hiding on, or making you an attendee, step() still lifts or forgets the meeting's kept masking, and its chat shows names to an attendee. The getAllParticipants read after a loss brings no roles and no capability, so it can't correct that.
+Codex security review on #803 (TASK-0901, thread on desktop/src/backend_calling.rs, PrejoinMasking::lost). If the event hub lags or Trouter loses messages while a meeting's pre-join is open, lost() only treats a masking word we haven't had yet as the strict one (hides names). A word already had (the meeting doesn't hide names) and a role already had (you're its presenter) stay as they were. So if the lost updates were the service turning name hiding on, or making you an attendee, step() still lifts or forgets the meeting's kept masking, and its chat shows names to an attendee. The getAllParticipants read after a loss brings no roles and no capability, so it can't correct that.
 
 Rare: the loss and the change have to fall in the same window, while the pre-join is open, so a normal meeting doesn't show a hidden name. A joined call has the same gap on main today: its roster and capability updates come over the same channel, and a lost one is skipped. Nothing reads the call's capability or your role again after a loss.
 
