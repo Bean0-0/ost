@@ -118,7 +118,7 @@ Item {
             property bool wrap: false
             property Item current: null
             property int lastIndex: -1
-            activeFocusOnTab: !root.disabled && root.picked.length > 0
+            activeFocusOnTab: (!root.disabled && root.picked.length > 0) || tags.activeFocus
             onActiveFocusChanged: if (activeFocus) Roving.entered(tags)
             Keys.onPressed: e => {
                 if (field.activeFocus) return
