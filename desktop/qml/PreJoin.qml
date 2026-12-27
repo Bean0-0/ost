@@ -1779,7 +1779,7 @@ Window {
                     Accessible.name: qsTr("Microphone")
                     // Teams' auto-mute note on the mic switch
                     // (calling-pre-join-automute-tooltip).
-                    QC.ToolTip {
+                    PlainTip {
                         id: autoMuteTip
                         // (On the narrow layout's mic switch there.)
                         parent: win.narrow ? narrowAudio.micToggle : micToggle

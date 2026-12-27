@@ -1710,7 +1710,7 @@ Rectangle {
         recapShareMenu.ref = ref
         recapShareMenu.popup(anchor, 0, anchor.height + 4)
     }
-    Menu {
+    PlainMenu {
         id: recapShareMenu
         property var ref: null
         // (Closed first: the focus is back where the menu was opened before

@@ -675,7 +675,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter; text: qsTr("USA"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.textStrong
                 HoverHandler { id: regionHover }
                 TapHandler { onTapped: regionTip.visible = !regionTip.visible }
-                ToolTip { id: regionTip; visible: regionHover.hovered; delay: 300; text: qsTr("Your region is set to %1.").arg(qsTr("United States")) }
+                PlainTip { id: regionTip; visible: regionHover.hovered; delay: 300; text: qsTr("Your region is set to %1.").arg(qsTr("United States")) }
             }
         }
         Rectangle {
