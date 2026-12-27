@@ -3475,6 +3475,8 @@ Item {
                     }
                     TextEdit {
                         id: editor
+                        // A pasted emoji's or sticker's picture, asked by netguard.cpp.
+                        function ostPicture(url) { return Backends.core.boxPicture(url) }
                         property bool tabStop: !editor.readOnly
                         Accessible.focusable: !editor.readOnly
                         // (Tab and Ctrl+Tab type a tab here, as Teams'
