@@ -4235,6 +4235,10 @@ async fn preheat_for_prejoin(
                             String::new()
                         };
                         let _ = qt.queue(move |_| calling::set_prejoin_event_json(QString::from(ev.as_str())));
+                        let mut call = call;
+                        for v in early_consent_for(&mut slot, Some(&tag)) {
+                            placed_consent(&mut call, &v);
+                        }
                         if let Some(p) = slot.preheat.as_mut() {
                             p.cancel = None;
                             p.call = Some(call);
@@ -4794,14 +4798,7 @@ fn consent_update(
     teams_cli::calling::recording_consent::Consent,
 )> {
     if let Some(call) = slot.outgoing.as_mut() {
-        let was = call.recording_consent_required();
-        if !call.apply_recording_consent(v) {
-            return None;
-        }
-        if call.recording_consent_required() && !was {
-            call.set_muted(true);
-        }
-        return Some(call.recording_consent());
+        return placed_consent(call, v).then(|| call.recording_consent());
     }
     let call = slot.active.as_mut()?;
     let was = call.recording_consent_required();
@@ -4812,6 +4809,55 @@ fn consent_update(
         call.set_muted(true);
     }
     Some(call.recording_consent())
+}
+
+/// A placed or joined call takes a recording consent change, wherever it
+/// is: once our agreement is needed, its mic is shut there and then.
+/// Whether it changed.
+fn placed_consent(call: &mut OutgoingCall, v: &serde_json::Value) -> bool {
+    let was = call.recording_consent_required();
+    let changed = call.apply_recording_consent(v);
+    if changed && call.recording_consent_required() && !was {
+        call.set_muted(true);
+    }
+    changed
+}
+
+/// Whether a call event may say something of recording consent.
+fn names_consent(json: &str) -> bool {
+    json.contains("recordingConsentDetails")
+        || json.contains("meetingCapability")
+        || json.contains("onsentToRecording")
+}
+
+/// A recording consent change of a call of ours that isn't the one shown,
+/// taken by that call where it is (TASK-1321): the main meeting on hold for
+/// a breakout room or waiting in its lobby, the meeting a move is leaving
+/// (it still sends), the pre-join's preheated call. No window stops its
+/// camera, so it's stopped here; the window asks once the call is shown.
+/// Whether it changed.
+fn consent_elsewhere(slot: &mut CallSlot, tag: &str, v: &serde_json::Value) -> bool {
+    let held = slot.held_main.as_mut().map(|(c, _, _)| c);
+    let lobby = slot.lobby_return.as_mut().map(|(c, _, _)| c);
+    let preheat = slot.preheat.as_mut().and_then(|p| p.call.as_mut());
+    let Some(call) = [held, lobby, slot.moved_from.as_mut(), preheat]
+        .into_iter()
+        .flatten()
+        .find(|c| c.call_tag().eq_ignore_ascii_case(tag))
+    else {
+        // The preheated call still being placed: kept for it.
+        let placing = slot.preheat.as_ref();
+        if placing.is_some_and(|p| p.tag.eq_ignore_ascii_case(tag)) {
+            let now = std::time::Instant::now();
+            slot.keep_early_consent(now, tag.to_string(), &v.to_string());
+        }
+        return false;
+    };
+    let changed = placed_consent(call, v);
+    if changed && call.recording_consent_required() && call.camera_on() {
+        let _ = call.set_camera(false, None);
+    }
+    changed
 }
 
 /// A conversation or roster update's recording consent: taken by the call
@@ -11853,6 +11899,15 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // consult, one we moved out of, the preheat, the kept or held main
     // meeting, the lobby return) it belongs to.
     let call_tag = event_call_tag(json);
+    // The recording consent of a call that isn't the one shown: its own,
+    // before the handlers below, which each end at that call's other news.
+    if names_consent(json)
+        && let Some(tag) = call_tag.as_deref()
+        && let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
+        && consent_elsewhere(&mut *call_slot().lock().await, tag, &v)
+    {
+        tracing::info!("recording consent changed on a call not shown");
+    }
     // Each call's roster pushes, counted whoever they're for (the
     // preheat's too): whether that call's pushes reach us (TASK-0876).
     if let Some(tag) = call_tag.as_deref()
@@ -12656,9 +12711,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         }
     }
     // The meeting's recording consent, or our answer to it.
-    if (json.contains("recordingConsentDetails")
-        || json.contains("meetingCapability")
-        || json.contains("onsentToRecording"))
+    if names_consent(json)
         && let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
     {
         let mut slot = call_slot().lock().await;

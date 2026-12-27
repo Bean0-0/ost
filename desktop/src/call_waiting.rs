@@ -1793,6 +1793,53 @@ mod tests {
         } } })
     }
 
+    // TASK-1321: a recording consent change is taken by the call it is for
+    // also while another is shown: the main meeting on hold for a breakout
+    // room or waiting in its lobby, the meeting a move is leaving (it still
+    // sends), the pre-join's preheated call. Before, the handlers for those
+    // calls ended the event, and back in the meeting nobody was asked.
+    #[test]
+    fn a_consent_change_reaches_its_call_when_another_is_shown() {
+        let backend = include_str!("backend.rs");
+        let body = |start: &str| {
+            let text = &backend[backend.find(start).unwrap()..];
+            &text[..text.find("\n}\n").unwrap()]
+        };
+        let elsewhere = body("\nfn consent_elsewhere(");
+        for place in [
+            "slot.held_main.as_mut()",
+            "slot.lobby_return.as_mut()",
+            "slot.moved_from.as_mut()",
+            "slot.preheat.as_mut()",
+        ] {
+            assert!(elsewhere.contains(place), "{place} isn't looked at");
+        }
+        assert!(elsewhere.contains("[held, lobby, slot.moved_from.as_mut(), preheat]"));
+        assert!(elsewhere.contains("placed_consent(call, v)"));
+        assert!(elsewhere.contains("slot.keep_early_consent("));
+        // Its mic is shut there, whichever call it is.
+        let placed = body("\nfn placed_consent(");
+        assert!(
+            placed.contains("if changed && call.recording_consent_required() && !was {")
+                && placed.contains("call.set_muted(true);")
+        );
+        // Before any handler that ends at such a call's other news.
+        let event = body("\nasync fn on_call_event(");
+        let taken = event.find("&& consent_elsewhere(").unwrap();
+        for handler in [
+            "slot.consult_tag.as_deref() == Some(tag.as_str())",
+            ".is_left_call_event(",
+            "slot.preheat.as_mut().filter(",
+            ".lobby_return",
+            ".held_main",
+        ] {
+            assert!(
+                taken < event.find(handler).unwrap(),
+                "{handler} comes first"
+            );
+        }
+    }
+
     // TASK-1200: a meeting we were invited into (answered) takes its
     // recording consent as a joined one does. When the meeting asks our
     // agreement, the call is muted under the slot's lock, before the
