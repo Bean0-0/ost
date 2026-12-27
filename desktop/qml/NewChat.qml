@@ -228,11 +228,11 @@ Rectangle {
     FileDialog {
         id: filePicker
         // The form it was opened for: a later new chat isn't given its files.
-        property int form: 0
-        function start() { form = root.form; open() }
+        property string whose: ""
+        function start() { whose = compose.boxOf; open() }
         title: qsTr("Upload from this device")
         fileMode: FileDialog.OpenFiles
-        onAccepted: if (form === root.form) root.addFiles(selectedFiles); else compose.showBanner(qsTr("Couldn't attach the file. Please try again."), false, 3000)
+        onAccepted: if (whose === compose.boxOf) root.addFiles(selectedFiles); else compose.showBanner(qsTr("Couldn't attach the file. Please try again."), false, 3000)
     }
     // Teams' recorder; the clip is stored once the chat is made.
     // (Made the first time it is used: TASK-0484.)
@@ -645,6 +645,7 @@ Rectangle {
         scheduleAllowed: false
         placeholder: qsTr("Type a message")
         newConversation: true
+        boxOf: "new chat " + root.form
         // Teams' new-chat checks (its noRecipient, notEnoughGroupParticipants
         // and exceedsMaxChatRosterSize evaluators; the limit is Teams'
         // maxRosterSizeInGroupChat, 250).

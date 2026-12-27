@@ -188,6 +188,49 @@ Item {
             compare(view.pendingFiles, d.to === "1700000000001" ? [top.path] : [])
         }
 
+        // Attach media in the boxes that outlast what they're for: a
+        // thread's when another post shows, the new chat's in the next form.
+        function test_media_in_a_box_of_its_own_data() {
+            const rows = []
+            for (const view of ["PostThread", "NewChat"]) for (const personal of [false, true]) for (const again of [false, true])
+                rows.push({ tag: view + (personal ? ", Teams free" : ", work") + (again ? ", another" : ", the same"), view: view, personal: personal, again: again })
+            return rows
+        }
+        function test_media_in_a_box_of_its_own(d) {
+            backend.personalAccount = d.personal
+            chatBackend.mockReturns = ({ composePictureCopy: JSON.stringify({ path: top.path }) })
+            const view = made(d.view, d.view === "PostThread" ? { channelId: "19:one@thread.tacv2", rootId: "1700000000001" } : {})
+            const box = view.composeForTest(), pick = dialog(box, "Attach media")
+            let picked = 0
+            box.mediaPicked.connect(() => picked++)
+            verify(pick)
+            opens(pick)
+            if (d.again) { if (d.view === "PostThread") view.rootId = "1700000000002"; else view.reset() }
+            answer(pick)
+            compare(d.personal ? picked : box.media.length, d.again ? 0 : 1)
+            compare(box.bannerText, d.again ? "Couldn't attach the file. Please try again." : "")
+        }
+
+        // A file for a message being edited: its box goes with the edit, and
+        // the dialog with it.
+        function test_an_edits_files() {
+            const conv = chat(top.a), of = id => ({ id: id, kind: "message", sender: "Me", sender_mri: "8:orgid:me", mine: true, time: 1700000000, day: "Today", text: "hello", html: "<p>hello</p>", reactions: [] })
+            conv.messages = [of("1700000000001"), of("1700000000002")]
+            conv.messageHostForTest().editingId = "1700000000001"
+            const editing = () => { let b = null; const look = o => { if (!o || b) return; if (o.editing === true && o.editLocalFiles !== undefined) { b = o; return } for (let i = 0; o.children && i < o.children.length; i++) look(o.children[i]) }; look(conv); return b }
+            tryVerify(() => !!editing())
+            const pick = dialog(editing(), "Upload from this device")
+            verify(pick)
+            let gone = false
+            pick.Component.destruction.connect(() => gone = true)
+            pick.selectedFile = top.file
+            pick.open()
+            conv.messageHostForTest().editingId = "1700000000002"
+            tryVerify(() => gone)
+            tryVerify(() => !!editing())
+            compare(editing().editLocalFiles, [])
+        }
+
         // The new chat's form: the next one isn't given the last one's.
         function test_a_new_chats_form_data() { return [{ tag: "the same form", again: false }, { tag: "another form", again: true }] }
         function test_a_new_chats_form(d) {

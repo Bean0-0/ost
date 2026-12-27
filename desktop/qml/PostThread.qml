@@ -184,7 +184,7 @@ Item {
     property bool copilotOpen: false
     /// (close_popups.mjs: another post shown here closes what was open over
     /// the last one's, as another chat does.)
-    readonly property var morePopups: [compose, cloudAttach, thost]
+    readonly property var morePopups: [compose, cloudAttach, thost, findPane]
     onRootIdChanged: { ClosePopups.closePopups(win); copilotOpen = false; psel.stop(); centeredId = ""; readAtOpen = -1 }
     // Teams' "Last read" line (last-read-line) before the first reply that
     // came after where the thread was read to when it opened; it stays
@@ -1265,6 +1265,7 @@ Item {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         anchors.leftMargin: win.inPane ? Math.max(28, win.cardX - 12) : win.wide ? win.footerX + 76 : 28; anchors.rightMargin: win.paneW + (win.inPane ? Math.max(30, win.cardX - 12) : win.wide ? win.footerX + 78 : 30)
         anchors.bottomMargin: 8.7 // its box 26.7 above the bottom (the hint row is 18)
+        boxOf: win.channelId + ";" + win.rootId
         placeholder: qsTr("Reply in thread")
         // Teams' reply compose (winpc 2026-12-01, TASK-0420): Loop
         // components, and the + menu's Schedule message, Set delivery
@@ -1348,11 +1349,11 @@ Item {
     FileDialog {
         id: filePicker
         // The post it was opened for (another may be shown here by then).
-        property string post: ""
-        function start() { post = win.rootId; open() }
+        property string whose: ""
+        function start() { whose = compose.boxOf; open() }
         title: qsTr("Upload from this device")
         fileMode: FileDialog.OpenFiles
-        onAccepted: if (post !== win.rootId) compose.showBanner(qsTr("Couldn't attach the file. Please try again."), false, 3000)
+        onAccepted: if (whose !== compose.boxOf) compose.showBanner(qsTr("Couldn't attach the file. Please try again."), false, 3000)
             else win.pendingFiles = win.pendingFiles.concat(selectedFiles.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))))
     }
 }

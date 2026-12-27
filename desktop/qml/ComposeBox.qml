@@ -546,6 +546,10 @@ Item {
     function showPreview() { autoPopupNext = true; chatBackend.appLinkAction("install", root.previewUrl, root.chatId, root.appCard.app_id) }
     /// The conversation the link's app is asked from.
     property string chatId: ""
+    /// Whose box this is now: what's picked for it in a system dialog goes
+    /// in only while it's still theirs (a thread's box is one post's, the
+    /// new chat's one form's).
+    property string boxOf: chatId
     // (An app's compose action can put its card here too: `fromApp`.)
     // (A link's card as its preview: not beside files or a clip. An app's
     // own card shows whatever else the box holds: Send says when it can't
@@ -2649,16 +2653,16 @@ Item {
     // message as a pasted one is.
     FileDialog {
         id: mediaDialog
-        // The chat it was opened for: the system's dialog may still be open
-        // when another opens here, whose box this is then.
-        property string chat: ""
-        function start() { chat = String(root.chatId); open() }
+        // Whose box it was opened for: the system's dialog may still be open
+        // when this is another chat's.
+        property string whose: ""
+        function start() { whose = root.boxOf; open() }
         title: qsTr("Attach media")
         fileMode: FileDialog.OpenFiles
         // Teams free's list (pictures and videos).
         nameFilters: [qsTr("Images") + (root.personal ? " (*.webp *.jpg *.png *.jpeg *.heic *.tif *.jfif *.bmp *.gif *.3g2 *.3gp *.3gpp *.asf *.avi *.m2ts *.m4v *.mkv *.mp4v *.mts *.ts *.mp4 *.mov *.wmv *.webm)" : " (*.png *.jpg *.jpeg *.gif *.bmp *.webp)")]
         onAccepted: {
-            if (chat !== String(root.chatId)) { root.showBanner(qsTr("Couldn't attach the file. Please try again."), false, 3000); return }
+            if (whose !== root.boxOf) { root.showBanner(qsTr("Couldn't attach the file. Please try again."), false, 3000); return }
             if (root.personal) { root.mediaPicked(selectedFiles.map(u => u.toString())); return }
             // (A copy: the upload removes the pasted picture it sends.)
             for (const u of selectedFiles) {
