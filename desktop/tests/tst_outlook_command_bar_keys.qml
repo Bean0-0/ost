@@ -25,6 +25,10 @@ Item {
     }
 
     SignalSpy { id: commandSpy; target: form; signalName: "command" }
+    // The window's own section keys, as Main.qml has them.
+    property var windowKeys: []
+    Shortcut { sequences: ["Ctrl+F6", "Ctrl+Shift+F6"]; onActivated: root.windowKeys.push("Ctrl+F6") }
+    Shortcut { sequences: ["F6"]; onActivated: root.windowKeys.push("F6") }
 
     TestCase {
         name: "OutlookCommandBarKeys"
@@ -147,6 +151,33 @@ Item {
         }
 
         // A narrow page: the buttons under "…" are passed by, "…" isn't.
+        // Ctrl+F6 goes to the bar's first button, also after the arrows left
+        // it on another, and back to the field it came from; F6 alone isn't
+        // the page's.
+        function test_ctrl_f6_goes_to_the_bar_and_back_data() {
+            return [{ tag: "Ctrl+F6", mods: Qt.ControlModifier }, { tag: "Ctrl+Shift+F6", mods: Qt.ControlModifier | Qt.ShiftModifier }]
+        }
+        function test_ctrl_f6_goes_to_the_bar_and_back(d) {
+            open(event())
+            for (let i = 0; i < 60 && inBar() || i < 3; i++) keyClick(Qt.Key_Tab)
+            const from = focused()
+            verify(from && !inBar(), "a field of the page: " + name())
+            root.windowKeys = []
+            keyClick(Qt.Key_F6)
+            compare(focused(), from)
+            compare(root.windowKeys, ["F6"], "F6 is the window's")
+            keyClick(Qt.Key_F6, d.mods)
+            compare(name(), "Event", "the bar's first button")
+            keyClick(Qt.Key_End)
+            compare(name(), "Print")
+            keyClick(Qt.Key_F6, d.mods)
+            compare(focused(), from, "back where it came from")
+            keyClick(Qt.Key_F6, d.mods)
+            compare(name(), "Event", "the first again")
+            compare(root.windowKeys, ["F6"], "the window's Ctrl+F6 gives way")
+            compare(commandSpy.count, 0, "nothing was pressed")
+        }
+
         function test_folded_buttons_are_passed_by() {
             root.width = 700
             open(event())

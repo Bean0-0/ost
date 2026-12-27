@@ -19,6 +19,7 @@ import "series_kept.mjs" as SeriesKept
 import "new_meeting_options.mjs" as PaneOptions
 import "repeat_choices.mjs" as RepeatChoices
 import "key_press.mjs" as KeyPress
+import "section_cycle.mjs" as SectionCycle
 
 // Teams' own scheduling form ("calv2": New meeting, a channel meeting, the
 // organizer's meeting details) and the attendee's event page, measured in
@@ -1339,6 +1340,24 @@ Item {
     // a menu or dialog open over the form keeps its own Esc.)
     Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter"]; enabled: root.visible && !root.readOnly && root.primaryKind === "send" && root.primaryEnabled; onActivated: root.primaryAction() }
     Keys.onEscapePressed: e => { if (!discardDialog.visible) { root.requestClose(); e.accepted = true } }
+    // Ctrl+F6 and Ctrl+Shift+F6 on Outlook's page: from the page to its
+    // command bar's first button, as in Teams (desktop 26334, 2026-12-27),
+    // and back to where they came from (OST's own: what Teams does then
+    // wasn't read). F6 is the window's (TASK-0857.02).
+    property Item barFrom: null
+    function barKey(e) {
+        return outlookPage && e.key === Qt.Key_F6 && (e.modifiers & Qt.ControlModifier) && !(e.modifiers & Qt.AltModifier)
+            && !SectionCycle.inPopup(root.Window.activeFocusItem)
+    }
+    Keys.onShortcutOverride: e => { if (barKey(e)) e.accepted = true }
+    Keys.onPressed: e => {
+        if (!barKey(e)) return
+        const f = root.Window.activeFocusItem
+        if (!SectionCycle.within(f, obBar)) { barFrom = f; obBar.current = null; obBar.lastIndex = -1; obBar.forceActiveFocus(Qt.TabFocusReason) }
+        else if (barFrom && barFrom.visible && barFrom.enabled && SectionCycle.within(barFrom, root)) barFrom.forceActiveFocus(Qt.BacktabFocusReason)
+        else titleInput.forceActiveFocus(Qt.TabFocusReason)
+        e.accepted = true
+    }
     // ── the keyboard's Tab order (TASK-1095) ─────────────────────────
     // Teams 26334's New meeting (TASK-0857's walk, 2026-12-24): from Add
     // title, Tab goes through the attendees, Response options, the date
