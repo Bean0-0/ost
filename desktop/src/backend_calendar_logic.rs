@@ -895,7 +895,7 @@ mod tests {
                 kept.push(s);
             }
         });
-        let client = reqwest::Client::builder()
+        let client = teams_cli::test_support::loopback_client()
             .timeout(std::time::Duration::from_millis(300))
             .build()
             .unwrap();
