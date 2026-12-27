@@ -513,7 +513,26 @@ mod tests {
         "<p>before</p><blockquote><p>quoted line</p></blockquote>",
         "<blockquote><p><b>bold</b> and <i>it</i> and <a href=\"https://example.com/\">a link</a></p></blockquote><p>after</p>",
         "<blockquote><p>q1</p><p>q2</p></blockquote><p>then text</p>",
+        // (Qt's import puts the quote level on a quote's first paragraph
+        // only: the others are known by its margins.) An empty line inside
+        // a quote, and a quote as the last thing.
+        "<p>before</p><blockquote><p>q1</p><p>q2</p><p>q3</p></blockquote>",
+        "<blockquote><p>q1</p><p>&nbsp;</p><p>q2</p></blockquote>",
         "<p>a</p><blockquote><p>q</p></blockquote><p>b</p><blockquote><p>r</p></blockquote><p>c</p>",
+    ];
+
+    /// Quotes the box holds as one (it has one quote level): a quote inside
+    /// a quote with a line of the outer one after it, and two quotes right
+    /// after each other. (Shape, what is sent.)
+    const QUOTES_JOINED: &[(&str, &str)] = &[
+        (
+            "<blockquote><p>outer</p><blockquote><p>inner</p></blockquote><p>outer again</p></blockquote><p>end</p>",
+            "<blockquote><p>outer</p><p>inner</p><p>outer again</p></blockquote><p>end</p>",
+        ),
+        (
+            "<blockquote><p>q1</p></blockquote><blockquote><p>q2</p></blockquote><p>end</p>",
+            "<blockquote><p>q1</p><p>q2</p></blockquote><p>end</p>",
+        ),
     ];
 
     /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
@@ -522,11 +541,15 @@ mod tests {
     fn a_quote_stays_a_quote_however_often_it_is_edited() {
         let send = |h: &str| teams_cli::api::messages::teams_html_with_media(h, &[]).0;
         let mut wrong = Vec::new();
-        for shape in QUOTES {
+        let shapes = QUOTES
+            .iter()
+            .map(|q| (*q, *q))
+            .chain(QUOTES_JOINED.iter().copied());
+        for (shape, want) in shapes {
             let mut sent = shape.to_string();
             for round in 1..=3 {
                 sent = send(&edit_steps(&sent, "").0);
-                if sent != send(shape) {
+                if sent != send(want) {
                     wrong.push(format!("round {round}: {shape}\n   -> {sent}"));
                 }
             }

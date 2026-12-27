@@ -1208,19 +1208,34 @@ struct Importer
     }
 };
 
-// Qt's HTML import keeps a <blockquote> as each of its blocks' quote level
-// (QTextFormat::BlockQuoteLevel), but the box's quote is its own mark,
-// which its export, its quote look, Enter and the Quote button go by: an
-// edited message went out without its quotes (TASK-1255). Each block put in
-// at a..b with a quote level becomes the box's quote, as the Quote button
-// makes one. True if there was one.
+// Qt's HTML import keeps a <blockquote> as its first block's quote level
+// (QTextFormat::BlockQuoteLevel) and as the margins of every block in it
+// (40 px each side a level; the level isn't on the second paragraph on), but
+// the box's quote is its own mark, which its export, its quote look, Enter
+// and the Quote button go by: an edited message went out without its quotes
+// (TASK-1255). Each block put in at a..b with a quote level becomes the
+// box's quote, as the Quote button makes one, and so do the blocks right
+// after it with the margins of a quote level met since (both sides, as no
+// other block Qt makes has them). The box has one quote level: a quote
+// inside one becomes part of it, and quotes right after each other become
+// one, as a draft's do. True if there was one.
 bool markImportedQuotes(QTextCursor &c, QTextDocument *doc, int a, int b)
 {
     bool any = false;
+    // The margins of the quote levels met since this run of quoted blocks
+    // began (a quote inside a quote has its own; a line of the outer one
+    // after it has the outer one's again).
+    QList<QPair<qreal, qreal>> run;
     for (QTextBlock blk = doc->findBlock(a); blk.isValid() && blk.position() < b; blk = blk.next()) {
         QTextBlockFormat bf = blk.blockFormat();
-        if (bf.intProperty(QTextFormat::BlockQuoteLevel) <= 0)
+        const QPair<qreal, qreal> margins(bf.leftMargin(), bf.rightMargin());
+        if (bf.intProperty(QTextFormat::BlockQuoteLevel) > 0) {
+            if (margins.first > 0 && margins.second > 0 && !run.contains(margins))
+                run.append(margins);
+        } else if (!run.contains(margins)) {
+            run.clear();
             continue;
+        }
         bf.clearProperty(QTextFormat::BlockQuoteLevel);
         bf.setProperty(QuoteBlock, true);
         c.setPosition(blk.position());
