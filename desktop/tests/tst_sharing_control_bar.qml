@@ -74,6 +74,7 @@ Item {
             return r
         }
         function initTestCase() {
+            Backends.core = backend
             Backends.call = callBackend
             root.bar = barMaker.createObject(root)
             tryCompare(root.bar, "visible", true)
