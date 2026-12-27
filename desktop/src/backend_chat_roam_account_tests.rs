@@ -7,8 +7,10 @@
 //! account's tokens, and a drafts list read for it isn't taken in for the
 //! next.
 
-use super::draft_roams_as;
+use super::{draft_roams_as, drafts_list_to_use, my_mri, read_drafts_list};
+use serde_json::json;
 use teams_cli::identity::{AccountIdentity, AccountKind};
+use teams_cli::test_support::{MockServer, signed_in_config};
 
 const A: &str = "0000000a-0000-0000-0000-00000000000a";
 const B: &str = "0000000b-0000-0000-0000-00000000000b";
@@ -148,5 +150,123 @@ fn a_drafts_list_is_read_and_taken_in_only_for_the_windows_account() {
     assert!(
         at(f, taken) < at(f, "this.apply_roamed(&page)"),
         "taken in only after it"
+    );
+}
+
+/// A stand-in chat service with one scheduled message in its drafts list,
+/// and the list.
+fn with_a_list() -> (MockServer, serde_json::Value) {
+    let server = MockServer::start();
+    let page = json!({ "drafts": [{
+        "id": "7", "content": "<p>at nine</p>", "draftType": "ScheduledDraft",
+    }] });
+    server.json(
+        "GET",
+        "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/drafts",
+        200,
+        page.clone(),
+    );
+    (server, page)
+}
+
+fn signed_in(me: AccountIdentity) -> teams_cli::config::Config {
+    let mut c = signed_in_config();
+    c.set_identity(me);
+    c
+}
+
+/// A drafts list is used only for the account it was asked for with
+/// (TASK-1327): not once another one has signed in, or nobody is, by the
+/// time it comes.
+#[tokio::test]
+async fn a_drafts_list_is_used_only_for_the_account_it_was_read_for() {
+    let (server, page) = with_a_list();
+    server.sign_in_with(signed_in(work(A)));
+    let read = async || read_drafts_list().await.expect("the list is read");
+    let (_, reader) = read().await;
+    assert_eq!(reader, format!("8:orgid:{A}"), "the request's own account");
+    let list = read().await;
+    assert_eq!(
+        drafts_list_to_use(Ok(list)),
+        Some(page),
+        "A still signed in"
+    );
+
+    let list = read().await;
+    server.sign_in_with(signed_in(work(B)));
+    assert_eq!(drafts_list_to_use(Ok(list)), None, "B signed in meanwhile");
+
+    server.sign_in_with(signed_in(work(A)));
+    let list = read().await;
+    server.sign_in_with(teams_cli::config::Config::default());
+    assert_eq!(drafts_list_to_use(Ok(list)), None, "signed out meanwhile");
+    assert_eq!(drafts_list_to_use(Err(anyhow::anyhow!("offline"))), None);
+}
+
+/// A chat of the kept list can be open before the window knows its account
+/// (my_mri): its scheduled messages come all the same (TASK-1327).
+#[tokio::test]
+async fn a_list_read_before_the_window_knows_its_account_is_used() {
+    let (server, page) = with_a_list();
+    server.sign_in_with(signed_in(work(A)));
+    assert_eq!(my_mri(), None, "no overview yet");
+    assert_eq!(drafts_list_to_use(read_drafts_list().await), Some(page));
+}
+
+/// A personal account is told by its cid while its Skype ID isn't known,
+/// also when that comes while the list is on its way.
+#[tokio::test]
+async fn a_personal_accounts_list_is_used_before_and_after_its_skype_id_is_known() {
+    let (server, page) = with_a_list();
+    let early = AccountIdentity {
+        kind: AccountKind::Personal,
+        mri: "8:live:.cid.ca2738c364862c6".into(),
+        object_id: "00000000-0000-0000-0ca2-738c364862c6".into(),
+        tenant_id: None,
+        display_name: None,
+        upn: None,
+    };
+    server.sign_in_with(signed_in(early.clone()));
+    let list = read_drafts_list().await;
+    assert_eq!(drafts_list_to_use(list), Some(page.clone()), "still early");
+    let list = read_drafts_list().await;
+    server.sign_in_with(signed_in(early.with_skype_id("live:pat")));
+    assert_eq!(drafts_list_to_use(list), Some(page), "told meanwhile");
+}
+
+/// Both readers of the scheduled messages take the list from
+/// drafts_list_to_use, on the Qt thread, before anything is done with it;
+/// nothing else in this file reads one but sync_roamed_drafts (above).
+#[test]
+fn every_reader_of_the_drafts_list_asks_whose_it_is() {
+    for (from, to) in [
+        (
+            "pub(super) fn load_scheduled(",
+            "pub(super) fn load_window_scheduled(",
+        ),
+        (
+            "pub(super) fn load_window_scheduled(",
+            "pub(super) fn return_gone_scheduled_edits(",
+        ),
+    ] {
+        let f = body(from, to);
+        let asked = at(f, "= drafts_list_to_use(read) else {");
+        assert!(at(f, "read_drafts_list().await") < at(f, "qt.queue("));
+        assert!(at(f, "qt.queue(") < asked, "{from} asks as it uses it");
+        for used in [
+            "apply_roamed(&page)",
+            "scheduled_from(&page,",
+            "return_gone_scheduled_edits(&page)",
+            "show_window_scheduled(&list)",
+        ] {
+            assert!(asked < at(f, used), "{from} asks before {used}");
+        }
+    }
+    assert_eq!(
+        include_str!("backend_chat.rs")
+            .matches("api::drafts::page(")
+            .count(),
+        2,
+        "read_drafts_list and sync_roamed_drafts"
     );
 }

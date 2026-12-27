@@ -1374,7 +1374,41 @@ pub(crate) fn draft_roams_as(
 }
 const DRAFTS_LEFT_ALONE: &str =
     "not the drafts' own account's sign-in, or not told yet: left alone";
-/// (0.6.x has no sealed drafts: TASK-0909 came after it.)
+/// The chat service's drafts list, and the account it was asked for with.
+/// (Not the window's, `my_mri`: that isn't known before the overview has
+/// loaded, and a chat of the kept list can be open by then.)
+async fn read_drafts_list() -> anyhow::Result<(serde_json::Value, String)> {
+    let client = TeamsClient::new().await?;
+    let reader = client
+        .identity()
+        .map(|me| me.mri.clone())
+        .unwrap_or_default();
+    Ok((api::drafts::page(&client).await?, reader))
+}
+/// The list [`read_drafts_list`] brought, to be used at once: only while
+/// the account it was read for is still the one signed in (TASK-1327).
+/// Another account's drafts and scheduled messages are neither shown nor
+/// kept here.
+fn drafts_list_to_use(
+    read: anyhow::Result<(serde_json::Value, String)>,
+) -> Option<serde_json::Value> {
+    let (page, reader) = match read {
+        Ok(read) => read,
+        Err(e) => {
+            tracing::debug!("scheduled messages unavailable: {}", short_error(&e));
+            return None;
+        }
+    };
+    let stored = teams_cli::config::Config::load().ok();
+    let signed = stored.as_ref().and_then(|c| c.identity());
+    if !draft_roams_as(signed, &reader, DRAFTS_SEALED) {
+        tracing::warn!("drafts list: {DRAFTS_LEFT_ALONE}");
+        return None;
+    }
+    Some(page)
+}
+/// (Sign out seals the drafts file, backend.rs's DRAFTS_SEALED; nobody is
+/// signed in then, so `draft_roams_as` says no without being told.)
 const DRAFTS_SEALED: bool = false;
 /// Signed in: drafts written again (`unseal_drafts`).
 pub(crate) fn unseal_drafts_signed_in() {
@@ -8106,27 +8140,15 @@ impl qobject::ChatBackend {
         let name = core_user_name();
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result = async {
-                let client = TeamsClient::new().await?;
-                api::drafts::page(&client).await
-            }
-            .await;
+            let read = read_drafts_list().await;
             let _ = qt.queue(move |mut this| {
-                // Other devices' drafts come in with it (Teams' drafts sync).
-                if let Ok(page) = &result {
-                    this.as_mut().apply_roamed(page);
-                }
-                let list = match result {
-                    Ok(page) => {
-                        let list = api::scheduled::scheduled_from(&page, &me, &name);
-                        this.as_mut().return_gone_scheduled_edits(&page);
-                        list
-                    }
-                    Err(e) => {
-                        tracing::debug!("scheduled messages unavailable: {}", short_error(&e));
-                        return;
-                    }
+                let Some(page) = drafts_list_to_use(read) else {
+                    return;
                 };
+                // Other devices' drafts come in with it (Teams' drafts sync).
+                this.as_mut().apply_roamed(&page);
+                let list = api::scheduled::scheduled_from(&page, &me, &name);
+                this.as_mut().return_gone_scheduled_edits(&page);
                 this.as_mut().show_window_scheduled(&list);
                 if !chat_shown || this.rust().current_chat_id.to_string() != chat_id {
                     return;
@@ -8151,19 +8173,15 @@ impl qobject::ChatBackend {
         let name = core_user_name();
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result = async {
-                let client = TeamsClient::new().await?;
-                api::drafts::page(&client).await
-            }
-            .await;
-            let _ = qt.queue(move |mut this| match result {
-                Ok(page) => {
-                    this.as_mut().apply_roamed(&page);
-                    let list = api::scheduled::scheduled_from(&page, &me, &name);
-                    this.as_mut().return_gone_scheduled_edits(&page);
-                    this.as_mut().show_window_scheduled(&list);
-                }
-                Err(e) => tracing::debug!("scheduled messages unavailable: {}", short_error(&e)),
+            let read = read_drafts_list().await;
+            let _ = qt.queue(move |mut this| {
+                let Some(page) = drafts_list_to_use(read) else {
+                    return;
+                };
+                this.as_mut().apply_roamed(&page);
+                let list = api::scheduled::scheduled_from(&page, &me, &name);
+                this.as_mut().return_gone_scheduled_edits(&page);
+                this.as_mut().show_window_scheduled(&list);
             });
         });
     }
