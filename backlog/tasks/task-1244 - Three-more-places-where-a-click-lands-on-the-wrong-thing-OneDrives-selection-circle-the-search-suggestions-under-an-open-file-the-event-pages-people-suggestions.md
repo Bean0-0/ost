@@ -7,6 +7,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-27T01:53:00Z'
+updated_date: '2026-12-27T02:10:00Z'
 labels:
   - bug
   - desktop
@@ -35,3 +36,9 @@ Found while fixing TASK-1005, by reading the QML; none of the three has been tri
 - [ ] #3 The event page's people suggestions show over the rows below, and a click on one adds that person and does nothing else
 - [ ] #4 A QML test for each, red on the code before
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Point 1 is also in TASK-1235's list (group 2, OneDriveView.qml 1141), whose branch already fixes it there. If that lands first, #1 only needs its test looked at.
+<!-- SECTION:NOTES:END -->
