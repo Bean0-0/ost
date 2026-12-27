@@ -115,5 +115,36 @@ Item {
             }
             if (d.open !== top.own) onlyItsOwn()
         }
+
+        // Done, the window shows it: its title and header the new name, its
+        // people loaded again. Another chat's change is nothing to it.
+        function test_shows_what_was_done() {
+            const w = opened(top.main), conv = w.conversationForTest()
+            const asked = () => backend.mockCalls.filter(c => c[0] === "eventsRequest" && c[1] === "chatMembers")
+            const before = asked().length
+            chatBackend.chatChangedHere(top.main, "name", "Not this one", "")
+            chatBackend.chatChangedHere(top.main, "people", "", "")
+            chatBackend.chatChangedHere(top.main, "people", "", "Not here")
+            compare([w.title, conv.chatName, asked().length, conv.composeForTest().bannerText], ["Its own", "Its own", before, ""])
+            chatBackend.chatChangedHere(top.own, "name", "New name", "")
+            compare([w.title, conv.chatName, asked().length], ["New name", "New name", before])
+            chatBackend.chatChangedHere(top.own, "people", "", "")
+            compare(asked().length, before + 1)
+            compare(JSON.parse(asked()[before][3]).thread, top.own)
+            compare(conv.chatMembers.length, 3, "the list stays while it loads")
+            backend.eventsReply("convmembers:" + top.own, JSON.stringify([{ name: "Me", mri: "8:orgid:me", me: true }]))
+            compare(conv.chatMembers.length, 1)
+        }
+
+        // Not done: the window says why, and shows what is still so.
+        function test_says_what_failed() {
+            const w = opened(top.main), conv = w.conversationForTest(), box = conv.composeForTest()
+            for (const [change, why] of [["name", "Refused"], ["people", "We couldn't add one or more people to the chat"]]) {
+                box.bannerText = ""
+                chatBackend.chatChangedHere(top.own, change, "", why)
+                compare([box.bannerText, box.bannerDanger], [why, true])
+                compare([w.title, conv.chatMembers.length], ["Its own", 3])
+            }
+        }
     }
 }

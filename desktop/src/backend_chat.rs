@@ -1210,6 +1210,18 @@ pub mod qobject {
         /// drafts): its compose box loads it again if untouched.
         #[qsignal]
         fn draft_arrived(self: Pin<&mut ChatBackend>, chat_id: QString);
+        /// What rename_chat ("name", its new name in `value`),
+        /// add_chat_members or remove_chat_member ("people") did in
+        /// `chat_id`, or `error`: a chat's own window, which nothing else
+        /// tells, follows it.
+        #[qsignal]
+        fn chat_changed_here(
+            self: Pin<&mut ChatBackend>,
+            chat_id: QString,
+            change: QString,
+            value: QString,
+            error: QString,
+        );
         /// A chat's suggested replies arrived (JSON SuggestionSet or "null").
         #[qsignal]
         fn smart_replies_ready(self: Pin<&mut ChatBackend>, chat_id: QString, json: QString);
@@ -9809,6 +9821,22 @@ impl qobject::ChatBackend {
         });
     }
 
+    /// chat_changed_here, for the windows that show `chat_id`.
+    pub(super) fn tell_chat_changed(
+        self: Pin<&mut Self>,
+        chat_id: &str,
+        change: &str,
+        value: &str,
+        error: &str,
+    ) {
+        self.chat_changed_here(
+            QString::from(chat_id),
+            QString::from(change),
+            QString::from(value),
+            QString::from(error),
+        );
+    }
+
     /// `chat_id`'s members changed: the open chat's roster loads again when
     /// that is the chat.
     pub(super) fn roster_changed(mut self: Pin<&mut Self>, chat_id: &str) {
@@ -9847,12 +9875,13 @@ impl qobject::ChatBackend {
                     this.as_mut().roster_changed(&chat_id);
                     // Its picture shows its members.
                     with_core(|b| b.forget_photos(&format!("chat:{chat_id}")));
+                    this.tell_chat_changed(&chat_id, "people", "", "");
                 }
                 Err(e) => {
                     tracing::warn!("add chat members: {}", short_error(&e));
-                    core_status(QString::from(
-                        tr("We couldn't add one or more people to the chat").as_str(),
-                    ))
+                    let text = tr("We couldn't add one or more people to the chat");
+                    core_status(QString::from(text.as_str()));
+                    this.tell_chat_changed(&chat_id, "people", "", &text);
                 }
             });
         });
@@ -9875,12 +9904,13 @@ impl qobject::ChatBackend {
                 Ok(()) => {
                     this.as_mut().roster_changed(&chat_id);
                     with_core(|b| b.forget_photos(&format!("chat:{chat_id}")));
+                    this.tell_chat_changed(&chat_id, "people", "", "");
                 }
                 Err(e) => {
                     tracing::warn!("remove chat member: {}", short_error(&e));
-                    core_status(QString::from(
-                        tr("We couldn't remove one or more people from the chat").as_str(),
-                    ))
+                    let text = tr("We couldn't remove one or more people from the chat");
+                    core_status(QString::from(text.as_str()));
+                    this.tell_chat_changed(&chat_id, "people", "", &text);
                 }
             });
         });
@@ -10040,8 +10070,15 @@ impl qobject::ChatBackend {
             }
             .await;
             let _ = qt.queue(move |mut this| match result {
-                Ok(()) => this.as_mut().reload_chats(),
-                Err(e) => core_status(QString::from(short_error(&e).as_str())),
+                Ok(()) => {
+                    this.as_mut().reload_chats();
+                    this.tell_chat_changed(&chat_id, "name", &topic, "");
+                }
+                Err(e) => {
+                    let text = short_error(&e);
+                    core_status(QString::from(text.as_str()));
+                    this.tell_chat_changed(&chat_id, "name", "", &text);
+                }
             });
         });
     }

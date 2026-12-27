@@ -87,6 +87,12 @@ Window {
         width: visible ? 360 : 0
         onClosed: chat.copilotHistoryOpen = false
     }
+    // The group's new name, once it has it (its people, and what couldn't
+    // be changed: the Conversation's).
+    Connections {
+        target: chatBackend
+        function onChatChangedHere(id, change, value, error) { if (id === win.chatId && change === "name" && !error) win.chatName = value }
+    }
     Conversation {
         id: chat
         anchors { top: titleRow.bottom; left: parent.left; right: copilot.left; bottom: parent.bottom }

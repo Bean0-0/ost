@@ -113,3 +113,26 @@ fn a_message_in_a_chats_own_window_is_its_chats() {
         assert!(!m.contains("current_chat_id"), "{name}: the open chat");
     }
 }
+
+/// Each says how it went, for the chat's own window: done, or why not.
+#[test]
+fn a_chats_own_window_is_told_how_it_went() {
+    for (name, change) in [
+        ("rename_chat", "\"name\""),
+        ("add_chat_members", "\"people\""),
+        ("remove_chat_member", "\"people\""),
+    ] {
+        let m = method(name);
+        let told = |end: &str| {
+            m.matches(&format!("tell_chat_changed(&chat_id, {change}, {end}"))
+                .count()
+        };
+        let done = if name == "rename_chat" {
+            "&topic, \"\")"
+        } else {
+            "\"\", \"\")"
+        };
+        assert_eq!(told(done), 1, "{name}, done");
+        assert_eq!(told("\"\", &text)"), 1, "{name}, not done");
+    }
+}

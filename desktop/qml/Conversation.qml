@@ -855,6 +855,9 @@ Rectangle {
         windowMeeting = null; windowMembers = []
         if (!popout) return
         if (isMeetingChat) backend.eventsRequest("chatMeeting", "convmeeting:" + chatId, JSON.stringify({ thread: chatId }))
+        loadWindowMembers()
+    }
+    function loadWindowMembers() {
         if (chatId.indexOf("19:") === 0 && !isChannel) backend.eventsRequest("chatMembers", "convmembers:" + chatId, JSON.stringify({ thread: chatId }))
     }
     Connections {
@@ -867,6 +870,17 @@ Rectangle {
             if (v && v.error) { console.warn(meeting ? "meeting unavailable:" : "chat members unavailable:", v.error); return }
             if (meeting) root.windowMeeting = v
             else root.windowMembers = Array.isArray(v) ? v : []
+        }
+    }
+    // A chat's own window follows what was changed in its chat (the main
+    // window's roster and status line are the open chat's): its people once
+    // they changed, or why they, or its name, couldn't be changed.
+    Connections {
+        target: root.popout ? chatBackend : null
+        function onChatChangedHere(id, change, value, error) {
+            if (id !== root.chatId) return
+            if (error) compose.showBanner(error, true, 8000)
+            else if (change === "people") root.loadWindowMembers()
         }
     }
     // Teams' Attendance card shows to the meeting's organizer and
