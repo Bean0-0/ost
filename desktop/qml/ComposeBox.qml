@@ -524,6 +524,8 @@ Item {
     /// An app's sign-in window for the link card (AppAuthWindow); the
     /// newest is kept for --app-auth-test.
     property var lastAuthWindow: null
+    /// A link's page, in the browser.
+    function openPage(url) { backend.openExternal(url) }
     function openAppAuth(u, domains) {
         // (By its address, when first needed: Qt WebEngine is loaded once a
         // web page is first shown; TASK-0492.)
@@ -1239,7 +1241,7 @@ Item {
                     border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
                     Text { id: sbLabel; anchors.centerIn: parent; textFormat: Text.PlainText; text: sbBtn.modelData.label; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
                     HoverHandler { id: sbHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: backend.openExternal(sbBtn.modelData.key === "manage" ? "https://onedrive.live.com/?gologin=true" : "https://aka.ms/GetMoreStorage") }
+                    TapHandler { onTapped: root.openPage(sbBtn.modelData.key === "manage" ? "https://onedrive.live.com/?gologin=true" : "https://aka.ms/GetMoreStorage") }
                     Accessible.role: Accessible.Button
                     Accessible.name: sbBtn.modelData.label
                 }
@@ -1979,7 +1981,7 @@ Item {
                 onRemoveRequested: root.setAppCard({ removed: true })
                 onSettingsRequested: root.appCardSettingsRequested()
                 onPermissionsRequested: root.appCardPermissionsRequested(root.appCard ? root.appCard.app_id : "")
-                onOpenLink: url => backend.openExternal(url)
+                onOpenLink: url => root.openPage(url)
                 // Teams' permission card: Show Preview installs the app for
                 // you and asks it again; Sign in opens the app's sign-in
                 // window, and once its page reports success the app is
@@ -2209,6 +2211,8 @@ Item {
                     root.pasteFrom = input.selectionStart; Qt.callLater(root.autoLinkPaste)
                     return false
                 }
+                // An emoji's or a sticker's picture, asked by netguard.cpp.
+                function ostPicture(url) { return backend.boxPicture(url) }
                 onLineCountChanged: if (lineCount > 1) root.grown = true
                 onActiveFocusChanged: if (activeFocus) root.enterKey = settingsBackend.setting("enterKey") || "send"
                 Keys.onPressed: event => {
@@ -3290,7 +3294,7 @@ Item {
                                             TapHandler {
                                                 onTapped: {
                                                     if (lnk.modelData.k === "permissions") { plusFlyout.close(); root.appPermissionsRequested(sug.modelData.id) }
-                                                    else if (sug.modelData[lnk.modelData.k]) backend.openExternal(sug.modelData[lnk.modelData.k])
+                                                    else if (sug.modelData[lnk.modelData.k]) root.openPage(sug.modelData[lnk.modelData.k])
                                                 }
                                             }
                                             Accessible.role: Accessible.Link; Accessible.name: text
@@ -4206,6 +4210,7 @@ Item {
                 }
                 Text {
                     id: conflictBody
+                    function ostPicture(url) { return backend.boxPicture(url) }
                     x: 24.7; y: 90; width: 600 - 49.3
                     wrapMode: Text.Wrap
                     textFormat: Text.RichText
