@@ -4303,7 +4303,12 @@ pub async fn owa_action(action: &str, body: &serde_json::Value) -> Result<serde_
             })
             .context(format!("{action}: {status} {msg}")));
         }
-        bail!("{action}: {status} {msg}");
+        // (Its code kept, for Teams' sentence for it: TASK-1214.)
+        return Err(OutlookRefused {
+            code: owa_code(&v).unwrap_or_default().to_string(),
+            words: format!("{action}: {status} {msg}"),
+        }
+        .into());
     }
     Ok(v)
 }
@@ -4321,12 +4326,7 @@ pub(crate) fn owa_confirmed(v: &serde_json::Value, what: &str) -> Result<()> {
             .iter()
             .find_map(|p| v.pointer(p).and_then(|c| c.as_str()))
     };
-    let code = first(&[
-        "/Body/ResponseMessages/Items/0/ResponseCode",
-        "/Body/ResponseCode",
-        "/ResponseMessages/Items/0/ResponseCode",
-        "/ResponseCode",
-    ]);
+    let code = owa_code(v);
     let class = first(&[
         "/Body/ResponseMessages/Items/0/ResponseClass",
         "/Body/ResponseClass",
@@ -4335,7 +4335,11 @@ pub(crate) fn owa_confirmed(v: &serde_json::Value, what: &str) -> Result<()> {
     ]);
     match (code, class) {
         (Some("NoError"), _) | (None, Some("Success")) => Ok(()),
-        (Some(code), _) => bail!("Outlook didn't {what}: {code}"),
+        (Some(code), _) => Err(OutlookRefused {
+            code: code.to_string(),
+            words: format!("Outlook didn't {what}: {code}"),
+        }
+        .into()),
         (None, _) => bail!("Outlook didn't confirm that it could {what}"),
     }
 }
@@ -5396,6 +5400,17 @@ pub struct MeetingForm {
     /// it): a meeting made by that try and found again is compared with
     /// what the form holds now, its body and repeat by this.
     pub first_try: Option<Box<MeetingForm>>,
+    /// The body and repeat of Saves whose update failed with no clear
+    /// answer (a timeout, a lost connection, a 408, 502 or 504: [`update_maybe_taken`]):
+    /// the meeting may have any of them, so a body or repeat that differs
+    /// from one of these is sent too, not only one that differs from the
+    /// first try's (TASK-1214, after Codex on #1080).
+    pub maybe_sent: Vec<MeetingForm>,
+    /// The meeting a recovery of this form found already (its Graph id,
+    /// [`FoundEvent`]): every later recovery reads and updates it by this
+    /// id, never by time, since a Save may have moved it since (Codex on
+    /// #1080). "" before one was found.
+    pub found_id: String,
 }
 
 /// What a new meeting's form says when the service answered that its
@@ -5448,6 +5463,58 @@ impl std::fmt::Display for UpdateTaken {
 /// Whether a failed Save's update went through first ([`UpdateTaken`]).
 pub fn update_taken(e: &anyhow::Error) -> bool {
     e.downcast_ref::<UpdateTaken>().is_some()
+}
+
+/// On a [`NOT_ALL_SAVED`] whose update was sent and failed with no clear
+/// answer (TASK-1214): the meeting may have that Save's body and repeat or
+/// the ones before, so the form's next Save sends its own when they differ
+/// from any of them ([`MeetingForm::maybe_sent`]).
+#[derive(Debug)]
+pub struct UpdateMaybeTaken;
+
+impl std::fmt::Display for UpdateMaybeTaken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the update may have gone through")
+    }
+}
+
+/// On a failure after a recovery found the meeting made already: its id
+/// (the series' own for a series), which the form keeps
+/// ([`MeetingForm::found_id`]) so no later Save looks for it by time again.
+#[derive(Debug)]
+pub struct FoundEvent(pub String);
+
+impl std::fmt::Display for FoundEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the meeting was found already")
+    }
+}
+
+/// The meeting a failed Save's recovery had found ([`FoundEvent`]).
+pub fn found_event(e: &anyhow::Error) -> Option<String> {
+    e.downcast_ref::<FoundEvent>().map(|f| f.0.clone())
+}
+
+/// Whether a failed Save's update may have gone through
+/// ([`UpdateMaybeTaken`]).
+pub fn update_maybe_taken(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<UpdateMaybeTaken>().is_some()
+}
+
+/// Whether `e`, an update's failure, came after Outlook may have taken it:
+/// an open outcome ([`outcome_open`], the one rule for "definite" that a
+/// new meeting's create follows too: [`create_refused`]) of Outlook's own
+/// request. Outlook's own no (an Error class, a status other than 408, 502
+/// or 504) and a failure of the read before it are not.
+fn outlook_may_have_taken(e: &anyhow::Error) -> bool {
+    let outlook = |u: &str| u.contains("/owa/service.svc");
+    let at_outlook = e.chain().any(|c| {
+        c.downcast_ref::<crate::api::client::HttpError>()
+            .is_some_and(|h| outlook(&h.url))
+            || c.downcast_ref::<reqwest::Error>()
+                .is_some_and(|r| r.url().is_some_and(|u| outlook(u.as_str())))
+    });
+    at_outlook && outcome_open(e)
 }
 
 /// Whether `e` is [`MAY_EXIST`].
@@ -6040,32 +6107,64 @@ async fn made_before(
     if client.is_personal() {
         return Err(for_the_person(MAY_EXIST));
     }
-    // (Over the times the first try had and the form's now: the try that
-    // made it may have had other times.)
-    let tries = std::iter::once(form).chain(form.first_try.as_deref());
-    let starts: Option<Vec<_>> = tries
-        .clone()
-        .map(|f| crate::clock::parse_instant(&f.start))
-        .collect();
-    let ends: Option<Vec<_>> = tries.map(|f| crate::clock::parse_instant(&f.end)).collect();
-    let utc = |t: jiff::Timestamp| crate::clock::format(t, "%Y-%m-%dT%H:%M:%SZ");
-    let (Some(start), Some(end)) = (
-        starts.and_then(|v| v.into_iter().min()).map(utc),
-        ends.and_then(|v| v.into_iter().max()).map(utc),
-    ) else {
-        return Err(for_the_person(MAY_EXIST));
-    };
-    let path = format!(
-        "{calendar}/calendarView?startDateTime={start}&endDateTime={end}&$top=250\
-         &$select=id,subject,start,end,isAllDay,location,organizer,isOnlineMeeting,onlineMeeting,showAs,bodyPreview,isOrganizer,\
+    let select = "id,subject,start,end,isAllDay,location,organizer,isOnlineMeeting,onlineMeeting,showAs,bodyPreview,isOrganizer,\
          iCalUId,type,seriesMasterId,responseStatus,responseRequested,attendees,isCancelled,categories,sensitivity,\
-         isReminderOn,reminderMinutesBeforeStart,transactionId"
-    );
-    let mut ev = match calendar_view_get(client, &path).await {
-        Ok(v) => made_with(&v, tid).ok_or_else(|| for_the_person(MAY_EXIST))?,
-        Err(e) => {
-            tracing::warn!("reading back the event made before: {e:#}");
+         isReminderOn,reminderMinutesBeforeStart,transactionId";
+    let mut ev = if !form.found_id.is_empty() {
+        // (Found by an earlier recovery: read by its id, not looked for by
+        // time again: a Save may have moved it since, and a search that
+        // misses it would let the next Save make a second meeting. Not read,
+        // or not this form's: it exists, the change isn't saved, and the
+        // form keeps its id. Codex on #1080.)
+        let found = || for_the_person(NOT_ALL_SAVED).context(FoundEvent(form.found_id.clone()));
+        let path = format!(
+            "{calendar}/events/{}?$select={select}",
+            event_path_id(&form.found_id).map_err(|_| found())?
+        );
+        let read = async {
+            client
+                .graph_get_with(&path, &[("Prefer", "IdType=\"ImmutableId\"")])
+                .await?
+                .json::<serde_json::Value>()
+                .await
+                .context("Calendar reply")
+        };
+        match read.await {
+            Ok(v) if !tid.is_empty() && v["transactionId"].as_str() == Some(tid) => v,
+            Ok(_) => {
+                tracing::warn!("the meeting found before isn't this form's now");
+                return Err(found());
+            }
+            Err(e) => {
+                tracing::warn!("reading back the meeting found before: {e:#}");
+                return Err(found());
+            }
+        }
+    } else {
+        // (Over the times the first try had and the form's now: the try that
+        // made it may have had other times.)
+        let tries = std::iter::once(form).chain(form.first_try.as_deref());
+        let starts: Option<Vec<_>> = tries
+            .clone()
+            .map(|f| crate::clock::parse_instant(&f.start))
+            .collect();
+        let ends: Option<Vec<_>> = tries.map(|f| crate::clock::parse_instant(&f.end)).collect();
+        let utc = |t: jiff::Timestamp| crate::clock::format(t, "%Y-%m-%dT%H:%M:%SZ");
+        let (Some(start), Some(end)) = (
+            starts.and_then(|v| v.into_iter().min()).map(utc),
+            ends.and_then(|v| v.into_iter().max()).map(utc),
+        ) else {
             return Err(for_the_person(MAY_EXIST));
+        };
+        let path = format!(
+            "{calendar}/calendarView?startDateTime={start}&endDateTime={end}&$top=250&$select={select}"
+        );
+        match calendar_view_get(client, &path).await {
+            Ok(v) => made_with(&v, tid).ok_or_else(|| for_the_person(MAY_EXIST))?,
+            Err(e) => {
+                tracing::warn!("reading back the event made before: {e:#}");
+                return Err(for_the_person(MAY_EXIST));
+            }
         }
     };
     let id = ev["id"].as_str().unwrap_or_default().to_string();
@@ -6089,9 +6188,14 @@ async fn made_before(
     // (Its body and repeat as the first try sent them: the made event's
     // body has Teams' join block added and its repeat Outlook's shape.)
     let mut now = form.clone();
+    // (And as a Save whose update had no clear answer may have left them:
+    // A, then B maybe taken, then A again is sent. TASK-1214.)
     if let Some(first) = &form.first_try {
-        now.body_changed = first.body_html != form.body_html;
-        now.recurrence_changed = first.recurrence != form.recurrence;
+        let maybe = &form.maybe_sent;
+        now.body_changed = first.body_html != form.body_html
+            || maybe.iter().any(|m| m.body_html != form.body_html);
+        now.recurrence_changed = first.recurrence != form.recurrence
+            || maybe.iter().any(|m| m.recurrence != form.recurrence);
     }
     now.scope = String::new();
     now.target_audience = 0;
@@ -6100,17 +6204,25 @@ async fn made_before(
     // series a single meeting (Teams' event page has none), so nothing is
     // sent and the form says what stays. Codex on #1080.)
     if now.recurrence_changed && form.recurrence.is_none() {
-        return Err(for_the_person(SERIES_STAYS));
+        return Err(for_the_person(SERIES_STAYS).context(FoundEvent(target.clone())));
     }
     // (The meeting exists; what failed is the last change: the form stays
     // open, its id kept, and says so rather than "could not schedule".)
     let not_saved = |e: anyhow::Error| {
         tracing::warn!("a meeting made already: sending what changed failed ({e:#})");
-        for_the_person(NOT_ALL_SAVED)
+        for_the_person(NOT_ALL_SAVED).context(FoundEvent(target.clone()))
     };
     let mut updated = update_from_form(client, &target, &now, false)
         .await
-        .map_err(not_saved)?;
+        .map_err(|e| {
+            let maybe = outlook_may_have_taken(&e);
+            let e = not_saved(e);
+            if maybe {
+                e.context(UpdateMaybeTaken)
+            } else {
+                e
+            }
+        })?;
     // Categories, reminder and Private, which the update doesn't send: as
     // the event page saves them (patch_event), those that differ from the
     // made meeting as read back, so a patch that may have gone through
@@ -7241,6 +7353,38 @@ impl std::fmt::Display for ForThePerson {
 }
 
 impl std::error::Error for ForThePerson {}
+
+/// Outlook's own no to an action it answered (TASK-1214): its answer's
+/// ResponseCode (EWS's, e.g. ErrorItemNotFound, ErrorQuotaExceeded,
+/// ErrorCalendarIsCancelledForAccept) kept as data, so the desktop can say
+/// Teams' sentence for it; `words` are what the error always said ("Outlook
+/// didn't update the event: ErrorItemNotFound").
+#[derive(Debug)]
+pub struct OutlookRefused {
+    pub code: String,
+    pub words: String,
+}
+
+impl std::fmt::Display for OutlookRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.words)
+    }
+}
+
+impl std::error::Error for OutlookRefused {}
+
+/// An Outlook answer's ResponseCode: in its first response message, or on
+/// the body itself (some actions answer either way).
+fn owa_code(v: &serde_json::Value) -> Option<&str> {
+    [
+        "/Body/ResponseMessages/Items/0/ResponseCode",
+        "/Body/ResponseCode",
+        "/ResponseMessages/Items/0/ResponseCode",
+        "/ResponseCode",
+    ]
+    .iter()
+    .find_map(|p| v.pointer(p).and_then(|c| c.as_str()))
+}
 
 /// [`ForThePerson`] as an error.
 pub fn for_the_person(text: impl Into<String>) -> anyhow::Error {

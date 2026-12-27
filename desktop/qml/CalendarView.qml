@@ -755,6 +755,13 @@ Item {
         // (Its create refused for sure: nothing made; any other failure may
         // have made it. Codex on #1080.)
         if (op === "schedule" && error && !r.renewTransactionId && form) form.saveFailed(!!r.createRefused)
+
+        // (Its update had no clear answer: the next Save compares body and
+        // repeat with what this one sent too, TASK-1214.)
+        if (op === "schedule" && error && r.updateMaybeTaken && form) form.updateMaybeTaken()
+        // (A recovery found the meeting: the next Save updates it by its id,
+        // never looking for it by time again. Codex on #1080.)
+        if (op === "schedule" && error && r.foundId && form) form.foundId = r.foundId
         if (op === "detail" && !error && personalLayer.visible && personalPage && personalPage.event && r.id === personalPage.event.id) personalPage.detail = r
         // (A personal account's answer, saved: the open page's RSVP names it;
         // a failed one leaves the page as it was.)
@@ -6243,6 +6250,8 @@ Item {
                             if (!form.firstTry) form.firstTry = JSON.stringify(out)
                             form.lastSent = JSON.stringify(out)
                             out.firstTry = JSON.parse(form.firstTry)
+                            if (form.maybeSent) out.maybeSent = JSON.parse(form.maybeSent)
+                            if (form.foundId) out.foundId = form.foundId
                             // (The Options pane's picks, set once it's made: TASK-1091.)
                             root.calendarAction("schedule", JSON.stringify({ form: out, options: f.meetingOptions || {} }))
                         }

@@ -800,7 +800,7 @@ Item {
         titleInput.text = ""; editor.text = ""; peopleInput.text = ""; optionalInput.text = ""
         channelInput.text = ""; locationInput.text = ""; places = []
         addedTabs = []; pendingAddedTab = ""
-        transactionId = ""; firstTry = ""; lastSent = ""; mayBeMade = false
+        transactionId = ""; firstTry = ""; lastSent = ""; mayBeMade = false; maybeSent = ""; foundId = ""
         invNotes.reset()
         startSeen = new Date(startAt)
         loading = false
@@ -6471,7 +6471,11 @@ Item {
     /// The service may already have the meeting, but it couldn't be read
     /// back (TASK-1213): its sentence is shown, and the next Save is a new
     /// create, with a new id.
-    function renewTransactionId() { transactionId = newTransactionId(); firstTry = ""; lastSent = ""; mayBeMade = false }
+    function renewTransactionId() { transactionId = newTransactionId(); firstTry = ""; lastSent = ""; mayBeMade = false; maybeSent = ""; foundId = "" }
+    /// The meeting a recovery found made already (its id; CalendarView.qml
+    /// sets it): the next Save updates it by this id, never looking for it
+    /// by time again, since a Save may have moved it. Codex on #1080.
+    property string foundId: ""
     /// What the last Save of a new meeting sent (TASK-1213).
     property string lastSent: ""
     /// The meeting took the last Save's update, but not all of it was
@@ -6484,6 +6488,19 @@ Item {
         first.bodyHtml = last.bodyHtml
         first.recurrence = last.recurrence
         firstTry = JSON.stringify(first)
+        maybeSent = ""
+    }
+    /// The body and repeat of Saves whose update had no clear answer (a
+    /// timeout, a lost connection, a 408, 502 or 504: TASK-1214), JSON: the meeting may
+    /// have any of them, so the next Save sends its own when they differ
+    /// from one of these too.
+    property string maybeSent: ""
+    function updateMaybeTaken() {
+        if (!lastSent) return
+        const last = JSON.parse(lastSent)
+        const sent = maybeSent ? JSON.parse(maybeSent) : []
+        sent.push({ bodyHtml: last.bodyHtml, recurrence: last.recurrence })
+        maybeSent = JSON.stringify(sent)
     }
     /// A Save of this id failed with an outcome that may have made the
     /// meeting (no answer, or the meeting made and the last change not all

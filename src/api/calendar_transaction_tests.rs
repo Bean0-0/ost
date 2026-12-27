@@ -519,6 +519,7 @@ async fn a_change_that_fails_after_the_read_back_says_so_and_the_next_save_sends
     assert!(!may_exist(&e), "{e:#}");
     assert_eq!(said(&e).as_deref(), Some(NOT_ALL_SAVED));
     assert!(!update_taken(&e), "the update itself failed");
+    assert!(!update_maybe_taken(&e), "Outlook's own no: not taken");
     // Save again, the same form and id: read back again, the change sent.
     let made = schedule(&client, &f, &me()).await.unwrap();
     assert_eq!(made["updated"], true);
@@ -698,9 +699,149 @@ async fn categories_are_compared_with_the_meeting_as_read_back() {
     assert_eq!(patches, 1, "nothing more");
 }
 
+/// The update itself fails with no clear answer (a gateway's 504 from
+/// Outlook, which may come after it took it; TASK-1214): the sentence, marked as maybe
+/// taken, so the form sends that Save's body along (MeetingForm.maybeSent).
+/// Body A -> B maybe taken, then back to A: A goes out as a change (compared
+/// with the first try alone, A would look unchanged and the meeting might
+/// keep B). The same form with no Save maybe taken sends no body.
+#[tokio::test]
+async fn an_update_with_no_clear_answer_may_be_taken_and_a_body_put_back_is_sent() {
+    let server = MockServer::start();
+    let client = web(&server);
+    made_already_with(&server, made_event("IMM-1"));
+    server.sequence(
+        "POST",
+        &format!("{OWA}UpdateCalendarEvent"),
+        vec![
+            Reply::json(504, json!({})),
+            Reply::json(
+                200,
+                json!({"Body": {"ResponseMessages": {"Items": [{"ResponseCode": "NoError"}]}}}),
+            ),
+        ],
+    );
+    let mut f = form_with_ann();
+    f.body_html = "<p>Agenda B</p>".into();
+    let e = schedule(&client, &f, &me()).await.unwrap_err();
+    assert_eq!(said(&e).as_deref(), Some(NOT_ALL_SAVED));
+    assert!(update_maybe_taken(&e), "no clear answer: {e:#}");
+    assert!(!update_taken(&e));
+    assert!(!may_exist(&e));
+    assert!(!create_refused(&e), "the meeting exists");
+    // The form as it then sends (MeetingForm.updateMaybeTaken): B among
+    // what the meeting may have; the person puts A back.
+    f.maybe_sent = vec![MeetingForm {
+        body_html: "<p>Agenda B</p>".into(),
+        ..Default::default()
+    }];
+    f.body_html = "<p>Agenda</p>".into();
+    f.subject = "Plan B".into();
+    let made = schedule(&client, &f, &me()).await.unwrap();
+    assert_eq!(made["updated"], true);
+    let sent = updates_sent(&server);
+    assert_eq!(sent.len(), 2, "A sent");
+    assert!(
+        fields(&sent[1]).contains(&"Body".to_string()),
+        "{:?}",
+        fields(&sent[1])
+    );
+    // With nothing maybe taken, A is the first try's: no body sent.
+    f.maybe_sent.clear();
+    let made = schedule(&client, &f, &me()).await.unwrap();
+    assert_eq!(made["updated"], true);
+    let sent = updates_sent(&server);
+    assert_eq!(sent.len(), 3);
+    assert!(
+        !fields(&sent[2]).contains(&"Body".to_string()),
+        "{:?}",
+        fields(&sent[2])
+    );
+}
+
 /// A series made already: the read finds one of its occurrences, and what
 /// changed goes to the series (its master), the update and the patch both
 /// (Codex on #1080).
+/// Codex on #1080: a recovery found the meeting, its update moved it to
+/// other times (B) and its patch failed; the person puts the first times
+/// (A) back. The form keeps the id the recovery found, and the next
+/// recovery reads the meeting by that id: a search over A's times would
+/// miss it at B, say "may exist" and let a Save make a second meeting. A
+/// read of that id that fails says the change wasn't saved, keeps the id,
+/// and sends nothing.
+#[tokio::test]
+async fn a_meeting_found_once_is_read_again_by_its_id_not_by_time() {
+    let server = MockServer::start();
+    let client = web(&server);
+    made_already_with(&server, made_event("IMM-1"));
+    server.json(
+        "PATCH",
+        &format!("{GRAPH}/me/events/IMM-1"),
+        403,
+        json!({"error": {"code": "ErrorAccessDenied", "message": "Access is denied."}}),
+    );
+    let mut f = form_with_ann();
+    f.start = "2026-12-01T11:00:00-08:00".into();
+    f.end = "2026-12-01T11:30:00-08:00".into();
+    f.categories = vec!["Red category".into()];
+    let e = schedule(&client, &f, &me()).await.unwrap_err();
+    assert_eq!(said(&e).as_deref(), Some(NOT_ALL_SAVED), "{e:#}");
+    assert_eq!(found_event(&e).as_deref(), Some("IMM-1"), "{e:#}");
+
+    // Now at B; the form back at A, with the id it was given; a search
+    // over A's times would find nothing.
+    let server = MockServer::start();
+    let client = web(&server);
+    let mut at_b = made_event("IMM-1");
+    at_b["start"]["dateTime"] = json!("2026-12-01T19:00:00.0000000");
+    at_b["end"]["dateTime"] = json!("2026-12-01T19:30:00.0000000");
+    server.on("POST", &format!("{MT}/v2.0/"), |_| duplicate());
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/calendarView?"),
+        200,
+        json!({"value": []}),
+    );
+    server.json("GET", &format!("{GRAPH}/me/events/IMM-1?"), 200, at_b);
+    server.json(
+        "POST",
+        &format!("{OWA}UpdateCalendarEvent"),
+        200,
+        json!({"Body": {"ResponseMessages": {"Items": [{"ResponseCode": "NoError"}]}}}),
+    );
+    let mut f = form_with_ann();
+    f.found_id = "IMM-1".into();
+    let made = schedule(&client, &f, &me()).await.unwrap();
+    assert_eq!(made["madeBefore"], true, "{made}");
+    assert!(
+        server
+            .requests_to(&format!("{GRAPH}/me/calendarView"))
+            .is_empty(),
+        "no search by time"
+    );
+
+    // That id not read: not saved, the id kept, nothing sent.
+    let server = MockServer::start();
+    let client = web(&server);
+    server.on("POST", &format!("{MT}/v2.0/"), |_| duplicate());
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/events/IMM-1?"),
+        404,
+        json!({"error": {"code": "ErrorItemNotFound", "message": "Not found."}}),
+    );
+    let e = schedule(&client, &f, &me()).await.unwrap_err();
+    assert_eq!(said(&e).as_deref(), Some(NOT_ALL_SAVED), "{e:#}");
+    assert!(!may_exist(&e), "no new id, so no second meeting");
+    assert_eq!(found_event(&e).as_deref(), Some("IMM-1"));
+    assert!(
+        server
+            .requests_to(&format!("{GRAPH}/me/calendarView"))
+            .is_empty()
+    );
+    assert!(updates_sent(&server).is_empty());
+}
+
 #[tokio::test]
 async fn a_series_made_already_is_changed_as_one() {
     let server = MockServer::start();

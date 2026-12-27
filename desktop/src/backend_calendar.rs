@@ -1335,6 +1335,9 @@ impl qobject::CalendarBackend {
             }
             .await;
             let _ = qt.queue(move |mut this| {
+                // (Teams' title for a refusal's code, where Teams gives one:
+                // TASK-1214.)
+                let mut title = String::new();
                 let (text, error) = match result {
                     Ok(v) => (v.to_string(), String::new()),
                     // A refused write says so in words; its status code
@@ -1344,6 +1347,9 @@ impl qobject::CalendarBackend {
                     Err(e) if !refused.is_empty() => {
                         let detail = calendar_logic::refusal_detail(&e);
                         let (words, open) = calendar_logic::failed_write_shown(&e, refused, retry_safe);
+                        if !open {
+                            title = calendar_logic::refusal_title(&e).unwrap_or_default();
+                        }
                         // (A meeting that may exist, not read back: the
                         // form's next Save is a new create, TASK-1213.)
                         let failed = if op2 == "schedule" && api::calendar::may_exist(&e) {
@@ -1358,8 +1364,27 @@ impl qobject::CalendarBackend {
                             // the form's next Save is its first try again,
                             // Codex on #1080.)
                             json!({ "createRefused": true }).to_string()
+                        } else if op2 == "schedule" && api::calendar::update_maybe_taken(&e) {
+                            // (Its update had no clear answer: the form's
+                            // next Save compares with what this one sent
+                            // too, TASK-1214.)
+                            json!({ "updateMaybeTaken": true }).to_string()
                         } else {
                             failed
+                        };
+                        // (A recovery found the meeting: the form keeps its
+                        // id, and its next Save updates that meeting by it,
+                        // never looking for it by time again. Codex on #1080.)
+                        let failed = match api::calendar::found_event(&e).filter(|_| op2 == "schedule") {
+                            Some(id) => {
+                                let mut v = serde_json::from_str::<serde_json::Value>(&failed)
+                                    .ok()
+                                    .filter(|v| v.is_object())
+                                    .unwrap_or_else(|| json!({}));
+                                v["foundId"] = json!(id);
+                                v.to_string()
+                            }
+                            None => failed,
                         };
                         if open && retry_safe {
                             tracing::warn!(op = %op2, %detail, "calendar write failed, outcome open, safe to try again");
@@ -1376,7 +1401,7 @@ impl qobject::CalendarBackend {
                     }
                 };
                 if calendar_logic::changes_events(&op2) {
-                    set_status(&error);
+                    set_status_titled(&error, &title);
                     if error.is_empty() {
                         // (Teams 26334 reads only the new item after its
                         // create, not the range: shown from the answer, the

@@ -222,15 +222,16 @@ pub(crate) fn refusal_detail(e: &anyhow::Error) -> String {
 ///   again" could make it twice; but a new meeting's create from its form
 ///   sends the same TransactionId on every try, as Teams' does (TASK-1213),
 ///   so it says Teams' words ([`failed_write_shown`], [`retry_safe`]);
-/// - Teams' overload sentence when the service answered ApplicationThrottled
-///   (Teams 26334's calendar error map, by the answer's error code, not its
-///   status);
+/// - Teams' sentence for the service's error code where Teams has one
+///   ([`teams_error_words`], Teams 26334's calendar error map: by the
+///   answer's code, not its status; the middle tier's errorCode, Graph's
+///   error.code, Outlook's ResponseCode), such as its overload sentence for
+///   ApplicationThrottled;
 /// - else `refused`: a status code (an expired sign-in's 401 too, which
 ///   Teams' map leaves to the action's own sentence) never reaches the
 ///   screen.
 pub(crate) fn refusal_words(e: &anyhow::Error, refused: String) -> Option<String> {
     use teams_cli::api::client::HttpError;
-    use teams_cli::i18n::tr_id;
     if let Some(p) = e
         .chain()
         .find_map(|c| c.downcast_ref::<teams_cli::api::calendar::ForThePerson>())
@@ -243,13 +244,18 @@ pub(crate) fn refusal_words(e: &anyhow::Error, refused: String) -> Option<String
         if teams_cli::api::calendar::open_outcome_status(h.status) {
             return None;
         }
-        if service_code(&h.body).as_deref() == Some("ApplicationThrottled") {
-            return Some(tr_id(
-                "This request couldn't be completed due to a temporary system overload. Please try again.",
-                "calendar:k1eyttcbb",
-            ));
-        }
-        return Some(refused);
+        return Some(
+            service_code(&h.body)
+                .and_then(|c| teams_error_words(&c))
+                .unwrap_or(refused),
+        );
+    }
+    // (Outlook's own no, answered: its code kept, TASK-1214.)
+    if let Some(o) = e
+        .chain()
+        .find_map(|c| c.downcast_ref::<teams_cli::api::calendar::OutlookRefused>())
+    {
+        return Some(teams_error_words(&o.code).unwrap_or(refused));
     }
     match e.chain().find_map(|c| c.downcast_ref::<reqwest::Error>()) {
         // (No connection made: nothing was sent.)
@@ -313,7 +319,154 @@ fn service_code(body: &str) -> Option<String> {
     let v: Value = serde_json::from_str(body).ok()?;
     [&v["errorCode"], &v["error"]["code"]]
         .into_iter()
-        .find_map(|c| c.as_str().map(str::to_string))
+        .find_map(|c| c.as_str().filter(|c| !c.is_empty()).map(str::to_string))
+}
+
+/// The error code of a refused write: the service's answer's (an
+/// HttpError's body), or Outlook's ResponseCode of an answered no
+/// (TASK-1214).
+pub(crate) fn refusal_code(e: &anyhow::Error) -> Option<String> {
+    use teams_cli::api::client::HttpError;
+    e.chain().find_map(|c| {
+        c.downcast_ref::<HttpError>()
+            .and_then(|h| service_code(&h.body))
+            .or_else(|| {
+                c.downcast_ref::<teams_cli::api::calendar::OutlookRefused>()
+                    .map(|o| o.code.clone())
+                    .filter(|c| !c.is_empty())
+            })
+    })
+}
+
+/// Teams' sentence for a calendar error code (Teams 26334's calendar error
+/// map, services-io-calendar: code -> calendar string id; English from its
+/// en-us locale; TASK-1214). Every code of Teams' map is here, also those
+/// OST's own forms don't let happen, so the sentence is Teams' whichever
+/// way the service says it; None: the action's own sentence stays.
+pub(crate) fn teams_error_words(code: &str) -> Option<String> {
+    use teams_cli::i18n::tr_id;
+    Some(match code {
+        "CalendarEventCreationFailedOccurrenceTimeSpanTooBig" | "ErrorOccurrenceTimeSpanTooBig" => {
+            tr_id(
+                "Unable to schedule overlapping occurrences. Change how often it occurs and try again.",
+                "calendar:kbwotp7mx",
+            )
+        }
+        "CalendarEventEndDateIsEarlierThanStartDate"
+        | "ErrorCalendarEndDateIsEarlierThanStartDate" => {
+            tr_id("Start time can't be after end time.", "calendar:k1g8wh0kx")
+        }
+        "CalendarEventNotFound" | "ErrorItemNotFound" => tr_id(
+            "This meeting is no longer available, or you don't have permission to view it.",
+            "calendar:k61dmt3kj",
+        ),
+        "CalendarEventNull"
+        | "HtmlViewNotPresent"
+        | "EmptySchedulingServiceMeetingSettings"
+        | "EmptySchedulingServiceEvent" => tr_id(
+            "Something went wrong. Edit event to try again.",
+            "calendar:k32p9i9fp",
+        ),
+        "ErrorCalendarIsOrganizerForRsvp"
+        | "ErrorCalendarIsOrganizerForAccept"
+        | "ErrorCalendarIsOrganizerForDecline"
+        | "ErrorCalendarIsOrganizerForTentative" => tr_id(
+            "This event is already in your calendar.",
+            "calendar:k55thxjs7",
+        ),
+        "ErrorCalendarIsCancelledForRsvp"
+        | "ErrorCalendarIsCancelledForAccept"
+        | "ErrorCalendarIsCancelledForDecline"
+        | "ErrorCalendarIsCancelledForTentative" => {
+            tr_id("This event has been canceled.", "calendar:kbmcmgjy4")
+        }
+        "ExchangeInvalidLicense" | "ErrorInvalidLicense" => tr_id(
+            "Valid license missing for the account, please contact your system admin",
+            "calendar:ka21gva15",
+        ),
+        "ErrorInvalidRecipients" => tr_id(
+            "Some attendees won't be able to view the event. Try updating your event under Edit event -> Settings.",
+            "calendar:k2jubxkc7",
+        ),
+        "ErrorNonExistentMailbox" => tr_id(
+            "Mailbox not found, please contact your system admin",
+            "calendar:k1qqecq8f",
+        ),
+        "ErrorTimeZone" => tr_id(
+            "Time zone not currently supported. Choose a different one to continue.",
+            "calendar:k5xdx3d43",
+        ),
+        "ErrorOccurrenceCrossingBoundary" => tr_id(
+            "This time overlaps with future occurrences. Choose a new time to continue.",
+            "calendar:k6xnnr99k",
+        ),
+        "ErrorCalendarIsNotOrganizer" => tr_id(
+            "Only the organizer can cancel this event.",
+            "calendar:kp7iuy18",
+        ),
+        "ErrorInSchedulingServiceOutdatedEvent" => tr_id(
+            "This event has been changed. Refresh your calendar to get the latest.",
+            "calendar:k1cs3sev",
+        ),
+        "InvalidCancellationMessageFormat" => tr_id(
+            "Unable to cancel the event. Let’s try again later.",
+            "calendar:k4vcgfqgc",
+        ),
+        "InvalidConversationId" => tr_id(
+            "The conversation related to this event was deleted. Create a new event to continue.",
+            "calendar:k7szr09f7",
+        ),
+        "InvalidExchangeId" | "InvalidICalUid" => {
+            tr_id("Couldn’t update event. Try again.", "calendar:k7ncith3p")
+        }
+        "InvalidMailboxAddress" | "InvalidMailboxAddressOrGuid" => tr_id(
+            "Unable to send invite. The email for this team is wrong. Contact your admin to fix.",
+            "calendar:k2u2hbo5k",
+        ),
+        "InvalidMeetingOrganizer" => tr_id(
+            "Couldn’t RSVP to the event. Try again.",
+            "calendar:kcm0f1j96",
+        ),
+        "InvalidUpdateMessageFormat" => tr_id(
+            "Unable to update the event. Let's try again later.",
+            "calendar:k4lgauput",
+        ),
+        "ErrorQuotaExceeded" | "QuotaExceeded" => tr_id(
+            "Due to limited storage, this meeting could not be updated. Contact your IT admin to resolve this.",
+            "calendar:kci48hh4p",
+        ),
+        "ApplicationThrottled" => tr_id(
+            "This request couldn't be completed due to a temporary system overload. Please try again.",
+            "calendar:k1eyttcbb",
+        ),
+        _ => return None,
+    })
+}
+
+/// Teams' title for a refused write, by its code ([`refusal_code`],
+/// [`teams_error_title`]); OST's own words for the person have none.
+pub(crate) fn refusal_title(e: &anyhow::Error) -> Option<String> {
+    if e.chain().any(|c| {
+        c.downcast_ref::<teams_cli::api::calendar::ForThePerson>()
+            .is_some()
+    }) {
+        return None;
+    }
+    refusal_code(e).and_then(|c| teams_error_title(&c))
+}
+
+/// Teams' title for the error dialog of a calendar error code, where Teams
+/// gives one (Teams 26334: the quota codes and ApplicationThrottled, the
+/// codes it also takes as not worth trying again; TASK-1214).
+pub(crate) fn teams_error_title(code: &str) -> Option<String> {
+    use teams_cli::i18n::tr_id;
+    match code {
+        "ErrorQuotaExceeded" | "QuotaExceeded" => {
+            Some(tr_id("Limited storage", "calendar:k5tmr8z42"))
+        }
+        "ApplicationThrottled" => Some(tr_id("System overload", "calendar:k4ruw57lc")),
+        _ => None,
+    }
 }
 
 /// The events just made, with a successful change to one of them applied
@@ -908,6 +1061,172 @@ mod tests {
         for op in ["update", "cancel", "respond", "forward"] {
             assert!(!retry_safe(op, &with), "{op}");
         }
+    }
+
+    /// Every code of Teams 26334's calendar error map (services-io-calendar,
+    /// module 894670) says Teams' en-us sentence for it; an unknown code
+    /// leaves the action's own (TASK-1214).
+    #[test]
+    fn every_code_of_teams_calendar_error_map_says_teams_sentence() {
+        let map = [
+            (
+                "CalendarEventCreationFailedOccurrenceTimeSpanTooBig",
+                "Unable to schedule overlapping occurrences. Change how often it occurs and try again.",
+            ),
+            (
+                "ErrorOccurrenceTimeSpanTooBig",
+                "Unable to schedule overlapping occurrences. Change how often it occurs and try again.",
+            ),
+            (
+                "CalendarEventEndDateIsEarlierThanStartDate",
+                "Start time can't be after end time.",
+            ),
+            (
+                "ErrorCalendarEndDateIsEarlierThanStartDate",
+                "Start time can't be after end time.",
+            ),
+            (
+                "CalendarEventNotFound",
+                "This meeting is no longer available, or you don't have permission to view it.",
+            ),
+            (
+                "ErrorItemNotFound",
+                "This meeting is no longer available, or you don't have permission to view it.",
+            ),
+            (
+                "CalendarEventNull",
+                "Something went wrong. Edit event to try again.",
+            ),
+            (
+                "HtmlViewNotPresent",
+                "Something went wrong. Edit event to try again.",
+            ),
+            (
+                "EmptySchedulingServiceMeetingSettings",
+                "Something went wrong. Edit event to try again.",
+            ),
+            (
+                "EmptySchedulingServiceEvent",
+                "Something went wrong. Edit event to try again.",
+            ),
+            (
+                "ErrorCalendarIsOrganizerForRsvp",
+                "This event is already in your calendar.",
+            ),
+            (
+                "ErrorCalendarIsOrganizerForAccept",
+                "This event is already in your calendar.",
+            ),
+            (
+                "ErrorCalendarIsOrganizerForDecline",
+                "This event is already in your calendar.",
+            ),
+            (
+                "ErrorCalendarIsOrganizerForTentative",
+                "This event is already in your calendar.",
+            ),
+            (
+                "ErrorCalendarIsCancelledForRsvp",
+                "This event has been canceled.",
+            ),
+            (
+                "ErrorCalendarIsCancelledForAccept",
+                "This event has been canceled.",
+            ),
+            (
+                "ErrorCalendarIsCancelledForDecline",
+                "This event has been canceled.",
+            ),
+            (
+                "ErrorCalendarIsCancelledForTentative",
+                "This event has been canceled.",
+            ),
+            (
+                "ExchangeInvalidLicense",
+                "Valid license missing for the account, please contact your system admin",
+            ),
+            (
+                "ErrorInvalidLicense",
+                "Valid license missing for the account, please contact your system admin",
+            ),
+            (
+                "ErrorInvalidRecipients",
+                "Some attendees won't be able to view the event. Try updating your event under Edit event -> Settings.",
+            ),
+            (
+                "ErrorNonExistentMailbox",
+                "Mailbox not found, please contact your system admin",
+            ),
+            (
+                "ErrorTimeZone",
+                "Time zone not currently supported. Choose a different one to continue.",
+            ),
+            (
+                "ErrorOccurrenceCrossingBoundary",
+                "This time overlaps with future occurrences. Choose a new time to continue.",
+            ),
+            (
+                "ErrorCalendarIsNotOrganizer",
+                "Only the organizer can cancel this event.",
+            ),
+            (
+                "ErrorInSchedulingServiceOutdatedEvent",
+                "This event has been changed. Refresh your calendar to get the latest.",
+            ),
+            (
+                "InvalidCancellationMessageFormat",
+                "Unable to cancel the event. Let’s try again later.",
+            ),
+            (
+                "InvalidConversationId",
+                "The conversation related to this event was deleted. Create a new event to continue.",
+            ),
+            ("InvalidExchangeId", "Couldn’t update event. Try again."),
+            ("InvalidICalUid", "Couldn’t update event. Try again."),
+            (
+                "InvalidMailboxAddress",
+                "Unable to send invite. The email for this team is wrong. Contact your admin to fix.",
+            ),
+            (
+                "InvalidMailboxAddressOrGuid",
+                "Unable to send invite. The email for this team is wrong. Contact your admin to fix.",
+            ),
+            (
+                "InvalidMeetingOrganizer",
+                "Couldn’t RSVP to the event. Try again.",
+            ),
+            (
+                "InvalidUpdateMessageFormat",
+                "Unable to update the event. Let's try again later.",
+            ),
+            (
+                "ErrorQuotaExceeded",
+                "Due to limited storage, this meeting could not be updated. Contact your IT admin to resolve this.",
+            ),
+            (
+                "QuotaExceeded",
+                "Due to limited storage, this meeting could not be updated. Contact your IT admin to resolve this.",
+            ),
+            (
+                "ApplicationThrottled",
+                "This request couldn't be completed due to a temporary system overload. Please try again.",
+            ),
+        ];
+        assert_eq!(map.len(), 37);
+        for (code, words) in map {
+            assert_eq!(teams_error_words(code).as_deref(), Some(words), "{code}");
+        }
+        assert_eq!(teams_error_words("ErrorAccessDenied"), None);
+        assert_eq!(teams_error_words(""), None);
+        // Teams' dialog titles: the quota codes and the overload only.
+        for code in ["ErrorQuotaExceeded", "QuotaExceeded"] {
+            assert_eq!(teams_error_title(code).as_deref(), Some("Limited storage"));
+        }
+        assert_eq!(
+            teams_error_title("ApplicationThrottled").as_deref(),
+            Some("System overload")
+        );
+        assert_eq!(teams_error_title("ErrorItemNotFound"), None);
     }
 
     fn refused_http(status: u16, body: &str) -> anyhow::Error {
