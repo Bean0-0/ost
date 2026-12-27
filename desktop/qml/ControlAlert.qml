@@ -85,8 +85,9 @@ Item {
         property string label
         property bool primary: false
         signal clicked()
+        readonly property string brand: cbHover.hovered ? "#4F52B2" : "#5B5FC7"
         width: 124; height: 23.33; radius: 4
-        color: primary ? (cbHover.hovered ? theme.pick("#4F52B2", "#4F52B2", "#1AEBFF") : theme.pick("#5B5FC7", "#5B5FC7", "#1AEBFF"))
+        color: primary ? theme.pick(cb.brand, cb.brand, "#1AEBFF")
                        : (cbHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.pick("#FFFFFF", "#292929", "#000000"))
         border.width: primary ? 0 : 0.67
         border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
@@ -95,7 +96,7 @@ Item {
             textFormat: Text.PlainText
             text: cb.label
             font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-            color: cb.primary ? "#FFFFFF" : theme.text
+            color: theme.onFill(cb, cb.primary ? "#FFFFFF" : theme.text)
         }
         HoverHandler { id: cbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: cb.clicked() }
