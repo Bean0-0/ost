@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-26T12:49:00Z'
-updated_date: '2026-12-27T03:57:00Z'
+updated_date: '2026-12-27T06:07:00Z'
 labels:
   - calendar
   - reliability
@@ -52,4 +52,6 @@ Runs: #1080's CI green at 97c579a47; coverage run 52037201689 passed; on a cloud
 
 Still open, for the live check s1213j (booked 2026-12-27 11:05 UTC): a Teams meeting made already whose body OST changes through the made-before path (a second Save of the same form, Outlook's UpdateCalendarEvent) must keep Teams' join block, read at the organizer and at the guest, with Teams' own edit of the same kind of meeting as the comparison. The task stays In Progress until that has run.
 Known open cell (named in #1080's text): an update with no clear answer, then the first values put back: body and repeat aren't sent though the meeting may have the failed Save's. The next calendar PR closes it.
+
+The known open cell is closed by #1116 (on main as 229a2dd2a, 2026-12-27): an update with no clear answer is marked so, and the next Save sends body and repeat when they differ from any the meeting may have, so A, then B maybe taken, then A again sends A (calendar_transaction_tests an_update_with_no_clear_answer_may_be_taken_and_a_body_put_back_is_sent; tst_meeting_form_transaction_id test_an_update_maybe_taken_is_compared_with_too). #1116 also reads a meeting a recovery found again by its id, not by time (a_meeting_found_once_is_read_again_by_its_id_not_by_time).
 <!-- SECTION:NOTES:END -->
