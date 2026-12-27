@@ -122,6 +122,7 @@ fn main() {
         "qml/RovingColumn.qml",
         "qml/RovingGrid.qml",
         "qml/FocusFollow.qml",
+        "qml/TextLinks.qml",
         "qml/FluentSurface.qml",
         "qml/Emoticon.qml",
         "qml/QuoteCard.qml",
