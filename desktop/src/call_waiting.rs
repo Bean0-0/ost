@@ -3011,12 +3011,13 @@ mod tests {
     // sends), the pre-join's preheated call.
     #[test]
     fn a_consent_change_reaches_its_call_when_another_is_shown() {
-        use super::super::{Preheat, consent_elsewhere};
+        use super::super::{Preheat, PrejoinRequest, consent_elsewhere};
         let _server = teams_cli::test_support::MockServer::start();
         let asks = recording_asks();
         let call = teams_cli::calling::outgoing::test_call::call;
         let own = call().call_tag().to_string();
         let preheat = |call: Option<OutgoingCall>| Preheat {
+            page: PrejoinRequest::default(),
             url: String::new(),
             tag: own.clone(),
             call,

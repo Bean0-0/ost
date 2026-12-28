@@ -1,0 +1,448 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+use super::*;
+
+use super::super::{
+    CallSlot, Preheat, PrejoinRequest, consent_blocks, consent_event, prejoin_needs,
+};
+use serde_json::{Value, json};
+use teams_cli::calling::outgoing::{OutgoingCall, test_call};
+use teams_cli::test_support::MockServer;
+
+const MEETING: &str = "19:meeting_a@thread.v2/0";
+const OTHER: &str = "19:meeting_b@thread.v2/0";
+const ME: &str = "8:orgid:me";
+
+fn page(needed: bool) -> PrejoinConsent {
+    let mut p = PrejoinConsent::opened(7, MEETING);
+    p.noted(7, needed);
+    p
+}
+
+/// Nothing asks until the meeting needs our agreement, and only a Yes stops
+/// it from asking: a No leaves the next press asking again. A recording that
+/// ends before we join frees the switches; one that starts again after a Yes
+/// finds them answered.
+#[test]
+fn the_pre_join_asks_while_the_meeting_needs_it_and_we_havent_agreed() {
+    let mut p = page(false);
+    assert!(!p.asks());
+    p.noted(7, true);
+    assert!(p.asks());
+    assert!(p.answered(MEETING, ME, false));
+    assert!(p.asks(), "a No isn't asked again");
+    p.noted(7, false);
+    assert!(!p.asks(), "asked though the recording ended");
+    p.noted(7, true);
+    assert!(p.answered(MEETING, ME, true));
+    assert!(!p.asks());
+    p.noted(7, false);
+    p.noted(7, true);
+    assert!(!p.asks());
+}
+
+/// What goes with the join: never asked, nothing; an answer as it was given,
+/// also when the recording ended meanwhile, as Teams sends it.
+#[test]
+fn a_join_takes_the_answer_that_was_given() {
+    let needed = |answer| AtJoin {
+        needed: true,
+        answer,
+    };
+    assert_eq!(page(true).at_join(MEETING, ME), needed(None));
+    for agree in [true, false] {
+        let mut p = page(true);
+        assert!(p.answered(MEETING, ME, agree));
+        assert_eq!(p.at_join(MEETING, ME), needed(Some(agree)));
+        assert_eq!(p.at_join(MEETING, ME).agreed(), agree);
+        p.noted(7, false);
+        let free = AtJoin {
+            needed: false,
+            answer: Some(agree),
+        };
+        assert_eq!(p.at_join(MEETING, ME), free);
+    }
+}
+
+/// An answer is its page's, its meeting's and its account's: a page opened
+/// after it (the same meeting's too), a join of another meeting and another
+/// account find none, and the call of an older page says nothing of this
+/// one.
+#[test]
+fn an_answer_goes_to_no_other_page_meeting_or_account() {
+    let mut p = page(true);
+    assert!(p.answered(MEETING, ME, true));
+    assert_eq!(p.at_join(OTHER, ME), AtJoin::default());
+    assert_eq!(p.at_join("", ME), AtJoin::default());
+    let other_account = p.at_join(MEETING, "8:orgid:other");
+    assert_eq!(
+        other_account,
+        AtJoin {
+            needed: true,
+            answer: None
+        }
+    );
+    let mut next = PrejoinConsent::opened(8, MEETING);
+    assert_eq!(next.at_join(MEETING, ME), AtJoin::default());
+    next.noted(7, true);
+    assert!(!next.asks(), "an older page's call speaks for this one");
+    // An answer for another meeting's pre-join, without a meeting (Meet
+    // now) or without an account isn't kept.
+    assert!(!next.answered(OTHER, ME, true));
+    assert!(!next.answered(MEETING, "", true));
+    assert!(!PrejoinConsent::opened(9, "").answered("", ME, true));
+    next.noted(8, true);
+    assert!(next.asks());
+}
+
+/// The answer goes beside the pre-join's others, and without one they are
+/// as they were.
+#[test]
+fn the_answer_goes_beside_the_pre_joins_others() {
+    let others = JoinAnswers {
+        captcha: Some(json!({ "type": "HIP" })),
+        consent: true,
+        recording: None,
+    };
+    let at = |answer| AtJoin {
+        needed: true,
+        answer,
+    };
+    assert_eq!(at(None).with(None), None);
+    assert_eq!(at(None).with(Some(others.clone())), Some(others.clone()));
+    assert_eq!(
+        at(Some(false)).with(None),
+        Some(JoinAnswers {
+            recording: Some(false),
+            ..JoinAnswers::default()
+        })
+    );
+    assert_eq!(
+        at(Some(true)).with(Some(others.clone())),
+        Some(JoinAnswers {
+            recording: Some(true),
+            ..others
+        })
+    );
+}
+
+fn asks() -> Value {
+    json!({ "body": { "meetingDetails": { "recordingConsentDetails": {
+        "explicitRecordingConsentEnabled": true,
+        "consentActivelyRequired": true,
+    } } } })
+}
+
+fn agreed(who: &str) -> Value {
+    json!({ "body": { "participants": { who: { "publishedStates": [
+        { "stateType": "consentToRecording" }
+    ] } } } })
+}
+
+/// Joined with our agreement: the mic chosen in the pre-join stays shut
+/// until the meeting shows the agreement as ours in that very call. Someone
+/// else's isn't ours, another call's update isn't this one's. Then it opens,
+/// and the camera with it.
+#[test]
+fn what_was_chosen_opens_once_the_meeting_shows_our_agreement() {
+    let _server = MockServer::start();
+    let mut call = test_call::call();
+    let (id, tag) = (call.call_id().to_string(), call.call_tag().to_string());
+    call.apply_recording_consent(&asks());
+    let mut slot = Box::<CallSlot>::default();
+    slot.outgoing = Some(call);
+    let mut join = AgreedJoin::new(true, true);
+    let state = |slot: &CallSlot| slot.outgoing.as_ref().unwrap().recording_consent().1;
+    // Not there yet: whatever is shown says nothing of it.
+    assert_eq!(join.step(Some(&id), Consent::Agreed, true), Step::Wait);
+    assert_eq!(join.joined(id.clone(), true), None);
+    // In the lobby no clock runs; in the meeting it starts, once.
+    assert_eq!(join.step(Some(&id), state(&slot), false), Step::Wait);
+    join.with_camera();
+    let clock = join.step(Some(&id), state(&slot), true);
+    assert_eq!(clock, Step::StartClock(join.number));
+    assert_eq!(join.step(Some(&id), state(&slot), true), Step::Wait);
+
+    let someone = agreed("8:orgid:someone-else");
+    assert!(consent_event(&mut slot, Some(tag.clone()), &someone).is_none());
+    let ours = agreed(&test_call::me_mri());
+    assert!(consent_event(&mut slot, Some("0f3a9b2c4d5e".into()), &ours).is_none());
+    assert!(consent_blocks(&slot));
+    assert_eq!(join.step(Some(&id), state(&slot), true), Step::Wait);
+
+    assert!(consent_event(&mut slot, Some(tag), &ours).is_some());
+    assert!(!consent_blocks(&slot));
+    assert_eq!(
+        join.step(Some(&id), state(&slot), true),
+        Step::Open {
+            mic: true,
+            camera: true
+        }
+    );
+}
+
+/// Another call shown meanwhile, or none: nothing opens, though our
+/// agreement counts there. A No is no agreement.
+#[test]
+fn nothing_opens_in_another_call_or_after_a_no() {
+    let waiting = || {
+        let mut join = AgreedJoin::new(true, true);
+        assert_eq!(join.joined("a".into(), true), None);
+        join
+    };
+    let step = |shown, consent| waiting().step(shown, consent, false);
+    assert_eq!(step(Some("b"), Consent::Agreed), Step::Over);
+    assert_eq!(step(None, Consent::Agreed), Step::Over);
+    assert_eq!(step(Some("a"), Consent::Declined), Step::Wait);
+    assert_eq!(step(Some("a"), Consent::None), Step::Wait);
+    // Chosen off stays off, and so does a mic whose audio was turned off
+    // meanwhile; the camera isn't the mic's.
+    let mut without = AgreedJoin::new(true, true);
+    without.with_camera();
+    without.without_mic();
+    for (mut quiet, camera) in [(AgreedJoin::new(true, false), false), (without, true)] {
+        assert_eq!(quiet.joined("a".into(), true), None);
+        assert!(!quiet.mic());
+        assert_eq!(
+            quiet.step(Some("a"), Consent::Agreed, true),
+            Step::Open { mic: false, camera }
+        );
+    }
+    // Each has its own clock.
+    let (one, two) = (waiting(), waiting());
+    assert!(one.is(one.number) && !one.is(two.number));
+}
+
+/// We agreed, the recording ended before Join now and none runs now: the
+/// join started as it was chosen, so its camera needn't wait. One that
+/// started again on the way waits as any other.
+#[test]
+fn a_join_that_needs_no_agreement_doesnt_wait() {
+    let mut join = AgreedJoin::new(false, true);
+    join.with_camera();
+    assert_eq!(
+        join.joined("a".into(), false),
+        Some(Step::Open {
+            mic: false,
+            camera: true
+        })
+    );
+    let mut join = AgreedJoin::new(false, true);
+    assert_eq!(join.joined("a".into(), true), None);
+    assert_eq!(join.step(Some("a"), Consent::None, false), Step::Wait);
+    // It needed our agreement as we joined, and the answer to the join no
+    // longer says so: nothing opens before it shows.
+    let mut join = AgreedJoin::new(true, true);
+    assert_eq!(join.joined("a".into(), false), None);
+    assert_eq!(join.step(Some("a"), Consent::None, false), Step::Wait);
+}
+
+/// The pre-join hears of its own call only, once that call is up, and with
+/// the page it belongs to.
+#[test]
+fn the_pre_join_hears_what_its_own_call_needs() {
+    let _server = MockServer::start();
+    let preheat = |call: Option<OutgoingCall>| Preheat {
+        page: PrejoinRequest::default(),
+        url: String::new(),
+        tag: test_call::call().call_tag().to_string(),
+        call,
+        cancel: None,
+        stop: Default::default(),
+        breakout: None,
+        joining: false,
+        early: Vec::new(),
+    };
+    let needs = |slot: &CallSlot, tag: &str| prejoin_needs(slot, tag).map(|(_, needed)| needed);
+    let mut slot = Box::<CallSlot>::default();
+    slot.preheat = Some(preheat(None));
+    let tag = slot.preheat.as_ref().unwrap().tag.clone();
+    assert_eq!(needs(&slot, &tag), None, "its call isn't up yet");
+    slot.preheat = Some(preheat(Some(test_call::call())));
+    assert_eq!(needs(&slot, &tag), Some(false));
+    assert!(super::super::consent_elsewhere(&mut slot, &tag, &asks()));
+    assert_eq!(needs(&slot, &tag), Some(true));
+    assert_eq!(needs(&slot, "0f3a9b2c4d5e"), None, "another call's");
+    let ours = agreed(&test_call::me_mri());
+    assert!(super::super::consent_elsewhere(&mut slot, &tag, &ours));
+    assert_eq!(needs(&slot, &tag), Some(false));
+}
+
+/// The body of `start` in `text`, up to `end`.
+fn body<'a>(text: &'a str, start: &str, end: &str) -> &'a str {
+    let from = text.find(start).unwrap_or_else(|| panic!("no {start}"));
+    let text = &text[from..];
+    &text[..text.find(end).unwrap()]
+}
+
+fn in_order(text: &str, steps: &[&str]) {
+    let mut from = 0;
+    for step in steps {
+        let at = text[from..].find(step);
+        from += at.unwrap_or_else(|| panic!("missing, or too early: {step}")) + step.len();
+    }
+}
+
+/// Both joins of the pre-join, its own call's and a fresh one: what the
+/// pre-join knows is read first, the join starts muted by it, the answer
+/// goes with it, and what waits is told its call last, once the window
+/// shows it. (The Qt side can't run here: its order is read.)
+#[test]
+fn both_joins_start_shut_and_take_the_answer_along() {
+    let calling = include_str!("backend_calling.rs");
+    let end = "\n    }\n";
+    in_order(
+        body(calling, "    pub(super) fn join_meeting_picked(", end),
+        &[
+            "let mut agreement = prejoin_agreement(join_url);",
+            "agreement.needed |= call.recording_consent_required();",
+            "let muted = !mic_chosen || agreement.needed;",
+            "begin_mute_of(flag, muted)",
+            ".begin_agreed_join(agreement, mic_chosen, &mute);",
+            "agreement.with(take_prejoin_answers())",
+            ".join_preheated_as_set(with_audio, answers.as_ref())",
+            "let asks = call.recording_consent_required();",
+            "slot.outgoing = Some(call);",
+            "this.as_mut().show_joined(view, in_lobby);",
+            "this.as_mut().agreed_join_is(id, asks);",
+        ],
+    );
+    in_order(
+        body(calling, "    pub(super) fn start_meeting_join(", end),
+        &[
+            "if prejoin_join != 0 && !JOIN_AS_ATTENDEE.load(",
+            "prejoin_agreement(join_url)",
+            "!mic_chosen || agreement.needed",
+            ".reset_meeting_view(",
+            "let mute = begin_mute(start_muted);",
+            ".begin_agreed_join(agreement, mic_chosen, &mute);",
+            "let answers = agreement.with(answers);",
+            "answers: answers.as_ref(),",
+            "let asks = call.recording_consent_required();",
+            "slot.outgoing = Some(call);",
+            "this.as_mut().show_joined(view, in_lobby);",
+            "this.as_mut().agreed_join_is(shown_id, asks);",
+        ],
+    );
+    let begin = body(calling, "    fn begin_agreed_join(", end);
+    in_order(
+        begin,
+        &["if agreement.needed {", "start_asks(mute);", ".agreed()"],
+    );
+}
+
+/// Any press on the mic or camera, a hold, an answer in the meeting, the
+/// call's end and a locked screen end the wait: nothing opens by itself
+/// after it. The recording's own mute doesn't. The audio turned off ends it
+/// for the mic alone (joined without audio, the camera is still chosen).
+#[test]
+fn whatever_the_person_does_meanwhile_ends_the_wait() {
+    let calling = include_str!("backend_calling.rs");
+    let ends = "self.as_mut().end_agreed_join();";
+    for f in [
+        "    pub fn toggle_mute(",
+        "    pub fn toggle_camera(",
+        "    pub fn toggle_hold(",
+        "    pub fn lobby_mic(",
+        "    pub fn recording_consent(",
+        "    pub(super) fn end_call_ui(",
+        "    pub(super) fn reset_recording_consent(",
+    ] {
+        let f_body = body(calling, f, "\n    }\n");
+        assert_eq!(f_body.matches(ends).count(), 1, "{f}");
+        assert!(
+            !f_body.contains("return") || f_body.find(ends) < f_body.find("return"),
+            "{f}"
+        );
+    }
+    assert!(!body(calling, "    fn mute_to(", "\n    }\n").contains("end_agreed_join"));
+    let no_audio = body(calling, "    pub fn use_no_audio(", "\n    }\n");
+    assert!(no_audio.contains("self.as_mut().agreed_mic_over();"));
+    assert!(!no_audio.contains("end_agreed_join"));
+    let backend = include_str!("backend.rs");
+    in_order(
+        body(backend, "\npub fn machine_lock_changed(", "\n}\n"),
+        &[
+            "this.as_mut().end_agreed_join();",
+            "if this.call_state().to_string() != \"connected\" {",
+        ],
+    );
+    // It opens the way a press does, after the wait is over.
+    in_order(
+        body(calling, "    fn agreed_join_step(", "\n    }\n"),
+        &[
+            "Step::Open { mic, camera } => {",
+            ends,
+            "if mic && calling::call_muted() {",
+            "self.as_mut().toggle_mute();",
+            "if camera && !calling::call_camera_on() {",
+            "self.as_mut().toggle_camera();",
+        ],
+    );
+    // Read again with each change of the consent, and as the lobby lets us
+    // in.
+    let shows = body(
+        calling,
+        "    pub(super) fn show_recording_consent(",
+        "\n    }\n",
+    );
+    assert!(
+        shows
+            .trim_end()
+            .ends_with("self.as_mut().open_as_agreed();")
+    );
+    in_order(
+        &backend[backend.find("\nasync fn on_call_event(").unwrap()..],
+        &[
+            "calling::set_call_state(QString::from(\"connected\"));",
+            "this.as_mut().open_as_agreed();",
+        ],
+    );
+}
+
+/// The pre-join is told by its call as it comes up and at each change of it,
+/// an update that comes late too; a page starts with nothing asked and
+/// nothing answered, and a closed one keeps nothing.
+#[test]
+fn the_pre_join_is_told_as_its_call_changes() {
+    let backend = include_str!("backend.rs");
+    in_order(
+        body(backend, "\nasync fn preheat_for_prejoin(", "\n}\n"),
+        &[
+            "placed_consent(&mut call, &v);",
+            "p.call = Some(call);",
+            "tell_prejoin_consent(&qt, &slot, &tag);",
+        ],
+    );
+    let event = body(backend, "\nasync fn on_call_event(", "\n}\n");
+    in_order(
+        event,
+        &[
+            "tagged_call_logic::late_consent(&mut slot, tag, json)",
+            "tell_prejoin_consent(qt, &slot, tag);",
+            "return;",
+            "&& consent_elsewhere(",
+            "tell_prejoin_consent(qt, &slot, tag);",
+        ],
+    );
+    let calling = include_str!("backend_calling.rs");
+    in_order(
+        body(calling, "    pub fn check_prejoin_phone(", "\n    }\n"),
+        &[
+            "clear_prejoin_answers();",
+            "prejoin_consent::open(request.id(), &calling_logic::lobby_key(&url));",
+            "calling::set_prejoin_recording_asks(false);",
+            "preheat_for_prejoin(",
+        ],
+    );
+    in_order(
+        body(calling, "    pub fn cancel_prejoin(", "\n    }\n"),
+        &[
+            "clear_prejoin_answers();",
+            "calling::set_prejoin_recording_asks(false);",
+        ],
+    );
+    let clear = body(backend, "\npub(crate) fn clear_prejoin_answers(", "\n}\n");
+    assert!(clear.contains("prejoin_consent::close();"));
+}
