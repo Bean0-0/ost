@@ -15,6 +15,7 @@ import "message_group.mjs" as MessageGroup
 import "audio_dropin.mjs" as AudioDropIn
 import "returned_files.mjs" as ReturnedFiles
 import "box_card.mjs" as BoxCard
+import "draft_keys.mjs" as DraftKeys
 import "chat_session.mjs" as ChatSession
 
 // The open chat: header with tabs and actions, message list, compose box.
@@ -73,6 +74,15 @@ Rectangle {
     /// A chat in its own window (the chat menu's Open in new window): no
     /// tab row, and the compose sends to this chat rather than the open one.
     property bool popout: false
+    /// The chat's own window (ChatWindow): its box keeps a draft of its own
+    /// beside the main window's for the chat, so one unsent message lives
+    /// in one box (TASK-1112; Teams shows it in both). Any other view of a
+    /// chat (a call's chat pane, the Chat app's window) has the chat's.
+    property bool ownDraft: false
+    /// Whether this box keeps its draft whole: with its quote, delivery
+    /// option and schedule, at a quit and at a refused sign-in too. (Not
+    /// the other views, which show the main window's.)
+    readonly property bool keepsDraft: !popout || ownDraft
     /// A pop-out that keeps the tabs row (Teams' Chat app window).
     property bool windowTabs: false
     /// The chat menu's Manage apps: the chat's apps in place of its
@@ -1198,7 +1208,7 @@ Rectangle {
             // A change not saved yet (in its first second) is kept: a
             // schedule set just before the quit isn't lost (TASK-0997).
             // (After a sign-out nothing is written: the drafts are sealed.)
-            if (draftSave.running) { draftSave.stop(); if (root.draftChat && !root.popout) root.saveDraft(root.draftChat) }
+            if (draftSave.running) { draftSave.stop(); if (root.draftChat && root.keepsDraft) root.saveDraft(root.draftChat) }
             clips.discardAll(root.sendAfterClip ? compose : null)
             firstClip.discardAll()
         }
@@ -1602,10 +1612,12 @@ Rectangle {
             // (Taken here: else it goes to that chat's kept draft, and its
             // files are kept for the box that shows the chat next. Its clip
             // goes back in the box when the box has none; else its
-            // recording is kept in Downloads. A window's box takes it when
-            // the main window isn't showing that chat; one box only.)
+            // recording is kept in Downloads. The chat's own window has
+            // its own back, by its draft's key; another view of the chat
+            // takes one when the main window isn't showing it. One box
+            // only.)
             if (chatId !== root.draftChat) return
-            if (root.popout && root.chats.currentChatId === chatId) return
+            if (!root.keepsDraft && root.chats.currentChatId === chatId) return
             const d = JSON.parse(draftJson)
             const clipBack = !root.popout && !!d.clip && !compose.videoClip
             if (!root.chats.takeReturned(chatId, clipBack)) return
@@ -1884,9 +1896,7 @@ Rectangle {
         compose.storageFull = false
         // A pasted file link's card and its access banner stay with the
         // chat the link was pasted in.
-        if (linkedFiles.length) cloudAttach.pending = cloudAttach.pending.filter(c => !c.linked)
-        if (accessKey) compose.bannerText = ""
-        linkedFiles = []; accessKey = ""
+        root.dropLinks()
         requestPreview = false
         requestBusy = false
         meetingsOpen = false
@@ -1910,8 +1920,22 @@ Rectangle {
         selecting = false; selectedIds = []
         copilotAsk = null
         editingId = ""
+        root.leaveDraftBox()
         // A thread view keeps its reply's draft as Teams does (its post's
         // reply chain, "{channel};messageid={post}"), roamed with it.
+        // (A thread view's chatId is its thread's key already: threadRoot,
+        // bound to the same root, may not have followed it yet, and taken
+        // from it a pane opening another thread showed and kept the last
+        // one's reply there, 0.6.0 and 0.6.1.)
+        root.enterDraftBox(!chatId || String(chatId).indexOf(";messageid=") >= 0 || !root.threadRoot ? root.boxKey(chatId) : root.threadChannel + ";messageid=" + root.threadRoot)
+        if (root.detailsPaneOpen) root.loadDetailsShared()
+        if (root.perfOn) Backends.core.perfMark("qml: Conversation's onChatIdChanged", Date.now() - perfT, 0)
+    }
+    /// The key of `chat`'s draft in this box.
+    function boxKey(chat) { return root.ownDraft && chat ? DraftKeys.windowKey(chat) : chat }
+    /// The box leaves its chat (draftChat): what it holds is saved and kept
+    /// for it, and the box takes nothing along.
+    function leaveDraftBox() {
         // A new chat's first message still waiting for its clip stays with
         // its chat: the clip is held for it (sent there once stored, its
         // text with it), never sent from this chat's box (TASK-0953). Any
@@ -1927,10 +1951,11 @@ Rectangle {
         // files and no text (no draft to take it) came back without it, and
         // Send sent the files at once (0.6.2 to 0.6.7, TASK-0978).
         const leftOptions = draftChat ? BoxCard.leaveOptions(compose, root.quoting) : null
-        // Whether a draft of the chat took them just above (a pop-out's
-        // keepOptions stores none): only then is its draft right about them
-        // when the box comes back (Codex on #1010).
-        const optionsInDraft = !!draftChat && !root.popout && Backends.chat.draftJson(draftChat) !== ""
+        // Whether a draft of the chat took them just above (keepOptions
+        // stores none for a view that shows the main window's draft): only
+        // then is its draft right about them when the box comes back (Codex
+        // on #1010).
+        const optionsInDraft = !!draftChat && root.keepsDraft && Backends.chat.draftJson(draftChat) !== ""
         root.quoting = null; compose.importance = ""; compose.scheduleAt = 0; root.sendOptionsFromDraft = false
         // A channel post's composer (its subject, headline, banner, reply
         // setting) is its channel's too, kept with its draft just above,
@@ -1938,18 +1963,61 @@ Rectangle {
         // chat's composer starts empty and closed.
         compose.resetPost(); root.posting = false
         if (draftChat) root.leaveBox(draftChat, leftOptions, optionsInDraft)
-        // (A thread view's chatId is its thread's key already: threadRoot,
-        // bound to the same root, may not have followed it yet, and taken
-        // from it a pane opening another thread showed and kept the last
-        // one's reply there, 0.6.0 and 0.6.1.)
-        draftChat = !chatId || String(chatId).indexOf(";messageid=") >= 0 || !root.threadRoot ? chatId : root.threadChannel + ";messageid=" + root.threadRoot
+    }
+    /// The box on the draft `key`'s chat: its draft and what was kept for it.
+    function enterDraftBox(key) {
+        draftChat = key
         root.arriveBox(draftChat, root.loadDraft())
         // Back in it before then: that message back in its box.
         const heldMessage = firstClip.arriving(draftChat)
         if (heldMessage) root.restoreFirstMessage(heldMessage)
         root.takeApart()
-        if (root.detailsPaneOpen) root.loadDetailsShared()
-        if (root.perfOn) Backends.core.perfMark("qml: Conversation's onChatIdChanged", Date.now() - perfT, 0)
+    }
+    // The chat's own window opens or closes: its message goes from one of
+    // the chat's two boxes to the other (WindowBoxes, TASK-1112). A box is
+    // told by its draft's key; the main window's keeps, as for a chat you
+    // left, those of chats not shown, and a closed window's.
+    /// Whether what `key`'s box holds can go to the other box whole: a
+    /// recorded clip and a Loop component stay in the box they are in.
+    function boxMoves(key) {
+        return !firstClip.heldFor(key) && !(root.draftChat === key && (compose.videoClip || compose.loop || root.sendAfterClip))
+    }
+    /// Whether `key`'s box holds nothing.
+    function boxIsFree(key) {
+        if (root.draftChat === key && !(root.boxFree() && !root.quoting)) return false
+        return !firstClip.heldFor(key) && !keptBoxes.boxes[key] && !(cloudAttach.kept[key] || []).length
+    }
+    /// What `key`'s box holds besides its draft, taken out: null for
+    /// nothing. Its draft is saved first and stays. (A box that shows it is
+    /// to be entered again: boxIn.)
+    function boxOut(key) {
+        if (root.draftChat === key) {
+            root.dropLinks()
+            root.leaveDraftBox()
+        }
+        const kept = keptBoxes.take(key)
+        const cloud = cloudAttach.give(key)
+        return kept ? Object.assign(kept, { cloud: cloud }) : null
+    }
+    /// What another window's box held besides its draft (`box`, its
+    /// boxOut's; null for nothing) into `key`'s box: with its draft now if
+    /// it's shown here, else kept for it.
+    function boxIn(key, box) {
+        if (box) {
+            cloudAttach.keepFor(key, box.cloud || [])
+            keptBoxes.keep(key, box)
+        }
+        if (root.draftChat === key) root.enterDraftBox(key)
+    }
+    /// The window goes, and no draft holds a Loop component: its link is in
+    /// the text then (as in a message that couldn't go).
+    function loopAsLink() { compose.loopAsLink() }
+    /// A pasted file link's card and its access banner go: the card is made
+    /// again where the text is.
+    function dropLinks() {
+        if (linkedFiles.length) cloudAttach.pending = cloudAttach.pending.filter(c => !c.linked)
+        if (accessKey) compose.bannerText = ""
+        linkedFiles = []; accessKey = ""
     }
     // The chat's kept draft into the box, and another device's different
     // one (Teams' roamed-draft conflict) onto its banner. Whether the chat
@@ -2059,15 +2127,15 @@ Rectangle {
     // this account's. Saved now, whole, as leaving its chat saves it (its
     // draft and options), before the boxes that keep theirs beside a draft
     // (draftsDue, next), and its leaving once sealed writes nothing. A
-    // chat's own window saves a save on its way.
+    // view with the main window's draft saves a save on its way.
     Connections {
         target: Backends.chat
         function onBoxesSaveDue() {
             const due = draftSave.running
             draftSave.stop()
-            if (!root.draftChat || (root.popout && !due)) return
+            if (!root.draftChat || (!root.keepsDraft && !due)) return
             root.saveDraft(root.draftChat)
-            if (!root.popout) composeSend.keepOptions(root.draftChat, root.composeState())
+            if (root.keepsDraft) composeSend.keepOptions(root.draftChat, root.composeState())
         }
     }
     /// Your own notes chat: Teams drops the call and people buttons and
@@ -7715,6 +7783,8 @@ Rectangle {
         // it (TASK-1014).
         const back = chat ? root.chats.takeReturnedFiles(chat) : ""
         if (back) root.addReturnedFiles(JSON.parse(back))
+        // (Taken for it as its message moved here: WindowBoxes.)
+        if (k && k.returned && k.returned.length) root.addReturnedFiles(k.returned)
     }
     /// A message's files that didn't go, back in the box after what it
     /// holds (TASK-1014): those uploaded already go as their records on the
@@ -8051,7 +8121,7 @@ Rectangle {
     function composeState() {
         const c = compose.videoClip
         return {
-            popout: root.popout, chatId: root.chatId,
+            popout: root.popout, chatId: root.chatId, ownKey: root.ownDraft ? root.draftChat : "",
             hasFiles: root.hasFiles, fileLines: root.hasFiles ? root.fileLines() : "",
             text: root.plainText(), formatted: compose.formattedText(),
             media: compose.mediaInUse(), picturesLost: compose.picturesLost(), loop: !!compose.loop, loopJson: compose.loopForSend(),
@@ -8107,8 +8177,8 @@ Rectangle {
         // Its quote, delivery option and schedule in its chat's draft too
         // (saved first), or the box says the schedule stays only while the
         // chat is open (TASK-0978).
-        if (!root.popout && root.draftChat) root.saveDraft(root.draftChat)
-        const lost = root.popout ? "" : composeSend.keepOptions(root.draftChat, root.composeState())
+        if (root.keepsDraft && root.draftChat) root.saveDraft(root.draftChat)
+        const lost = !root.keepsDraft ? "" : composeSend.keepOptions(root.draftChat, root.composeState())
         compose.showBanner(lost ? refused + " " + lost : refused, false, lost ? 6000 : 3000, false)
     }
     /// The box's message went (`path`, ComposeSend.plan's): the box is
@@ -8127,6 +8197,9 @@ Rectangle {
         // (it sends it since 0.6.4): the next goes as usual.
         compose.importance = ""
         compose.scheduleAt = 0
+        // (The main window's draft goes as its message does. This one's
+        // goes now, not with the next save: sent, it is in no box.)
+        if (root.ownDraft && root.draftChat) { draftSave.stop(); root.saveDraft(root.draftChat) }
         if (root.popout) return
         // Teams' tracked action: a message sent in a threads channel's main
         // view (it ends the threads-layout banner).
