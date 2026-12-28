@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-27T03:09:00Z'
-updated_date: '2026-12-28T10:40:00Z'
+updated_date: '2026-12-28T10:56:00Z'
 labels:
   - calling
   - feature
@@ -77,4 +77,8 @@ Open: the look at Teams' pre-join and OST's side by side on a meeting that needs
 Two cases decided:
 - Agreement was needed at Join now, and the recording ends before the meeting shows ours: the mic and camera stay off after the 10 seconds, though nobody needs the agreement any more. In doubt they stay off; the next press opens them without a question.
 - A Yes in the pre-join, then the recording ends and a new one starts before Join now: OST doesn't ask again and sends that Yes with the join, as Teams' code reads (26334: the answer stays with the pre-join's call). Read, not measured: it is on the list for the live look.
+
+While the mic agreed to waits:
+- Every mute ends its wait and leaves the call muted: the window's button and the key (a press turns over what the screen shows), the lobby's switch, a headset's button, switch or gain, a room's remote, the phone that takes the audio, and the meeting's mute. Only an unmute goes towards open. A camera chosen still waits.
+- The meeting's mute reads the same whoever caused it: the roster has the mute and its version, not who muted. So the mic opens by itself only in a meeting that hasn't muted us, and never asks it to lift its mute; otherwise it takes one press, without a new question. Whether a meeting mutes a joiner whose agreement came with the join is on the list for the live look.
 <!-- SECTION:NOTES:END -->
