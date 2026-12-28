@@ -15,7 +15,8 @@ export const dialogs = [
     "editSeriesDialog", "rsvpDialog", "rsvpPop", "discardDialog",
     // (Files of their own.)
     "meetingTabDialog", "meetingTabAbout", "newCategoryDialog",
-    "emailReminderDialog", "uploadTo"
+    "emailReminderDialog", "uploadTo",
+    "meetingOptions"
 ];
 
 /// Dialogs with a test file of their own, which goes round their stops and
@@ -36,6 +37,8 @@ export const pressedElsewhere = [
     { dialog: "rsvpPop", name: "^Notify organizer$", test: "tst_rsvp_keys.qml test_space_switches_notify_and_the_box_goes_with_it" },
     { dialog: "newCategoryDialog", name: "^Favoriting", test: "tst_meeting_form_dialogs.qml test_new_category_star_and_colours_by_keyboard" },
     { dialog: "emailReminderDialog", name: "^Select a time$", test: "tst_outlook_email_reminder_keys.qml test_custom_time" },
+    { dialog: "meetingOptions", name: "^Who can bypass the lobby\\?$", test: "tst_meeting_options_keys.qml test_a_list" },
+    { dialog: "meetingOptions", name: "^Search for participants$", test: "tst_meeting_options_keys.qml test_the_people_picker" },
     { dialog: "uploadTo", name: "^OST-TEST folder", test: "tst_outlook_dialogs_keys.qml test_folders_by_keyboard" }
 ];
 
@@ -48,7 +51,9 @@ export const groups = [
     { dialog: "recDialog", name: "the day choices of a month or year (RepeatChoiceList)" },
     { dialog: "newCategoryDialog", name: "the colours (OutlookNewCategory's swatches)" },
     { dialog: "emailReminderDialog", name: "the reminders (cell_rows.mjs)", roving: true },
-    { dialog: "uploadTo", name: "the folders (ListView)", roving: true }
+    { dialog: "uploadTo", name: "the folders (ListView)", roving: true },
+    { dialog: "meetingOptions", name: "the people picked (MeetingPeoplePicker's tags)", roving: true },
+    { dialog: "meetingOptions", name: "a setting's choices (ChoiceRow)" }
 ];
 
 /// The danger buttons, by dialog: never the first focus unless Teams
@@ -64,7 +69,7 @@ export const danger = [
 /// Dialogs of the form in files of their own, still without their stops,
 /// and the task each comes with.
 export const nextPr = {
-    meetingOptions: "TASK-0857.04", oneDrivePicker: "TASK-0857.05"
+    oneDrivePicker: "TASK-0857.05"
 };
 
 /// Popups that aren't dialogs, with the reason.

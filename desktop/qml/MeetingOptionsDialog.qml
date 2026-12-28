@@ -359,21 +359,13 @@ Popup {
         Accessible.role: Accessible.StaticText
         Accessible.name: text
     }
-    Rectangle {
+    KeyStop {
         id: hcFill1
+        th: root.th; label: qsTr("Close")
+        onClicked: root.tryClose()
         x: root.width - 24 - 20.8; y: 28.9; width: 20.8; height: 20.8; radius: 4
-        color: closeH.hovered ? root.th.menuHover : "transparent"
+        color: hovered ? root.th.menuHover : "transparent"
         FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
-        HoverHandler { id: closeH; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: root.tryClose() }
-        activeFocusOnTab: true
-        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.tryClose() }
-        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.tryClose() }
-        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.tryClose() }
-        FocusOutline {}
-        Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Close")
-        Accessible.onPressAction: root.tryClose()
     }
 
     // The tab list.
@@ -437,23 +429,15 @@ Popup {
             Text { text: qsTr("Unlock all meeting options"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
             Text { text: qsTr("Upgrade your Microsoft 365 plan to access"); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
         }
-        Rectangle {
+        KeyStop {
             id: upgradeButton
+            th: root.th; label: qsTr("Upgrade")
+            onClicked: root.upgrade()
             anchors.right: parent.right; anchors.rightMargin: 27; anchors.verticalCenter: parent.verticalCenter
             width: upLabel.implicitWidth + 18; height: 24; radius: 4
-            color: upH.hovered ? root.th.rowHover : root.th.surface
+            color: hovered ? root.th.rowHover : root.th.surface
             border.color: root.th.brand; border.width: 1
             Text { id: upLabel; anchors.centerIn: parent; text: qsTr("Upgrade"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(upgradeButton, root.th.text) }
-            HoverHandler { id: upH; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.upgrade() }
-            activeFocusOnTab: true
-            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.upgrade() }
-            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.upgrade() }
-            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.upgrade() }
-            FocusOutline {}
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Upgrade")
-            Accessible.onPressAction: root.upgrade()
         }
     }
     // The sections.
@@ -580,7 +564,7 @@ Popup {
                                     LabelButton {
                                         visible: root.freePlan && !!field.opt.isPremium && !!field.opt.isDisabled
                                         glyph: "premium-24-filled"; regular: "premium-16"; tip: qsTr("Upgrade to access"); label: field.modelData.label
-                                        onActivated: root.upgrade()
+                                        onClicked: root.upgrade()
                                     }
                                     LabelButton { id: infoBtn; visible: parent.valueInfo !== ""; glyph: "info-16"; regular: "info-16-regular"; tip: parent.valueInfo; label: field.modelData.label }
                                 }
@@ -852,40 +836,32 @@ Popup {
                                 }
                             }
                             // Fluent's switch, 40 x 20, on the label's row.
-                            Rectangle {
+                            KeyStop {
                                 id: sw
+                                th: root.th; label: field.modelData.label; enabledState: usable
+                                onClicked: toggle()
                                 visible: field.isSwitch
                                 readonly property bool on: field.modelData.kind === "audio" || field.modelData.kind === "video"
                                     ? root.bitOn(field.modelData.kind) : root.value(field.modelData.name) === true
                                 readonly property bool usable: !field.locked
                                 x: parent.width - 40 - 10; y: 0
                                 width: 40; height: 20; radius: 10
-                                color: !on ? "transparent" : !usable ? root.th.bgDisabled : swH.hovered ? root.th.brandHover : root.th.checkedFill
+                                color: !on ? "transparent" : !usable ? root.th.bgDisabled : hovered ? root.th.brandHover : root.th.checkedFill
                                 border.width: on ? 0 : 1
-                                border.color: !usable ? root.th.pick("#E0E0E0", "#424242", "#FFFFFF") : swH.hovered ? root.th.text : root.th.textSecondary
+                                border.color: !usable ? root.th.pick("#E0E0E0", "#424242", "#FFFFFF") : hovered ? root.th.text : root.th.textSecondary
                                 Rectangle {
                                     width: 14; height: 14; radius: 7
                                     anchors.verticalCenter: parent.verticalCenter
                                     x: sw.on ? parent.width - width - 3 : 3
-                                    color: sw.on ? (sw.usable ? root.th.hc("white", "#000000") : root.th.disabled) : (!sw.usable ? root.th.disabled : swH.hovered ? root.th.text : root.th.textSecondary)
+                                    color: sw.on ? (sw.usable ? root.th.hc("white", "#000000") : root.th.disabled) : (!sw.usable ? root.th.disabled : sw.hovered ? root.th.text : root.th.textSecondary)
                                 }
-                                HoverHandler { id: swH; cursorShape: sw.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
                                 function toggle() {
                                     if (!sw.usable) return
                                     if (field.modelData.kind === "audio" || field.modelData.kind === "video") root.setBit(field.modelData.kind, !sw.on)
                                     else root.change(field.modelData.name, !sw.on)
                                 }
-                                TapHandler { enabled: sw.usable; onTapped: sw.toggle() }
-                                // (Locked while it has the focus, it keeps it.)
-                                activeFocusOnTab: usable || activeFocus
-                                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) sw.toggle() }
-                                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) sw.toggle() }
-                                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) sw.toggle() }
-                                FocusOutline { radius: 12; anchors.margins: -2 }
-                                Accessible.onPressAction: sw.toggle()
                                 Accessible.onToggleAction: sw.toggle()
                                 Accessible.role: Accessible.CheckBox
-                                Accessible.name: field.modelData.label
                                 Accessible.checked: on
                             }
                         }
@@ -898,28 +874,19 @@ Popup {
     FocusFollow { view: flick }
 
     // Apply.
-    Rectangle {
+    KeyStop {
         id: hcFill2
+        th: root.th; label: qsTr("Apply"); enabledState: root.dirty
+        onClicked: root.tryApply()
         x: root.width - 24 - width; y: 497.4
         width: 71; height: 31.3; radius: 4
-        color: !root.dirty ? root.th.bgDisabled : applyH.hovered ? root.th.brandHover : root.th.brandFill
+        color: !root.dirty ? root.th.bgDisabled : hovered ? root.th.brandHover : root.th.brandFill
         Text {
             anchors.centerIn: parent
             text: qsTr("Apply")
             font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: root.th.onFill(hcFill2, root.dirty ? root.th.textOnBrand : root.th.disabled)
         }
-        HoverHandler { id: applyH; enabled: root.dirty; cursorShape: Qt.PointingHandCursor }
-        TapHandler { enabled: root.dirty; onTapped: root.tryApply() }
-        // (Off again once it's applied, it keeps the focus.)
-        activeFocusOnTab: root.dirty || activeFocus
-        Keys.onReturnPressed: e => { if (KeyPress.acts(e, root.dirty)) root.tryApply() }
-        Keys.onEnterPressed: e => { if (KeyPress.acts(e, root.dirty)) root.tryApply() }
-        Keys.onSpacePressed: e => { if (KeyPress.acts(e, root.dirty)) root.tryApply() }
-        FocusOutline { over: hcFill2 }
-        Accessible.onPressAction: if (root.dirty) root.tryApply()
-        Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Apply")
     }
 
     // Teams' "Unsaved changes" (Close or Escape with changes not
@@ -957,40 +924,23 @@ Popup {
             Row {
                 anchors.right: parent.right
                 spacing: 8
-                Rectangle {
+                KeyStop {
                     id: hcFill3
+                    th: root.th; label: qsTr("Continue editing")
+                    onClicked: unsaved.close()
                     width: contLabel.implicitWidth + 24; height: 31.3; radius: 4
-                    color: contH.hovered ? root.th.brandHover : root.th.brandFill
+                    color: hovered ? root.th.brandHover : root.th.brandFill
                     Text { id: contLabel; anchors.centerIn: parent; text: qsTr("Continue editing"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.th.textOnBrand) }
-                    HoverHandler { id: contH; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: unsaved.close() }
                     focus: true
-                    activeFocusOnTab: true
-                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) unsaved.close() }
-                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) unsaved.close() }
-                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) unsaved.close() }
-                    FocusOutline { over: hcFill3 }
-                    Accessible.onPressAction: unsaved.close()
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Continue editing")
                 }
-                Rectangle {
+                KeyStop {
                     id: hcFill4
+                    th: root.th; label: qsTr("Discard")
+                    onClicked: { unsaved.close(); root.changes = ({}); root.close() }
                     width: Math.max(96, discLabel.implicitWidth + 24); height: 31.3; radius: 4
-                    color: discH.hovered ? root.th.menuHover : root.th.surface
+                    color: hovered ? root.th.menuHover : root.th.surface
                     border.color: root.th.stroke; border.width: 0.67
                     Text { id: discLabel; anchors.centerIn: parent; text: qsTr("Discard"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill4, root.th.text) }
-                    HoverHandler { id: discH; cursorShape: Qt.PointingHandCursor }
-                    function discard() { unsaved.close(); root.changes = ({}); root.close() }
-                    TapHandler { onTapped: hcFill4.discard() }
-                    activeFocusOnTab: true
-                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) hcFill4.discard() }
-                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) hcFill4.discard() }
-                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) hcFill4.discard() }
-                    FocusOutline { over: hcFill4 }
-                    Accessible.onPressAction: hcFill4.discard()
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Discard")
                 }
             }
         }
@@ -1098,14 +1048,14 @@ Popup {
         HoverHandler { id: lbH }
         // (The lock and the info only have their tip, on the keyboard too.)
         ArrowTip { visible: lbH.hovered || lb.activeFocus; tipText: lb.tip }
-        signal activated()
-        TapHandler { onTapped: lb.activated() }
+        signal clicked()
+        TapHandler { onTapped: lb.clicked() }
         activeFocusOnTab: true
-        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) lb.activated() }
-        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) lb.activated() }
-        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) lb.activated() }
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) lb.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) lb.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) lb.clicked() }
         FocusOutline {}
-        Accessible.onPressAction: lb.activated()
+        Accessible.onPressAction: lb.clicked()
         Accessible.role: Accessible.Button
         Accessible.name: lb.label + " " + lb.tip
     }

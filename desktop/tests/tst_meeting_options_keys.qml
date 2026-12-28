@@ -254,7 +254,8 @@ Item {
             tabTo("Enable green room")
             keyClick(Qt.Key_Tab)
             on("Apply", "a stop once something changed")
-            ringSeenOn(focused().color)
+            // (Its ring is around it, on the dialog.)
+            ringSeenOn(theme.surface)
             keyClick(Qt.Key_Return)
             compare(top.applied, [{ AllowPstnUsersToBypassLobby: true }])
             on("Apply", "off again, it keeps the focus")
@@ -397,10 +398,12 @@ Item {
             tabTo("People dialing in can bypass the lobby")
             keyClick(Qt.Key_Space)
             tabTo("Apply")
-            ringSeenOn(focused().color)
+            // (Its ring is around it, on the dialog.)
+            ringSeenOn(theme.surface)
             keyClick(Qt.Key_Escape)
             on("Continue editing")
-            ringSeenOn(focused().color)
+            // (Its ring is around it, on the dialog.)
+            ringSeenOn(theme.surface)
         }
     }
 }

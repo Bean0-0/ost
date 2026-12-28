@@ -73,7 +73,18 @@ Item {
             meetingTabAbout: () => { const a = form.dialogForTest("meetingTabAbout"); a.tab = tab; a.open() },
             newCategoryDialog: () => form.dialogForTest("newCategoryDialog").openNew(),
             emailReminderDialog: () => form.dialogForTest("emailReminderDialog").openFor([{ id: "r", offset: 15, message: "", sendOption: "User" }]),
-            uploadTo: () => form.dialogForTest("uploadTo").openFor("/nowhere/OST-TEST.txt")
+            uploadTo: () => form.dialogForTest("uploadTo").openFor("/nowhere/OST-TEST.txt"),
+            meetingOptions: () => {
+                const d = form.dialogForTest("meetingOptions"), o = (name, type, category, value, extra) => Object.assign({ name: name, type: type, category: category, currentValue: value, isDisabled: false }, extra || {})
+                d.people = { translations: {}, invitees: [], people: { "8:a": "Ana" }, organizer: { mri: "8:o", objectId: "o", upn: "o@example.com", tenantId: "t" }, tenantId: "t" }
+                d.options = {
+                    AutoAdmittedUsers: o("AutoAdmittedUsers", "List", "MEETING_ACCESS", "Everyone", { values: ["Everyone", "OrganizerOnly"] }),
+                    AllowPstnUsersToBypassLobby: o("AllowPstnUsersToBypassLobby", "Boolean", "MEETING_ACCESS", false),
+                    CoOrganizers: o("CoOrganizers", "PeopleSelection", "ROLES", undefined, { selectedPeople: [{ mri: "8:a", upn: "ana@example.com", objectId: "a", tenantId: "t" }], maxPeopleSelectionAllowed: 10 }),
+                    ManagedMode: o("ManagedMode", "RadioGroup", "PRODUCTION_TOOLS", "On", { values: ["Off", "On"] })
+                }
+                d.open()
+            }
         })
 
         // A second row for a dialog that shows more in another state: the
@@ -306,7 +317,8 @@ Item {
                 // (A roving group or a list: what it holds, one of them reached.)
                 const roves = p => p.homeEnd !== undefined && p.lastIndex !== undefined || p.atIndex !== undefined && p.cols !== undefined
                     || p.activeFocusOnTab && p.positionViewAtIndex !== undefined || p.keyOf !== undefined && p.rowAt !== undefined
-                const rowOf = it => { for (let p = it.parent; p; p = p.parent) if (roves(p)) return p; return null }
+                // (Not what is a Tab stop by itself among them: the picker's field after its tags.)
+                const rowOf = it => { for (let p = it.activeFocusOnTab ? null : it.parent; p; p = p.parent) if (roves(p)) return p; return null }
                 const lone = all.filter(it => it.Accessible.role !== Accessible.RadioButton && !rowOf(it))
                 const roving = []
                 for (const it of all) if (rowOf(it) && roving.indexOf(rowOf(it)) < 0) roving.push(rowOf(it))

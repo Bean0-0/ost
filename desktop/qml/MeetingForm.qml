@@ -6390,7 +6390,7 @@ Item {
                   audienceDialog: audienceDialog, editSeriesDialog: editSeriesDialog, rsvpDialog: rsvpDialog, rsvpPop: rsvpPop,
                   discardDialog: discardDialog, meetingTabDialog: meetingTabDialog, meetingTabAbout: meetingTabAbout,
                   newCategoryDialog: newCategoryDialog, emailReminderDialog: emailReminderDialog, acceptPop: acceptPop,
-                  editorSettings: editorSettings, uploadTo: uploadTo })[name] || null
+                  editorSettings: editorSettings, uploadTo: uploadTo, meetingOptions: meetingOptions })[name] || null
     }
     readonly property bool rsvpNoteOpen: rsvpDialog.visible
     function closeRsvpNoteForTest() { rsvpDialog.close() }

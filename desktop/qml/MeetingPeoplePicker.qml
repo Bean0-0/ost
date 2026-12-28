@@ -154,6 +154,9 @@ Item {
                     }
                     HoverHandler { id: tagH; enabled: !root.disabled; cursorShape: Qt.PointingHandCursor }
                     TapHandler { enabled: !root.disabled; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.unpick(tag.index) }
+                    // By a key or a screen reader (a click is its TapHandler's).
+                    signal clicked()
+                    onClicked: tag.removed()
                     // (The tags are made anew: on to the field, never to the
                     // next person's Remove.)
                     function removed() {
@@ -169,7 +172,7 @@ Item {
                         anchors.fill: parent; radius: 12
                         color: "transparent"; border.width: 2; border.color: root.th.focusRing(tag)
                     }
-                    Accessible.onPressAction: tag.removed()
+                    Accessible.onPressAction: tag.clicked()
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Remove %1").arg(root.nameOf(modelData))
                 }
