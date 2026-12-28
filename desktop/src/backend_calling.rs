@@ -235,8 +235,9 @@ pub mod qobject {
         /// one on asks first (TASK-1258).
         #[qproperty(bool, prejoin_recording_asks)]
         /// We agreed in the pre-join with the mic on, and the mic waits for
-        /// the meeting to show it: the call is muted meanwhile, and the
-        /// lobby's switch shows the mic as chosen (TASK-1258).
+        /// the meeting to show it, or is about to open: the call is muted
+        /// meanwhile, and the lobby's switch and a headset have the mic as
+        /// chosen (TASK-1258).
         #[qproperty(bool, agreed_mic_waits)]
         /// We agreed in the pre-join, and the call waits for the meeting to
         /// show it (with or without the mic): the lobby's switches stay as
@@ -7415,7 +7416,8 @@ call.mute_flag().as_ref(),
     /// camera, put the call on hold or locked the screen, or the call is
     /// over.
     pub(super) fn end_agreed_join(self: Pin<&mut Self>) {
-        if self.rust().agreed_join.is_some() {
+        // (The mic's own wait lasts until it's open: agreed_mic_tried.)
+        if self.rust().agreed_join.is_some() || calling::agreed_mic_waits() {
             self.wait_as_agreed(None);
         }
     }
@@ -7481,12 +7483,20 @@ call.mute_flag().as_ref(),
             }
             Step::Open { mic, camera } => {
                 tracing::info!(mic, camera, "our agreement from the pre-join counts");
-                // (The lobby's switch stays on while the mic opens.)
-                if mic && calling::call_state().to_string() == "lobby" {
-                    set_lobby_mic_asked(false);
-                }
-                self.as_mut().end_agreed_join();
-                if mic && calling::call_muted() {
+                // The mic's wait lasts until it's open or held back: a
+                // headset that heard "muted" for that moment would have its
+                // gain set to zero and back at once.
+                let opens =
+                    mic && calling::call_muted() && !calling::call_recording_consent_required();
+                self.as_mut().rust_mut().agreed_join = None;
+                calling::set_agreed_waits(false);
+                calling::set_agreed_mic_waits(opens);
+                if opens {
+                    // (The lobby's switch stays on meanwhile, and a press
+                    // there is a mute.)
+                    if calling::call_state().to_string() == "lobby" {
+                        set_lobby_mic_asked(false);
+                    }
                     self.as_mut().mute_to(false, false);
                 }
                 if camera && !calling::call_camera_on() {
@@ -7497,8 +7507,31 @@ call.mute_flag().as_ref(),
         }
     }
 
+    /// The mic agreed to in the pre-join is open, or was held back (by
+    /// `turn` of mute_to): its wait is over.
+    fn agreed_mic_tried(self: Pin<&mut Self>, turn: u64) {
+        // Another join's wait by now.
+        if self.rust().agreed_join.is_some() {
+            return;
+        }
+        // Held back: the lobby's switch goes off with it. (A press since
+        // then says itself what it shows.)
+        if calling::call_muted()
+            && calling::call_state().to_string() == "lobby"
+            && mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst))
+        {
+            set_lobby_mic_asked(true);
+        }
+        calling::set_agreed_mic_waits(false);
+    }
+
     pub fn lobby_mic_on(&self) -> bool {
         self.mic_shown_on("lobby")
+    }
+
+    /// Whether a headset is told that the call in `state` is muted.
+    fn headset_hears_muted(&self, state: &str) -> bool {
+        calling_logic::headset_hears_muted(self.mic_shown_on(state), calling::agreed_mic_waits())
     }
 
     /// Whether the call's screen shows its mic on, in `state`.
@@ -9493,6 +9526,11 @@ call.mute_flag().as_ref(),
         let clicked = WindowCall::shown(self.rust());
         self.as_mut().rust_mut().unmute_pending = None;
         let turn = MUTE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
+        // (Let go with every way out of the work below.)
+        let opens = (!muted && !pressed).then(|| AgreedMicOpens {
+            qt: qt.clone(),
+            turn,
+        });
         runtime().spawn(async move {
             let slot = call_slot().lock().await;
             // Each click's task waits for the slot, and the runtime may hand
@@ -9638,6 +9676,7 @@ call.mute_flag().as_ref(),
                     calling::set_call_muted_shown(muted);
                 }
             });
+            drop(opens);
             drop(slot);
             let mut ask_failed = false;
             if let Some(publish) = publish
@@ -9987,7 +10026,7 @@ call.mute_flag().as_ref(),
             teams_cli::calling::hid_telephony::AppState {
                 hooked,
                 ringing: state == "ringing",
-                muted: !hooked && !self.mic_shown_on(&state),
+                muted: !hooked && self.headset_hears_muted(&state),
                 in_prejoin: prejoin,
                 prejoin_muted,
                 held: !hooked && calling::call_held(),
@@ -10012,7 +10051,7 @@ call.mute_flag().as_ref(),
             state.as_str(),
             "calling" | "connecting" | "connected" | "lobby"
         );
-        let muted = in_call && !self.mic_shown_on(&state);
+        let muted = in_call && self.headset_hears_muted(&state);
         teams_cli::calling::hfp::sync_app_mute(in_call, muted);
     }
 
@@ -13702,6 +13741,22 @@ pub(crate) async fn own_server_mute(
     drop(slot);
     show_meeting_mute(qt, server_muted, generation, key);
     refresh_cannot_unmute_self(qt).await;
+}
+
+/// The mic agreed to in the pre-join on its way open (`turn` of mute_to).
+/// However that ends, its wait is over then, behind what the window is told
+/// of the mic: in between nothing hears of a mute that nobody asked for
+/// (TASK-1258).
+struct AgreedMicOpens {
+    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    turn: u64,
+}
+
+impl Drop for AgreedMicOpens {
+    fn drop(&mut self) {
+        let turn = self.turn;
+        let _ = self.qt.queue(move |this| this.agreed_mic_tried(turn));
+    }
 }
 
 /// The window and the call shown follow the meeting's mute: muted when it

@@ -369,13 +369,21 @@ fn whatever_the_person_does_meanwhile_ends_the_wait() {
             "if this.call_state().to_string() != \"connected\" {",
         ],
     );
-    // It opens the way a press does, after the wait is over.
+    // Also in the moment the mic takes to open.
+    assert!(
+        body(calling, "    pub(super) fn end_agreed_join(", "\n    }\n")
+            .contains("if self.rust().agreed_join.is_some() || calling::agreed_mic_waits() {")
+    );
+    // It opens the way a press does, once: the join waits for nothing more.
     in_order(
         body(calling, "    fn agreed_join_step(", "\n    }\n"),
         &[
             "Step::Open { mic, camera } => {",
-            ends,
-            "if mic && calling::call_muted() {",
+            "mic && calling::call_muted() && !calling::call_recording_consent_required();",
+            "self.as_mut().rust_mut().agreed_join = None;",
+            "calling::set_agreed_waits(false);",
+            "calling::set_agreed_mic_waits(opens);",
+            "if opens {",
             "self.as_mut().mute_to(false, false);",
             "if camera && !calling::call_camera_on() {",
             "self.as_mut().toggle_camera();",
@@ -444,16 +452,64 @@ fn a_press_while_the_mic_waits_mutes() {
     );
 }
 
-/// A headset's button by HID turns over what the headset was told: what the
-/// screen shows. So does a hands-free one's gain.
+/// A headset's button by HID turns over what the headset was told, and so
+/// does a hands-free one's gain: not muted while the agreed mic waits, else
+/// what the screen shows.
 #[test]
-fn a_headset_hears_what_the_screen_shows() {
+fn a_headset_hears_no_mute_while_the_mic_waits() {
     in_order(
         of("    pub fn headset_state("),
         &[
-            "muted: !hooked && !self.mic_shown_on(&state),",
-            "let muted = in_call && !self.mic_shown_on(&state);",
+            "muted: !hooked && self.headset_hears_muted(&state),",
+            "let muted = in_call && self.headset_hears_muted(&state);",
             "sync_app_mute(in_call, muted);",
+        ],
+    );
+    let hears = of("    fn headset_hears_muted(");
+    assert!(
+        hears
+            .contains("headset_hears_muted(self.mic_shown_on(state), calling::agreed_mic_waits())"),
+        "{hears}"
+    );
+}
+
+/// The mic's wait lasts until the mic is open or held back, whichever way
+/// the work leaves: the window hears of the mic first, the wait's end comes
+/// behind it. A mic that was held back in the lobby shows off there, unless
+/// something was pressed since.
+#[test]
+fn the_mics_wait_lasts_until_it_is_open_or_held_back() {
+    let work = of("    fn mute_to(");
+    in_order(
+        work,
+        &[
+            "let turn = MUTE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;",
+            "let opens = (!muted && !pressed).then(|| AgreedMicOpens {",
+            "runtime().spawn(async move {",
+            "let slot = call_slot().lock().await;",
+            "if ask && !pressed {",
+            "calling::set_call_muted_shown(true)",
+            "calling::set_call_muted_shown(muted);",
+            "drop(opens);",
+            "publish.await",
+        ],
+    );
+    assert_eq!(work.matches("drop(opens);").count(), 1);
+    let calling = include_str!("backend_calling.rs");
+    assert!(
+        body(calling, "\nimpl Drop for AgreedMicOpens {", "\n}\n")
+            .contains("self.qt.queue(move |this| this.agreed_mic_tried(turn));")
+    );
+    in_order(
+        of("    fn agreed_mic_tried("),
+        &[
+            "if self.rust().agreed_join.is_some() {",
+            "return;",
+            "if calling::call_muted()",
+            "== \"lobby\"",
+            "&& mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst))",
+            "set_lobby_mic_asked(true);",
+            "calling::set_agreed_mic_waits(false);",
         ],
     );
 }
@@ -552,17 +608,17 @@ fn the_meetings_mute_holds_until_a_press() {
 }
 
 /// OST's own mute zeroes a hands-free headset's gain, which comes back as
-/// the headset's: nobody pressed, so nothing ends by it.
+/// the headset's: nobody pressed, so it does nothing, also when it's heard
+/// only after the call was unmuted again.
 #[test]
 fn osts_own_gain_is_no_press() {
     let start = include_str!("backend_qobject.rs");
     in_order(
         &start[start.find("hfp::start(").unwrap()..],
         &[
-            "let ours = muted && teams_cli::calling::hfp::zeroed_by_ost(&mic);",
-            "CALL.queue(move |call| {",
-            "if ours && calling::call_muted() {",
+            "if muted && teams_cli::calling::hfp::zeroed_by_ost(&mic) {",
             "return;",
+            "CALL.queue(move |call| {",
             "call.on_headset_action(",
         ],
     );
@@ -624,7 +680,6 @@ fn the_lobby_asks_for_its_own_call() {
         &[
             "== \"lobby\"",
             "set_lobby_mic_asked(false);",
-            "self.as_mut().end_agreed_join();",
             "self.as_mut().mute_to(false, false);",
         ],
     );

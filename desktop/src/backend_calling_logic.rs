@@ -226,6 +226,14 @@ pub(crate) fn mic_shown_on(state: &str, muted: bool, asked: Option<bool>, waits:
     }
 }
 
+/// Whether a headset is told that the call is muted: as the screen shows it,
+/// but not while the mic agreed to in the pre-join `waits`. It hears the mic
+/// on from the join until that one is open, or doesn't open (TASK-1258). Its
+/// button is a mute meanwhile.
+pub(crate) fn headset_hears_muted(shown_on: bool, waits: bool) -> bool {
+    !shown_on && !waits
+}
+
 /// Whether a device's "muted" or "not muted" is done: a mute always, also
 /// with the mic shown off (it may be about to open by itself); an unmute
 /// only when the screen shows the mic off (TASK-1258).
@@ -571,6 +579,34 @@ mod tests {
             assert!(!mic_shown_on(state, true, Some(false), false), "{state}");
             assert!(mic_shown_on(state, false, Some(true), false), "{state}");
         }
+    }
+
+    /// TASK-1258: from the join to the open mic a headset hears one thing,
+    /// "not muted", whatever the window shows: told "muted" for a moment, a
+    /// hands-free one can keep its gain at zero.
+    #[test]
+    fn a_headset_hears_no_mute_until_the_agreed_mic_is_open() {
+        let hears = |(state, muted, asked, waits): (&str, bool, Option<bool>, bool)| {
+            headset_hears_muted(mic_shown_on(state, muted, asked, waits), waits)
+        };
+        for step in [
+            ("calling", true, None, true),
+            ("connecting", true, None, true),
+            ("lobby", true, None, true),
+            ("lobby", true, Some(true), true),
+            ("connected", true, Some(true), true),
+            // (Its agreement counts; the mic is on its way open.)
+            ("connected", true, Some(false), true),
+            ("connected", false, Some(false), true),
+            ("connected", false, Some(false), false),
+        ] {
+            assert!(!hears(step), "{step:?}");
+        }
+        // The wait over without it, or nothing agreed to: muted as shown.
+        for state in ["calling", "connecting", "lobby", "connected"] {
+            assert!(hears((state, true, None, false)), "{state}");
+        }
+        assert!(hears(("lobby", false, Some(true), false)));
     }
 
     /// TASK-1258: a device that says "muted" always counts; "not muted" only
