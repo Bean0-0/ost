@@ -17,6 +17,7 @@ Item {
     height: 700
 
     Backend { id: backend }
+    Component.onCompleted: Backends.core = backend
     Ost.Theme { id: theme }
     Item { id: opener; objectName: "opener"; focus: true }
 
