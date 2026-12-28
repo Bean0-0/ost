@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-27T03:09:00Z'
-updated_date: '2026-12-28T10:56:00Z'
+updated_date: '2026-12-28T11:09:00Z'
 labels:
   - calling
   - feature
@@ -81,4 +81,6 @@ Two cases decided:
 While the mic agreed to waits:
 - Every mute ends its wait and leaves the call muted: the window's button and the key (a press turns over what the screen shows), the lobby's switch, a headset's button, switch or gain, a room's remote, the phone that takes the audio, and the meeting's mute. Only an unmute goes towards open. A camera chosen still waits.
 - The meeting's mute reads the same whoever caused it: the roster has the mute and its version, not who muted. So the mic opens by itself only in a meeting that hasn't muted us, and never asks it to lift its mute; otherwise it takes one press, without a new question. Whether a meeting mutes a joiner whose agreement came with the join is on the list for the live look.
+
+- A headset is told that the mic is on from the join until that mic is open or stays shut, so it hears no mute that nobody asked for. In the meeting its button is a mute meanwhile, while a press in the window, which shows the mic off, is an unmute.
 <!-- SECTION:NOTES:END -->
