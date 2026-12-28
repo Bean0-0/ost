@@ -1,0 +1,1 @@
+(() => { const page = window.contentItem.children.filter(c => c.objectName === "lookPage")[0], text = @TEXT@; let n = 0; const go = i => { if (typeof i.positionToRectangle === "function" && i.visible && i.readOnly === false && i.width > 60) { i.text = text; n++ } for (const c of i.children) go(c) }; go(page); return n })()

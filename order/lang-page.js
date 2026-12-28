@@ -1,0 +1,1 @@
+(() => { window.contentItem.children.filter(c => c.objectName === "lookPage").forEach(c => { c.visible = false; c.objectName = ""; c.destroy() }); return !!Qt.createQmlObject("import QtQuick; Rectangle { objectName: 'lookPage'; anchors.fill: parent; z: 10000; color: theme.surface; property var dlg: null; @PAGE@ }", window.contentItem, Qt.resolvedUrl("look.qml")) })()
