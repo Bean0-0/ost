@@ -418,6 +418,34 @@ fn a_kept_picture_stays_wherever_it_stands() {
     }
 }
 
+/// An edit that keeps a picture as it came and was cut off (OST closed on
+/// its way) is known as saved at the next start: its print, made before it
+/// went, is the saved message's (TASK-1179). The kept picture is stamped
+/// with its message in both.
+#[test]
+fn an_edit_that_kept_a_picture_reads_as_saved_after_a_restart() {
+    const ME: &str = "8:orgid:me";
+    let read = |content: &str| {
+        let m = serde_json::json!({
+            "id": "1797900000050", "messagetype": "RichText/Html",
+            "from": format!("https://x/contacts/{ME}"), "content": content, "properties": {},
+        });
+        view_of(&m, ME, "").unwrap()
+    };
+    let before = read(r#"<p>old <img src="../hostedContents/1/$value" alt="chart"></p>"#);
+    assert_eq!(before.edit_media.len(), 1, "{}", before.edit_html);
+    assert_eq!(before.edit_media[0].kind, "kept");
+    let boxed = before.edit_html.replace("old", "new");
+    let (sent, people) = teams_html_with_media(&boxed, &before.edit_media);
+    let made = |sent: &str| {
+        let none = EditExtras::default();
+        edited_print(&before, sent, None, Some(&people), &none, ME).unwrap()
+    };
+    assert_eq!(made(&sent), shown_print(&read(&sent)));
+    // Without the picture it's another message.
+    assert_ne!(made("<p>new </p>"), shown_print(&read(&sent)));
+}
+
 /// Reading a message's tags stays linear whatever is written: `<a=">"`
 /// over and over with no unquoted `>` after it (every `>` inside a closed
 /// quote, so no tag has a real end) is read about once per reader, not
