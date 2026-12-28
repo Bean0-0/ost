@@ -12,8 +12,7 @@ import com.ost.desktop
 // post's row of actions (TASK-1335).
 Item {
     id: root
-    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
-    readonly property Theme th: theme
+    required property Theme th
     /// MessageHost.missedChannels(post): null when there's nothing to say.
     property var missed: null
     /// Where the buttons start.
@@ -24,25 +23,27 @@ Item {
 
     component MissedButton: Rectangle {
         id: button
+        required property Theme th
         required property string icon
         required property string label
         signal clicked()
         implicitWidth: words.x + words.implicitWidth + 12; implicitHeight: 32
         width: implicitWidth; height: implicitHeight
         radius: 4
-        color: hover.hovered ? root.th.hover : "transparent"
-        border.width: activeFocus ? 2 : 0; border.color: root.th.text
-        FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: button.icon; size: 20; color: root.th.onFill(button, root.th.text) }
+        color: hover.hovered ? button.th.hover : "transparent"
+        border.width: activeFocus ? 2 : 0; border.color: button.th.text
+        FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: button.icon; size: 20; color: button.th.onFill(button, button.th.text) }
         Text {
             id: words
             x: 34; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: button.label
-            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: root.th.onFill(button, root.th.text)
+            font.family: button.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: button.th.onFill(button, button.th.text)
         }
         HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: button.clicked() }
+        // (The click isn't the post's behind it as well: TASK-1217.)
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: button.clicked() }
         activeFocusOnTab: true
         Keys.onReturnPressed: button.clicked()
         Keys.onSpacePressed: button.clicked()
@@ -56,12 +57,14 @@ Item {
         x: root.inset; width: root.width - x - 12
         spacing: 8
         MissedButton {
+            th: root.th
             visible: !!root.missed && root.missed.can_retry
             icon: "arrow-clockwise-20"
             label: !root.missed ? "" : root.missed.edit ? qsTr("Retry for %n channels", "channels:k5oh315jc_mf", root.count) : qsTr("Retry post in %n channels", "channels:kbc1dry0v_mf", root.count)
             onClicked: Backends.chat.retryMissedChannels(root.missed.id)
         }
         MissedButton {
+            th: root.th
             icon: "dismiss-20"
             label: !root.missed ? "" : root.missed.edit ? qsTr("Cancel for %n channels", "channels:kca1esh8y_mf", root.count) : qsTr("Cancel post in %n channels", "channels:klonlunx_mf", root.count)
             onClicked: Backends.chat.dismissMissedChannels(root.missed.id)

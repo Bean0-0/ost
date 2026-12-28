@@ -942,7 +942,7 @@ Item {
                     }
                 }
                 // Some of its channels didn't get your post (TASK-1335).
-                MissedChannelsButtons { width: card.width; inset: 52; missed: win.selecting ? null : postItem.missed }
+                MissedChannelsButtons { th: win.th; width: card.width; inset: 52; missed: win.selecting ? null : postItem.missed }
                 Rectangle {
                     visible: win.replies.length > 0 && !win.selecting
                     width: parent.width; height: win.th.tableBorder

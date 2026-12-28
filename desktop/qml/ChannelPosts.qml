@@ -1199,7 +1199,7 @@ Item {
                     }
                 }
                 // Some of its channels didn't get your post (TASK-1335).
-                MissedChannelsButtons { width: card.width; inset: 52; missed: root.selecting ? null : card.missed }
+                MissedChannelsButtons { th: root.th; width: card.width; inset: 52; missed: root.selecting ? null : card.missed }
                 // An ended meeting's "See details" (response-summary-button,
                 // 12 px brand, 18 in and 12 down in a 40.7 row): its thread.
                 Item {
