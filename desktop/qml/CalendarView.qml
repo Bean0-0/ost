@@ -3699,6 +3699,7 @@ Item {
     function closeForm() {
         formLayer.visible = false; layerOpen = false
         keepHostedEdits = false
+        if (form) form.dropMoreOptions()
         if (formHost) { closingHosted = true; hostedFormClosed(); closingHosted = false }
     }
     onEventsChanged: {
