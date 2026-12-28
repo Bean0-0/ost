@@ -43,7 +43,10 @@ Item {
         name: "NewMeetingOptions"
         when: windowShown
 
+        // (The form before closed first: over one with changes a new one
+        // asks "Discard event".)
         function newForm() {
+            view.formOpen = false
             view.newAgentMeeting(null, "Plan", "2027-01-11T09:00:00", 30, "")
             const form = view.form
             verify(form, "the form")

@@ -589,12 +589,14 @@ Item {
     /// Teams' new meeting link (/l/meeting/new; its jump list's Schedule
     /// Meeting): the form with its subject, people and times.
     function newMeetingFromLink(l) {
+        if (guardChanges(function () { newMeetingFromLink(l) })) return
         newMeetingWith((l.attendees || []).join(","), l.start || "", l.end || "")
         if (l.subject) form.setSubject(l.subject)
         // (The link's content=, plain text, as the details.)
         if (l.content) form.setBody("<p>" + HtmlText.escape(String(l.content)).replace(/\n/g, "<br>") + "</p>")
     }
     function newMeetingWith(attendees, startIso, endIso) {
+        if (guardChanges(function () { newMeetingWith(attendees, startIso, endIso) })) return
         const s = startIso ? new Date(startIso) : null
         const people = (attendees || "").split(/[,;]/).map(a => a.trim()).filter(a => a.indexOf("@") > 0).map(a => ({ address: a, name: a }))
         openForm(s && !isNaN(s) ? s : null, people, null)
@@ -609,12 +611,23 @@ Item {
     /// Agent's meeting: the scheduling form with its title, time, details
     /// and channel).
     function newAgentMeeting(channel, subject, startIso, minutes, body) {
+        if (guardChanges(function () { newAgentMeeting(channel, subject, startIso, minutes, body) })) return
         const s = startIso ? new Date(startIso) : null
         openForm(s && !isNaN(s) ? s : null, [], channel)
         if (s && !isNaN(s)) form.setTimesForTest(s, new Date(s.getTime() + (minutes || 30) * 60000))
         form.prefill(subject, body)
     }
+    /// The one form is about to be reused while it holds changes not saved,
+    /// open here or in its own window: "Discard event" first; `then` runs
+    /// once it's discarded (true: wait for the answer; TASK-1347).
+    function guardChanges(then) {
+        if (!form || !(formLayer.visible || form.poppedOut) || form.readOnly || !(form.dirty || form.outlookChanged)) return false
+        if (form.poppedOut) { form.Window.window.raise(); form.Window.window.requestActivate() }
+        form.confirmLeave(then)
+        return true
+    }
     function openForm(at, people, channel) {
+        if (guardChanges(function () { openForm(at, people, channel) })) return
         needForm()
         formLayer.visible = true
         form.detail = ({})
@@ -626,6 +639,7 @@ Item {
     /// New ▸ Virtual appointment: the meeting form with Teams' Virtual
     /// appointment template (external guests, its options).
     function openVirtualAppointment() {
+        if (guardChanges(function () { openVirtualAppointment() })) return
         needForm()
         formLayer.visible = true
         form.detail = ({})
@@ -653,6 +667,7 @@ Item {
     function openPage(e, scope) {
         // (someone's free/busy has no event to open)
         if (!e || e.free_busy || !e.id) return
+        if (guardChanges(function () { openPage(e, scope) })) return
         // A personal account's event page (Teams for personal use's).
         if (backend.personalAccount) {
             personalPage.detail = ({})
@@ -1742,6 +1757,7 @@ Item {
     }
     Rectangle {
         id: pane
+        enabled: !root.covered
         visible: root.paneInline || paneScrim.visible
         y: paneScrim.visible ? bar.height - 1 : 0
         z: paneScrim.visible ? 10 : 0
@@ -2273,6 +2289,7 @@ Item {
     // ── toolbar ─────────────────────────────────────────────────────────
     Item {
         id: bar
+        enabled: !root.covered
         // (Teams' folded pane keeps 1 px.)
         anchors { left: root.paneInline ? pane.right : parent.left; leftMargin: root.paneInline ? 0 : 1; right: parent.right }
         height: 61
@@ -2477,6 +2494,7 @@ Item {
     // ── Day / Work week / Week ──────────────────────────────────────────
     Item {
         id: gridArea
+        enabled: !root.covered
         visible: !root.monthView
         anchors { top: bar.bottom; bottom: parent.bottom; left: bar.left; right: parent.right; rightMargin: root.copilotWidth }
         // Day headers (54) and the all-day strip.
@@ -3035,6 +3053,7 @@ Item {
     // ── Month ───────────────────────────────────────────────────────────
     Item {
         id: monthArea
+        enabled: !root.covered
         visible: root.monthView
         anchors { top: bar.bottom; bottom: parent.bottom; left: bar.left; right: parent.right }
         readonly property real cellW: width / 7
@@ -5705,6 +5724,9 @@ Item {
             Connections { target: form; function onClosed() { if (form.poppedOut) fw.close() } }
         }
     }
+    /// A page lies over the calendar: what's behind it takes no key,
+    /// whatever has the keyboard (TASK-1347).
+    readonly property bool covered: formLayer.visible || composeLayer.visible || owaItemLayer.visible || personalLayer.visible
     // Make sure the form never covers a calendar it didn't start from.
     property alias formOpen: formLayer.visible
 }

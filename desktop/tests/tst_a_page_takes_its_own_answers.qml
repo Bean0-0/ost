@@ -50,7 +50,7 @@ Item {
                 start_utc: "2027-01-11T18:00:00Z", end_utc: "2027-01-11T18:30:00Z", join_url: "https://example.test/" + id, location: "",
                 attendees: [{ address: id.toLowerCase() + "@example.test", name: "Guest " + id, kind: "required", response: "none" }] }
         }
-        function openIt(id) { view.openPage(ev(id)); tryVerify(() => view.openPageForTest().open && form.event.id === id) }
+        function openIt(id) { view.openPage(ev(id)); if (form.discardShownForTest()) form.discardOkForTest(); tryVerify(() => view.openPageForTest().open && form.event.id === id) }
         /// What the last `op` asked, as the backend gets it.
         function asked(op) {
             for (let i = actions.count - 1; i >= 0; i--)
@@ -160,6 +160,7 @@ Item {
             form.calendarCall("uploadShare", { path: "/tmp/a", folderId: "" })
             const a = asked("uploadShare")
             view.openForm(null, [], null)
+            if (form.discardShownForTest()) form.discardOkForTest()
             answer("uploadShare", a, { url: "https://contoso.sharepoint.com/a.docx", name: "a.docx", icon: "" })
             verify(form.bodyEditorForTest().text.indexOf("a.docx") < 0)
             compare(toasts(), ["\"a.docx\" is in your OneDrive. Its link wasn't added to \"Lunch\"."])

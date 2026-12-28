@@ -1000,6 +1000,12 @@ Item {
         if (!root.readOnly && (root.dirty || root.outlookChanged)) discardDialog.open()
         else root.closed()
     }
+    /// "Discard event" before the form is used for something else: on OK it
+    /// closes, then `then` runs (TASK-1347).
+    property var discardThen: null
+    function confirmLeave(then) { discardThen = then; discardDialog.open() }
+    function discardShownForTest() { return discardDialog.visible }
+    function discardOkForTest() { discardOk.clicked() }
     // Discard event (Teams on the web, 2026-12-09): 600 x 174, radius 8;
     // "Discard event" 20/600 at 25,25; "Are you sure you want to discard
     // this event?" (14/20) at 25,75; OK (brand) and Cancel (white, a
@@ -1016,6 +1022,7 @@ Item {
         closePolicy: Popup.CloseOnEscape
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
         onOpened: discardOk.forceActiveFocus()
+        onClosed: root.discardThen = null
         background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
         contentItem: Item {
             Text { x: 25; y: 25; text: qsTr("Discard event"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
@@ -1023,7 +1030,7 @@ Item {
             Row {
                 anchors.right: parent.right; anchors.rightMargin: 25; y: 117
                 spacing: 8
-                FormButton { id: discardOk; width: 96; tabbable: true; label: qsTr("OK"); primary: true; onClicked: root.answered(discardDialog, () => root.closed()) }
+                FormButton { id: discardOk; width: 96; tabbable: true; label: qsTr("OK"); primary: true; onClicked: { const then = root.discardThen; root.answered(discardDialog, () => { root.closed(); if (then) then() }) } }
                 FormButton { width: 96; tabbable: true; label: qsTr("Cancel"); onClicked: discardDialog.close() }
             }
             Accessible.role: Accessible.Dialog

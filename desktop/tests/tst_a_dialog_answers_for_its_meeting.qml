@@ -44,6 +44,8 @@ Item {
             backend.mockCalls = []; actions.clear()
         }
         function cleanup() { backend.personalAccount = false }
+        // (Over changes the next meeting asks "Discard event" first,
+        // TASK-1347: the tests say OK.)
         /// `id`'s meeting; `kind`: "mine", "channel" (mine, in a channel),
         /// "invited", "forwardable" (a channel's, not mine) or "series".
         function ev(id, kind) {
@@ -53,7 +55,7 @@ Item {
             if (kind === "channel" || kind === "forwardable") { e.channel_id = "19:c@thread.tacv2"; e.team_id = "t1"; e.calendar_id = "group:g1" }
             return e
         }
-        function openIt(id, kind) { view.openPage(ev(id, kind)); tryVerify(() => view.openPageForTest().open && form.event.id === id) }
+        function openIt(id, kind) { view.openPage(ev(id, kind)); if (form.discardShownForTest()) form.discardOkForTest(); tryVerify(() => view.openPageForTest().open && form.event.id === id) }
         /// The items under `o`, `o` included.
         function under(o, out) {
             const l = out || []
@@ -136,7 +138,7 @@ Item {
             tryVerify(() => !!dialog())
             const p = dialog()
             view.events = [ev("A", d.kind), b]
-            tryVerify(() => form.event.id === "B")
+            tryVerify(() => { if (form.discardShownForTest()) form.discardOkForTest(); return form.event.id === "B" })
             actions.clear()
             d.press(p)
             compare(went().join(", "), "", "what went out")
@@ -149,6 +151,7 @@ Item {
             tryVerify(() => !!dialog())
             const p = dialog()
             view.newMeetingFromLink({ attendees: ["link@example.test"], subject: "From a link", start: "2027-01-12T18:00:00Z", end: "2027-01-12T18:30:00Z" })
+            if (form.discardShownForTest()) form.discardOkForTest()
             verify(!form.event.id)
             actions.clear()
             d.press(p)
