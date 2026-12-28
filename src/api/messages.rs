@@ -7081,6 +7081,8 @@ pub fn edited_print(
         None => before.quote.as_ref(),
     };
     let m = serde_json::json!({
+        // (A picture kept as it came is stamped with its message.)
+        "id": before.id,
         "messagetype": "RichText/Html",
         "from": format!("/contacts/{me}"),
         "content": format!("{}{content}", quote.map(quote_html).unwrap_or_default()),
