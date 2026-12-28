@@ -7140,7 +7140,8 @@ Item {
         function leaveByTab(by) {
             osm.close()
             if (osm.parent) osm.parent.forceActiveFocus(Qt.TabFocusReason)
-            if (typeof osm.tabOut === "function") osm.tabOut(by)
+            const on = osm.tabOut
+            if (typeof on === "function") on(by)
         }
         padding: 4
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -7894,12 +7895,13 @@ Item {
     // 4, 12 px #242424, padding 0 8).
     component InfoBarButton: Rectangle {
         id: ibb
+        readonly property Theme th: theme
         property string label
         signal clicked()
         width: ibbText.implicitWidth + 16; height: 23; radius: 4
-        color: ibbh.hovered ? theme.rowHover : theme.surface
-        border.width: 0.67; border.color: theme.stroke
-        Text { id: ibbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: ibb.label; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(ibb, theme.text) }
+        color: ibbh.hovered ? ibb.th.rowHover : ibb.th.surface
+        border.width: 0.67; border.color: ibb.th.stroke
+        Text { id: ibbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: ibb.label; font.family: ibb.th.font; font.pixelSize: 12; color: ibb.th.onFill(ibb, ibb.th.text) }
         HoverHandler { id: ibbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ibb.clicked() }
         Accessible.role: Accessible.Button
@@ -8116,13 +8118,14 @@ Item {
     // A note box: #F5F5F5 (or outlined), a brand line under it.
     component NoteBox: Rectangle {
         id: nb
+        readonly property Theme th: theme
         property alias text: nbEdit.text
         property string placeholder
         property bool outlined: false
         radius: 4
-        color: outlined ? theme.surface : theme.inputFilled
-        border.color: outlined ? theme.stroke : "transparent"
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: theme.brand }
+        color: outlined ? nb.th.surface : nb.th.inputFilled
+        border.color: outlined ? nb.th.stroke : "transparent"
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: nb.th.brand }
         Flickable {
             anchors.fill: parent; anchors.margins: 12
             contentHeight: nbEdit.contentHeight
@@ -8131,7 +8134,7 @@ Item {
                 id: nbEdit
                 width: parent.width
                 wrapMode: TextEdit.Wrap
-                font.family: theme.font; font.pixelSize: 14; color: theme.text
+                font.family: nb.th.font; font.pixelSize: 14; color: nb.th.text
                 selectByMouse: true
                 // (By keyboard as by mouse, TASK-0857.01: a Tab stop that
                 // Tab and Shift+Tab leave, no tab character typed.)
@@ -8140,7 +8143,7 @@ Item {
                 Keys.onBacktabPressed: e => { const n = nbEdit.nextItemInFocusChain(false); if (n) n.forceActiveFocus(Qt.BacktabFocusReason); e.accepted = true }
                 Accessible.role: Accessible.EditableText
                 Accessible.name: nb.placeholder
-                Text { visible: !nbEdit.text; textFormat: Text.PlainText; text: nb.placeholder; color: theme.textSecondary; font: nbEdit.font }
+                Text { visible: !nbEdit.text; textFormat: Text.PlainText; text: nb.placeholder; color: nb.th.textSecondary; font: nbEdit.font }
             }
         }
     }
