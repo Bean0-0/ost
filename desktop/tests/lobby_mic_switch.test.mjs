@@ -22,8 +22,11 @@ const source = names
 /// what its switch told the backend as a click of yours.
 function lobby(calls = {}) {
     const clicks = [];
+    const headset = [];
     const scope = {
         lobbyMicTaking: false,
+        // (What a headset hears: whether the screen shows the mic on.)
+        syncHeadset() { headset.push(this.window.calls.lobbyMicOn()); },
         window: { muteOnJoin: false },
         preJoin: {
             visible: true, lobby: true, joinUrl: "one", mic: true, note: false,
@@ -42,7 +45,7 @@ function lobby(calls = {}) {
     };
     // (Main.qml's functions read these by name; `with` finds them.)
     Object.assign(scope, new Function("scope", `with (scope) { ${source}\nreturn { ${names.join(", ")} } }`)(scope));
-    return { ...scope, scope, clicks, p: scope.preJoin, calls: scope.window.calls, window: scope.window };
+    return { ...scope, scope, clicks, headset, p: scope.preJoin, calls: scope.window.calls, window: scope.window };
 }
 
 test("the recording's question turns the switch off with its note, which is no click", () => {
@@ -85,6 +88,8 @@ test("on and off again quickly: the call's late answer to the first doesn't turn
     l.calls.callMuted = false;
     l.lobbyMicFollows();
     assert.deepEqual([l.p.micOn, l.window.muteOnJoin, l.clicks], [false, true, [false, true]]);
+    // A headset heard each press as asked, before the call had done it.
+    assert.deepEqual(l.headset, [true, false]);
 });
 
 test("another meeting's pre-join keeps its switch", () => {

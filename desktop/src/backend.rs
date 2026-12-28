@@ -16274,7 +16274,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 // phone carries the meeting's audio.
                 if connected {
                     if !calling::call_muted() {
-                        this.as_mut().toggle_mute();
+                        this.as_mut().mute_as_asked(true);
                     }
                     this.as_mut().use_no_audio();
                 }

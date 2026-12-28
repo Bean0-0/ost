@@ -2335,14 +2335,14 @@ mod tests {
             "if calling::call_sharing() {\n                self.as_mut().toggle_share();",
             // (The mic as main shuts it since TASK-1157: always, as the
             // newest turn.)
-            "self.as_mut().mute_to(true);",
+            "self.as_mut().mute_to(true, false);",
         ] {
             assert!(flip.contains(stop), "{stop}");
         }
         // Each press asks while it stands: the mic, the camera, sharing.
         let mute_to = &calling[calling.find("    fn mute_to(").unwrap()..];
         assert!(mute_to.starts_with(
-            "    fn mute_to(mut self: Pin<&mut Self>, muted: bool) {\n        if !muted && calling::call_recording_consent_required() {\n            self.as_mut().ask_recording_consent(\"mic\");\n            return;"
+            "    fn mute_to(mut self: Pin<&mut Self>, muted: bool, pressed: bool) {\n        if !muted && calling::call_recording_consent_required() {\n            self.as_mut().ask_recording_consent(\"mic\");\n            return;"
         ));
         assert!(calling.contains("if on && calling::call_recording_consent_required() {"));
         // Nor does the meeting lifting its mute open a mic while it stands:
@@ -2374,8 +2374,12 @@ mod tests {
                 "\"camera\" if !calling::call_camera_on() => this.as_mut().toggle_camera()"
             )
         );
-        assert!(after.contains("\"mic\" if calling::call_muted() => this.as_mut().toggle_mute()"));
-        assert_eq!(after.matches("toggle_mute()").count(), 1);
+        assert!(
+            after
+                .contains("\"mic\" if calling::call_muted() => this.as_mut().mute_as_asked(false)")
+        );
+        assert_eq!(after.matches("mute_as_asked(").count(), 1);
+        assert_eq!(after.matches("toggle_mute()").count(), 0);
         assert_eq!(after.matches("start_share(").count(), 1);
     }
 

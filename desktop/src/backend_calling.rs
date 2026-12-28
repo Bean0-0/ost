@@ -7367,7 +7367,7 @@ call.mute_flag().as_ref(),
             // update not yet shown). This mute is the newest turn, so an
             // older unmute's task does nothing, and one that already ran
             // is shut again (TASK-1157).
-            self.as_mut().mute_to(true);
+            self.as_mut().mute_to(true, false);
             // The lobby's switch asks from the mute its last ask left: the
             // consent's mute is the call's now, so a later "on" is an unmute
             // with its checks, not the old ask's AsIs (TASK-1157).
@@ -7487,7 +7487,7 @@ call.mute_flag().as_ref(),
                 }
                 self.as_mut().end_agreed_join();
                 if mic && calling::call_muted() {
-                    self.as_mut().toggle_mute();
+                    self.as_mut().mute_to(false, false);
                 }
                 if camera && !calling::call_camera_on() {
                     self.as_mut().toggle_camera();
@@ -7498,8 +7498,18 @@ call.mute_flag().as_ref(),
     }
 
     pub fn lobby_mic_on(&self) -> bool {
+        self.mic_shown_on("lobby")
+    }
+
+    /// Whether the call's screen shows its mic on, in `state`.
+    fn mic_shown_on(&self, state: &str) -> bool {
         let (_, asked) = lobby_join();
-        !asked.unwrap_or_else(calling::call_muted) || calling::agreed_mic_waits()
+        calling_logic::mic_shown_on(
+            state,
+            calling::call_muted(),
+            asked,
+            calling::agreed_mic_waits(),
+        )
     }
 
     pub fn lobby_asks_recording(mut self: Pin<&mut Self>, join_url: &QString) -> bool {
@@ -7610,7 +7620,7 @@ call.mute_flag().as_ref(),
                     return;
                 }
                 match action.as_str() {
-                    "mic" if calling::call_muted() => this.as_mut().toggle_mute(),
+                    "mic" if calling::call_muted() => this.as_mut().mute_as_asked(false),
                     "camera" if !calling::call_camera_on() => this.as_mut().toggle_camera(),
                     a => {
                         if let Some(kind) = a.strip_prefix("share:") {
@@ -9427,24 +9437,51 @@ call.mute_flag().as_ref(),
         }
     }
 
-    pub fn toggle_mute(mut self: Pin<&mut Self>) {
-        self.as_mut().end_agreed_join();
-        let muted = !calling::call_muted();
+    pub fn toggle_mute(self: Pin<&mut Self>) {
+        // What the screen shows turns over: with the pre-join's switch still
+        // on for a mic that waits, that's a mute (TASK-1258).
+        let muted = self.mic_shown_on(&calling::call_state().to_string());
+        self.mute_as_asked(muted);
+    }
+
+    /// The person's own mute or unmute, whichever button it came from. After
+    /// a mute the mic agreed to in the pre-join doesn't open by itself any
+    /// more, also with the call muted already; a camera chosen there still
+    /// waits (TASK-1258).
+    pub(super) fn mute_as_asked(mut self: Pin<&mut Self>, muted: bool) {
         // In the lobby (a Yes there, a headset) the switch's next press goes
-        // by this one, unless it only asks for our agreement (TASK-1258).
+        // by this one, unless it only asks for our agreement.
         if calling::call_state().to_string() == "lobby"
             && (muted || !calling::call_recording_consent_required())
         {
             set_lobby_mic_asked(muted);
         }
-        self.mute_to(muted);
+        if muted {
+            self.as_mut().agreed_mic_over();
+        } else {
+            self.as_mut().end_agreed_join();
+        }
+        self.mute_to(muted, true);
+    }
+
+    /// The meeting has us muted: whoever did it, the mic agreed to in the
+    /// pre-join stays off until it's pressed (TASK-1258).
+    fn muted_by_meeting(self: Pin<&mut Self>) {
+        if !calling::agreed_mic_waits() {
+            return;
+        }
+        if calling::call_state().to_string() == "lobby" {
+            set_lobby_mic_asked(true);
+        }
+        self.agreed_mic_over();
     }
 
     /// A mute click's work (the window's, or the lobby's switch): the
     /// call mutes or unmutes with every check a click in the window has
     /// (recording consent, the meeting's say, "Don't use audio" keeping
-    /// the mic shut).
-    fn mute_to(mut self: Pin<&mut Self>, muted: bool) {
+    /// the mic shut). Only one that was `pressed` asks the meeting to lift
+    /// its mute; a mic that opens by itself leaves that be (TASK-1258).
+    fn mute_to(mut self: Pin<&mut Self>, muted: bool, pressed: bool) {
         if !muted && calling::call_recording_consent_required() {
             self.as_mut().ask_recording_consent("mic");
             return;
@@ -9511,6 +9548,14 @@ call.mute_flag().as_ref(),
                 slot.moved_from.as_ref().map(|c| c.is_server_muted()),
             );
             let ask = route.ask;
+            if ask && !pressed {
+                tracing::info!(
+                    "the meeting has us muted: the mic agreed to before joining stays off"
+                );
+                window_shows_muted(true);
+                let _ = qt.queue(|_| calling::set_call_muted_shown(true));
+                return;
+            }
             // The call the ask is for, read under the same lock: the placed
             // call, else the answered one (none without its callback tag).
             let asked = asked_on(slot.outgoing.as_ref().map(|c| (c.call_tag(), c.call_id())))
@@ -9942,7 +9987,7 @@ call.mute_flag().as_ref(),
             teams_cli::calling::hid_telephony::AppState {
                 hooked,
                 ringing: state == "ringing",
-                muted: !hooked && calling::call_muted(),
+                muted: !hooked && !self.mic_shown_on(&state),
                 in_prejoin: prejoin,
                 prejoin_muted,
                 held: !hooked && calling::call_held(),
@@ -9967,7 +10012,7 @@ call.mute_flag().as_ref(),
             state.as_str(),
             "calling" | "connecting" | "connected" | "lobby"
         );
-        let muted = in_call && calling::call_muted();
+        let muted = in_call && !self.mic_shown_on(&state);
         teams_cli::calling::hfp::sync_app_mute(in_call, muted);
     }
 
@@ -11525,8 +11570,8 @@ call.mute_flag().as_ref(),
     pub fn room_remote_set_muted(self: Pin<&mut Self>, mute: bool) {
         if !mute && !calling::call_has_audio() {
             self.turn_audio_on();
-        } else if calling::call_muted() != mute {
-            self.toggle_mute();
+        } else if calling_logic::device_mute_counts(mute, !calling::call_muted()) {
+            self.mute_as_asked(mute);
         }
     }
 
@@ -11801,7 +11846,7 @@ call.mute_flag().as_ref(),
             calling_logic::LobbyMic::Held => "held",
             calling_logic::LobbyMic::Set(m) => {
                 set_lobby_mic_asked(m);
-                self.mute_to(m);
+                self.mute_to(m, true);
                 "taken"
             }
         })
@@ -11837,7 +11882,7 @@ call.mute_flag().as_ref(),
         // Teams' toggleMuteAudio from the escalation dialog unmutes the
         // mic as it turns the speaker on.
         if calling::call_muted() {
-            self.as_mut().toggle_mute();
+            self.as_mut().mute_as_asked(false);
         }
     }
 
@@ -11863,8 +11908,8 @@ call.mute_flag().as_ref(),
                     // audio comes back only from the call window.
                     if !muted && !calling::call_has_audio() {
                         tracing::info!("headset: unmute ignored in a call without audio");
-                    } else if calling::call_muted() != muted {
-                        self.toggle_mute();
+                    } else if calling_logic::device_mute_counts(muted, self.mic_shown_on(&state)) {
+                        self.mute_as_asked(muted);
                     }
                 } else {
                     self.as_mut().headset_prejoin_mute(muted);
@@ -13679,6 +13724,9 @@ fn show_meeting_mute(
         }
         if calling::call_muted_by_meeting() != server_muted {
             calling::set_call_muted_by_meeting(server_muted);
+        }
+        if server_muted {
+            this.as_mut().muted_by_meeting();
         }
         if alerts_muted_remotely(
             server_muted,

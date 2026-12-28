@@ -625,7 +625,7 @@ Window {
         target: callBackend
         function onCallStateChanged() { window.syncHeadset() }
         function onCallMutedChanged() { window.syncHeadset(); window.lobbyMicFollows() }
-        function onAgreedMicWaitsChanged() { window.lobbyMicFollows() }
+        function onAgreedMicWaitsChanged() { window.syncHeadset(); window.lobbyMicFollows() }
         function onCallHeldChanged() { window.syncHeadset() }
         // Recording consent required in the lobby mutes the call; the
         // lobby's switch follows (TASK-1157).
@@ -1765,6 +1765,8 @@ Window {
         const step = window.calls.lobbyMic(p.joinUrl, !p.micOn)
         if (step === "taken") window.muteOnJoin = !p.micOn
         else if (step === "held") { lobbyMicTaking = true; p.micOn = false; lobbyMicTaking = false }
+        // (A headset hears what was asked, not what the call did before.)
+        syncHeadset()
     }
     /// Recording consent comes while the call waits in the lobby with the
     /// switch on: the backend mutes the call (show_recording_consent), and

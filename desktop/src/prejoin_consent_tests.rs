@@ -341,7 +341,7 @@ fn whatever_the_person_does_meanwhile_ends_the_wait() {
     let calling = include_str!("backend_calling.rs");
     let ends = "self.as_mut().end_agreed_join();";
     for f in [
-        "    pub fn toggle_mute(",
+        "    pub(super) fn mute_as_asked(",
         "    pub fn toggle_camera(",
         "    pub fn toggle_hold(",
         "    pub fn lobby_mic(",
@@ -356,7 +356,8 @@ fn whatever_the_person_does_meanwhile_ends_the_wait() {
             "{f}"
         );
     }
-    assert!(!body(calling, "    fn mute_to(", "\n    }\n").contains("end_agreed_join"));
+    let work = body(calling, "    fn mute_to(", "\n    }\n");
+    assert!(!work.contains("end_agreed_join") && !work.contains("agreed_mic_over"));
     let no_audio = body(calling, "    pub fn use_no_audio(", "\n    }\n");
     assert!(no_audio.contains("self.as_mut().agreed_mic_over();"));
     assert!(!no_audio.contains("end_agreed_join"));
@@ -375,7 +376,7 @@ fn whatever_the_person_does_meanwhile_ends_the_wait() {
             "Step::Open { mic, camera } => {",
             ends,
             "if mic && calling::call_muted() {",
-            "self.as_mut().toggle_mute();",
+            "self.as_mut().mute_to(false, false);",
             "if camera && !calling::call_camera_on() {",
             "self.as_mut().toggle_camera();",
         ],
@@ -401,6 +402,172 @@ fn whatever_the_person_does_meanwhile_ends_the_wait() {
     );
 }
 
+/// A function of the call's backend.
+fn of(start: &str) -> &'static str {
+    body(include_str!("backend_calling.rs"), start, "\n    }\n")
+}
+
+/// Every way to mute ends the mic's wait and leaves the call muted, also
+/// though it's muted already; only an unmute goes towards open. The camera
+/// chosen still waits.
+#[test]
+fn a_mute_ends_the_mics_wait_whichever_button_it_came_from() {
+    in_order(
+        of("    pub(super) fn mute_as_asked("),
+        &[
+            "if muted {",
+            "self.as_mut().agreed_mic_over();",
+            "} else {",
+            "self.as_mut().end_agreed_join();",
+            "}",
+            "self.mute_to(muted, true);",
+        ],
+    );
+    in_order(
+        of("    fn agreed_mic_over("),
+        &[
+            "calling::set_agreed_mic_waits(false);",
+            "join.without_mic();",
+        ],
+    );
+}
+
+/// The window's button, a key: a press turns over what the screen shows.
+#[test]
+fn a_press_while_the_mic_waits_mutes() {
+    in_order(
+        of("    pub fn toggle_mute("),
+        &[
+            "let muted = self.mic_shown_on(&calling::call_state().to_string());",
+            "self.mute_as_asked(muted);",
+        ],
+    );
+}
+
+/// A headset's button by HID turns over what the headset was told: what the
+/// screen shows. So does a hands-free one's gain.
+#[test]
+fn a_headset_hears_what_the_screen_shows() {
+    in_order(
+        of("    pub fn headset_state("),
+        &[
+            "muted: !hooked && !self.mic_shown_on(&state),",
+            "let muted = in_call && !self.mic_shown_on(&state);",
+            "sync_app_mute(in_call, muted);",
+        ],
+    );
+}
+
+/// A headset that says it's muted counts, whatever the call has.
+#[test]
+fn a_headsets_mute_counts_while_the_mic_waits() {
+    in_order(
+        of("    pub(super) fn on_headset_action("),
+        &[
+            "Action::SetMuted(muted) => {",
+            "calling_logic::device_mute_counts(muted, self.mic_shown_on(&state))",
+            "self.mute_as_asked(muted);",
+        ],
+    );
+}
+
+/// A room's remote: its Mute is "already so" only when no mic is about to
+/// open.
+#[test]
+fn a_room_remotes_mute_counts_while_the_mic_waits() {
+    in_order(
+        of("    pub fn room_remote_set_muted("),
+        &[
+            "calling_logic::device_mute_counts(mute, !calling::call_muted())",
+            "self.mute_as_asked(mute);",
+        ],
+    );
+    let remote = include_str!("room_remote.rs");
+    in_order(
+        &remote[remote.find("let state = RoomState {").unwrap()..],
+        &[
+            "muted: (crate::backend::calling::call_muted()",
+            "&& !crate::backend::calling::agreed_mic_waits())",
+            "|| !crate::backend::calling::call_has_audio(),",
+        ],
+    );
+}
+
+/// The phone that takes the audio over: muted, and the audio's end is the
+/// mic's.
+#[test]
+fn the_phone_that_joined_ends_the_mics_wait() {
+    let backend = include_str!("backend.rs");
+    in_order(
+        &backend[backend.find("\"call me: the phone joined\"").unwrap()..],
+        &[
+            "this.as_mut().mute_as_asked(true);",
+            "this.as_mut().use_no_audio();",
+        ],
+    );
+}
+
+/// The meeting has us muted (an organizer, Mute all, its recording: a roster
+/// says the same of each): the mic's wait ends, and a mic that opens without
+/// a press never asks the meeting to lift that, read under the slot's lock.
+#[test]
+fn the_meetings_mute_holds_until_a_press() {
+    let calling = include_str!("backend_calling.rs");
+    in_order(
+        body(calling, "\nfn show_meeting_mute(", "\n}\n"),
+        &[
+            "if call_generation() != generation {",
+            "return;",
+            "if server_muted {",
+            "this.as_mut().muted_by_meeting();",
+            "let turn = meeting_mute_turn(",
+        ],
+    );
+    in_order(
+        body(calling, "    fn muted_by_meeting(", "\n    }\n"),
+        &[
+            "if !calling::agreed_mic_waits() {",
+            "return;",
+            "== \"lobby\"",
+            "set_lobby_mic_asked(true);",
+            "self.agreed_mic_over();",
+        ],
+    );
+    in_order(
+        body(calling, "    fn mute_to(", "\n    }\n"),
+        &[
+            "let slot = call_slot().lock().await;",
+            "let ask = route.ask;",
+            "if ask && !pressed {",
+            "window_shows_muted(true);",
+            "return;",
+            "call.ask_unmute()",
+            "call.publish_mute_request(muted)",
+        ],
+    );
+    // Only what opens by itself, and the recording's own mute, come without
+    // a press.
+    assert_eq!(calling.matches("mute_to(false, false)").count(), 1);
+    assert_eq!(calling.matches("mute_to(true, false)").count(), 1);
+}
+
+/// OST's own mute zeroes a hands-free headset's gain, which comes back as
+/// the headset's: nobody pressed, so nothing ends by it.
+#[test]
+fn osts_own_gain_is_no_press() {
+    let start = include_str!("backend_qobject.rs");
+    in_order(
+        &start[start.find("hfp::start(").unwrap()..],
+        &[
+            "let ours = muted && teams_cli::calling::hfp::zeroed_by_ost(&mic);",
+            "CALL.queue(move |call| {",
+            "if ours && calling::call_muted() {",
+            "return;",
+            "call.on_headset_action(",
+        ],
+    );
+}
+
 /// The lobby's screen asks for the call that waits there, and only while it
 /// needs our agreement: the answer is that call's, as one in the meeting.
 /// Its mic switch shows what was last asked, whichever way; a press that
@@ -421,15 +588,25 @@ fn the_lobby_asks_for_its_own_call() {
         ],
     );
     let shown = body(calling, "    pub fn lobby_mic_on(", "\n    }\n");
-    assert!(shown.contains("let (_, asked) = lobby_join();"), "{shown}");
-    assert!(shown.contains("|| calling::agreed_mic_waits()"), "{shown}");
+    assert!(shown.contains("self.mic_shown_on(\"lobby\")"), "{shown}");
     in_order(
-        body(calling, "    pub fn toggle_mute(", "\n    }\n"),
+        body(calling, "    fn mic_shown_on(", "\n    }\n"),
+        &[
+            "let (_, asked) = lobby_join();",
+            "calling_logic::mic_shown_on(",
+            "state,",
+            "calling::call_muted(),",
+            "asked,",
+            "calling::agreed_mic_waits(),",
+        ],
+    );
+    in_order(
+        body(calling, "    pub(super) fn mute_as_asked(", "\n    }\n"),
         &[
             "== \"lobby\"",
             "&& (muted || !calling::call_recording_consent_required())",
             "set_lobby_mic_asked(muted);",
-            "self.mute_to(muted);",
+            "self.mute_to(muted, true);",
         ],
     );
     in_order(
@@ -448,7 +625,7 @@ fn the_lobby_asks_for_its_own_call() {
             "== \"lobby\"",
             "set_lobby_mic_asked(false);",
             "self.as_mut().end_agreed_join();",
-            "self.as_mut().toggle_mute();",
+            "self.as_mut().mute_to(false, false);",
         ],
     );
     // Both waits are told together, the whole one first: the mic's end
