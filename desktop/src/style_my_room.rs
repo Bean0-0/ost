@@ -579,7 +579,17 @@ impl SaveError {
 
     fn of(e: &std::io::Error) -> SaveError {
         match e.raw_os_error() {
+            #[cfg(windows)]
+            _ if matches!(
+                e.kind(),
+                std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded
+            ) =>
+            {
+                SaveError::DiskFull
+            }
+            #[cfg(unix)]
             Some(libc::ENOSPC) | Some(libc::EDQUOT) => SaveError::DiskFull,
+            #[cfg(unix)]
             Some(libc::EACCES) | Some(libc::EPERM) | Some(libc::EROFS) | Some(libc::ENOTDIR) => {
                 SaveError::Folder
             }

@@ -181,6 +181,7 @@ fn mic_permitted(d: &Device) -> bool {
 
 /// [`endpoints`] before the organization's policy picks among them.
 fn all_endpoints(host: &cpal::Host, input: bool) -> Vec<Device> {
+    #[cfg(target_os = "linux")]
     use cpal::DeviceDirection;
     let devices: Vec<Device> = if input {
         host.input_devices()
@@ -191,27 +192,34 @@ fn all_endpoints(host: &cpal::Host, input: bool) -> Vec<Device> {
             .map(|it| it.collect())
             .unwrap_or_default()
     };
-    if host.id() != cpal::HostId::PipeWire {
-        return devices;
+    #[cfg(not(target_os = "linux"))]
+    {
+        devices
     }
-    devices
-        .into_iter()
-        .filter(|d| {
-            let Ok(desc) = d.description() else {
-                return false;
-            };
-            let real = desc.driver().is_some_and(|f| f != "client-node");
-            let right_way = if input {
-                desc.direction() == DeviceDirection::Input
-            } else {
-                matches!(
-                    desc.direction(),
-                    DeviceDirection::Output | DeviceDirection::Duplex
-                )
-            };
-            real && right_way
-        })
-        .collect()
+    #[cfg(target_os = "linux")]
+    {
+        if host.id() != cpal::HostId::PipeWire {
+            return devices;
+        }
+        devices
+            .into_iter()
+            .filter(|d| {
+                let Ok(desc) = d.description() else {
+                    return false;
+                };
+                let real = desc.driver().is_some_and(|f| f != "client-node");
+                let right_way = if input {
+                    desc.direction() == DeviceDirection::Input
+                } else {
+                    matches!(
+                        desc.direction(),
+                        DeviceDirection::Output | DeviceDirection::Duplex
+                    )
+                };
+                real && right_way
+            })
+            .collect()
+    }
 }
 
 /// The system's default devices' names: (microphone, speaker).
@@ -288,8 +296,23 @@ fn find_named(host: &cpal::Host, input: bool, name: &str) -> Option<Device> {
     named
 }
 
+/// One of Teams' audio devices (the Calls app's device menu): a card with
+/// both a microphone and a speaker, used together.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct DeviceGroup {
+    /// PipeWire's device id.
+    pub id: String,
+    /// The card's name; empty for the computer's own audio, which Teams
+    /// calls "PC Mic and Speakers".
+    pub label: String,
+    /// The computer's built-in audio.
+    pub internal: bool,
+    /// The microphone's and the speaker's names (as `audio::DevicePicture`).
+    pub mic: String,
+    pub speaker: String,
+}
+
 /// The audio devices as one query of the sound server found them.
-#[cfg(target_os = "linux")]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DevicePicture {
     /// The microphones a person picks from: (unique device id, name), before
@@ -302,13 +325,12 @@ pub struct DevicePicture {
     pub default_input: Option<String>,
     pub default_output: Option<String>,
     /// The cards with a microphone and a speaker both listed above.
-    pub groups: Vec<super::pw_defaults::DeviceGroup>,
+    pub groups: Vec<DeviceGroup>,
     /// PipeWire's speakers by name, each with whether it can play spatial
     /// audio (`spatial::speaker_capable`).
     pub spatial: Vec<(String, bool)>,
 }
 
-#[cfg(target_os = "linux")]
 impl DevicePicture {
     /// Teams' isSpatialCapable for the speaker calls use: `chosen`, else the
     /// system's default. Not for one that isn't there.
@@ -437,6 +459,15 @@ fn spatial_speakers(endpoints: &[super::room_devices::Endpoint]) -> Vec<(String,
 #[cfg(target_os = "linux")]
 fn alsa_picture() -> Option<DevicePicture> {
     let host = cpal::host_from_id(cpal::HostId::Alsa).ok()?;
+    host_picture(host)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn query_device_picture() -> Option<DevicePicture> {
+    host_picture(cpal::default_host())
+}
+
+fn host_picture(host: cpal::Host) -> Option<DevicePicture> {
     Some(DevicePicture {
         inputs: all_endpoints(&host, true)
             .iter()
@@ -1012,6 +1043,25 @@ impl AudioPlayback {
 
 /// Open the chosen (else default) microphone, sending 20 ms frames at
 /// 8 kHz to `frame_tx` and keeping MIC_LEVEL current.
+#[path = "portable/device_stream.rs"]
+mod device_stream;
+
+fn stream_config(
+    device: &Device,
+    input: bool,
+    target: u32,
+) -> Option<(StreamConfig, u32, SampleFormat)> {
+    #[cfg(target_os = "linux")]
+    {
+        pick_config(device, input, target).map(|(config, rate)| (config, rate, SampleFormat::I16))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = target;
+        device_stream::pick_config(device, input)
+    }
+}
+
 fn open_capture(frame_tx: mpsc::SyncSender<Vec<i16>>, target: u32) -> Option<cpal::Stream> {
     let host = cpal::default_host();
     let Some(device) = pick_device(&host, true) else {
@@ -1020,7 +1070,7 @@ fn open_capture(frame_tx: mpsc::SyncSender<Vec<i16>>, target: u32) -> Option<cpa
     };
     let dev_name = device_name(&device).unwrap_or_else(|| "unknown".into());
     tracing::info!("Audio input device: {}", dev_name);
-    let Some((config, device_rate)) = pick_config(&device, true, target) else {
+    let Some((config, device_rate, format)) = stream_config(&device, true, target) else {
         tracing::warn!("Cannot find suitable input config for {}", dev_name);
         super::device_health::mic_failed("no usable configuration");
         return None;
@@ -1032,7 +1082,9 @@ fn open_capture(frame_tx: mpsc::SyncSender<Vec<i16>>, target: u32) -> Option<cpa
     tracing::info!(channels = config.channels, rate = device_rate, buffer = ?config.buffer_size, "audio capture config");
     let mut logged = 0u32;
     let mut acc = Vec::<i16>::with_capacity(frame_device_samples * 2);
-    let stream = match device.build_input_stream(
+    let stream = match device_stream::input_stream(
+        &device,
+        format,
         config,
         move |data: &[i16], _: &cpal::InputCallbackInfo| {
             // OST_DUMP_MIC=<file>: the device's raw samples (diagnostics).
@@ -1165,7 +1217,7 @@ fn open_playback(
     };
     let dev_name = device_name(&device).unwrap_or_else(|| "unknown".into());
     tracing::info!("Audio output device: {}", dev_name);
-    let Some((config, rate)) = pick_config(&device, false, target) else {
+    let Some((config, rate, format)) = stream_config(&device, false, target) else {
         tracing::warn!("Cannot find suitable output config for {}", dev_name);
         super::device_health::note_speaker(super::device_health::Open::Failed);
         return None;
@@ -1176,7 +1228,9 @@ fn open_playback(
     // What the playout buffer gives each callback (kept, so the audio
     // thread doesn't allocate once it has the device's period).
     let mut next: Vec<[i16; 2]> = Vec::new();
-    let stream = match device.build_output_stream(
+    let stream = match device_stream::output_stream(
+        &device,
+        format,
         config,
         move |data: &mut [i16], _: &cpal::OutputCallbackInfo| {
             let volume = SPEAKER_VOLUME.load(std::sync::atomic::Ordering::Relaxed) as i32;
@@ -1236,6 +1290,7 @@ fn open_playback(
 
 /// Pick a mono i16 stream config, preferring 8000 Hz but falling back to
 /// the device's default rate.
+#[cfg(target_os = "linux")]
 fn pick_config(device: &Device, input: bool, target: u32) -> Option<(StreamConfig, u32)> {
     // Collect into Vec since input/output iterators are different types.
     let configs: Vec<cpal::SupportedStreamConfigRange> = if input {

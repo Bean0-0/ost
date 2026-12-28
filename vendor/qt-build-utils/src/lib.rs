@@ -379,7 +379,9 @@ impl QtBuild {
         let mut qmlcachegen_file_paths = Vec::new();
 
         // qmlcachegen has a different CLI in Qt 5, so only support Qt >= 6
-        if self.qt_installation.version().major >= 6 {
+        if self.qt_installation.version().major >= 6
+            && std::env::var_os("OST_NO_QMLCACHE").is_none()
+        {
             let qml_cache_args = QmlCacheArguments {
                 uri: uri.clone(),
                 qmldir_path: qmldir_file_path.clone(),
@@ -434,16 +436,18 @@ impl QtBuild {
                 let peaks = std::sync::Mutex::new(Vec::new());
                 std::thread::scope(|scope| {
                     for _ in 0..jobs.min(qml_files.len()).max(1) {
-                        scope.spawn(|| loop {
-                            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                            let Some(file) = qml_files.get(i) else { break };
-                            let (_, peak_kib) = qmlcachegen
-                                .compile_measured(qml_cache_args.clone(), file.get_path());
-                            if let Some(k) = peak_kib {
-                                peaks
-                                    .lock()
-                                    .expect("qmlcachegen peaks lock")
-                                    .push((file.get_path().to_path_buf(), k));
+                        scope.spawn(|| {
+                            loop {
+                                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                let Some(file) = qml_files.get(i) else { break };
+                                let (_, peak_kib) = qmlcachegen
+                                    .compile_measured(qml_cache_args.clone(), file.get_path());
+                                if let Some(k) = peak_kib {
+                                    peaks
+                                        .lock()
+                                        .expect("qmlcachegen peaks lock")
+                                        .push((file.get_path().to_path_buf(), k));
+                                }
                             }
                         });
                     }

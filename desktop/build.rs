@@ -763,7 +763,15 @@ fn main() {
                 cc.define("OST_TEST_HARNESS", None);
             }
             cc.file("src/webengine.cpp");
-            cc.file("src/web_gpu_probe.cpp");
+            if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+                cc.file("src/web_gpu_probe.cpp");
+            }
+            if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+                cc.flag("/bigobj")
+                    .flag("/utf-8")
+                    .flag("/Zc:__cplusplus")
+                    .flag("/permissive-");
+            }
             cc.file("src/native.cpp");
             cc.file("src/pdfpages.cpp");
             cc.file("src/a11ypress.cpp");
@@ -930,6 +938,7 @@ fn main() {
     // through PKG_CONFIG_PATH): their major versions are the sonames
     // ffmpeg_lazy.cpp opens.
     println!("cargo::rerun-if-env-changed=PKG_CONFIG_PATH");
+    println!("cargo::rerun-if-env-changed=FFMPEG_INCLUDE_DIR");
     let ffmpeg_includes: Vec<String> = std::process::Command::new("pkg-config")
         .arg("--cflags-only-I")
         .args([
@@ -953,17 +962,24 @@ fn main() {
     // SAFETY: only adds include paths to the C++ build.
     let builder = unsafe {
         builder.cc_builder(|cc| {
+            if let Some(dir) = std::env::var_os("FFMPEG_INCLUDE_DIR") {
+                cc.include(dir);
+            }
             for p in &ffmpeg_includes {
                 cc.include(p);
             }
         })
     };
+    println!("cargo::rerun-if-env-changed=OST_NO_QMLCACHE");
     builder.build();
     // Every .mjs module was compiled into the binary (TASK-0767): with
     // qmlcachegen's unit missing, Qt would compile that module from source
     // at every start again.
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
-    for m in &mjs {
+    for m in mjs
+        .iter()
+        .filter(|_| std::env::var_os("OST_NO_QMLCACHE").is_none())
+    {
         let name = std::path::Path::new(m).file_name().expect("mjs file name");
         let unit = out
             .join("qmlcachegen/com/ost/desktop")
@@ -1301,6 +1317,6 @@ fn find_qsb() -> Option<std::path::PathBuf> {
         dirs.extend(std::env::split_paths(&path));
     }
     dirs.into_iter()
-        .map(|d| d.join("qsb"))
+        .map(|d| d.join(format!("qsb{}", std::env::consts::EXE_SUFFIX)))
         .find(|p| p.is_file())
 }

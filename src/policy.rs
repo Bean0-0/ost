@@ -230,6 +230,7 @@ pub fn load_from(path: &Path) -> Loaded {
         }
     };
     let mut warnings = Vec::new();
+    #[cfg(unix)]
     if let Ok(m) = std::fs::metadata(path) {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
         if m.permissions().mode() & 0o022 != 0 {

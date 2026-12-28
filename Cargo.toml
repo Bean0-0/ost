@@ -110,7 +110,6 @@ cpal = { version = "0.18", optional = true }
 opus = { version = "0.4", optional = true }
 
 # Video capture/display (optional — requires V4L2, SDL2, nasm on Linux)
-v4l = { version = "0.14", optional = true }
 openh264 = { version = "0.9", optional = true }
 # Cameras that only send MJPG (and PipeWire nodes offering it).
 zune-jpeg = { version = "0.5", optional = true, default-features = false, features = ["std", "x86"] }
@@ -121,17 +120,24 @@ openh264-sys2 = { version = "0.9", optional = true }
 sdl2 = { version = "0.39", optional = true }
 # Screen sharing (ScreenCast portal), cameras in the Flatpak (Camera portal)
 # and, in the Flatpak, the key the sign-in is sealed with (Secret portal).
-ashpd = { version = "0.14", default-features = false, features = ["tokio", "screencast", "remote_desktop", "camera", "secret", "global_shortcuts"] }
 # v0_3_53 as cpal asks for it (camera_pw.rs uses its TARGET_OBJECT), so the
 # video feature builds without audio too.
-pipewire = { version = "0.10", optional = true, features = ["v0_3_53"] }
 # The HTML tokenizer of the one sanitizer for HTML from outside (src/html_safe.rs).
 html5ever = "0.40"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+v4l = { version = "0.14", optional = true }
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "screencast", "remote_desktop", "camera", "secret", "global_shortcuts"] }
+pipewire = { version = "0.10", optional = true, features = ["v0_3_53"] }
+cpal = { version = "0.18", optional = true, features = ["pipewire"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+sonora = { version = "=0.3.0", optional = true }
 
 [features]
 default = []
 # PipeWire: real sinks and sources by name (the ALSA host lists plugins).
-audio = ["cpal", "cpal/pipewire", "pipewire", "opus"]
+audio = ["cpal", "dep:sonora", "pipewire", "opus"]
 # Camera (PipeWire, the Camera portal in the Flatpak, V4L2 as the fallback)
 # and H.264 (the desktop app); video-capture adds the SDL viewer.
 video = ["v4l", "openh264", "openh264-sys2", "ost-vfx", "zune-jpeg", "pipewire"]

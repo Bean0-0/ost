@@ -173,21 +173,7 @@ fn query() -> Option<(Option<String>, Option<String>)> {
     Some((describe(&d.0), describe(&d.1)))
 }
 
-/// One of Teams' audio devices (the Calls app's device menu): a card with
-/// both a microphone and a speaker, used together.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct DeviceGroup {
-    /// PipeWire's device id.
-    pub id: String,
-    /// The card's name; empty for the computer's own audio, which Teams
-    /// calls "PC Mic and Speakers".
-    pub label: String,
-    /// The computer's built-in audio.
-    pub internal: bool,
-    /// The microphone's and the speaker's names (as `audio::DevicePicture`).
-    pub mic: String,
-    pub speaker: String,
-}
+pub use super::audio::DeviceGroup;
 
 /// An endpoint PipeWire lists: its device id, whether it's a speaker, and
 /// its description.

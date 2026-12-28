@@ -92,6 +92,12 @@ pub fn start(on_action: impl Fn(Action) + Send + Sync + 'static) {
 /// connection (unique name), checked once per connection.
 static CALLERS: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
 
+#[cfg(not(target_os = "linux"))]
+fn own_uid() -> Option<u32> {
+    None
+}
+
+#[cfg(target_os = "linux")]
 fn own_uid() -> Option<u32> {
     use std::os::unix::fs::MetadataExt;
     std::fs::metadata("/proc/self").ok().map(|m| m.uid())

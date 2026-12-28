@@ -48,8 +48,11 @@ use core::pin::Pin;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, Write};
+#[cfg(target_os = "linux")]
 use std::os::fd::OwnedFd;
+#[cfg(target_os = "linux")]
 use std::os::unix::net::UnixStream;
+#[cfg(target_os = "linux")]
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -93,6 +96,7 @@ pub enum Opened {
 struct Broken(&'static str);
 
 /// Fill `buf` before `end`, however slowly the bytes come.
+#[cfg(target_os = "linux")]
 fn read_by(from: &mut UnixStream, buf: &mut [u8], end: Instant) -> Result<(), Broken> {
     let mut at = 0;
     while at < buf.len() {
@@ -111,6 +115,7 @@ fn read_by(from: &mut UnixStream, buf: &mut [u8], end: Instant) -> Result<(), Br
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 fn read_answer(from: &mut UnixStream, end: Instant) -> Result<[u32; ANSWER_WORDS], Broken> {
     let mut head = [0u8; ANSWER_WORDS * 4];
     read_by(from, &mut head, end)?;
@@ -118,6 +123,7 @@ fn read_answer(from: &mut UnixStream, end: Instant) -> Result<[u32; ANSWER_WORDS
 }
 
 /// The first answer: how many pages.
+#[cfg(target_os = "linux")]
 fn read_opened(from: &mut UnixStream, time: Duration) -> Result<Opened, Broken> {
     match read_answer(from, Instant::now() + time)? {
         [_, OK, count @ 1..=MAX_PAGES, 0, 0] => Ok(Opened::Pages(count)),
@@ -128,6 +134,7 @@ fn read_opened(from: &mut UnixStream, time: Duration) -> Result<Opened, Broken> 
 }
 
 /// Ask for a page, `width` pixels wide. None: it can't be drawn.
+#[cfg(target_os = "linux")]
 fn ask(
     process: &mut UnixStream,
     page: u32,
@@ -188,6 +195,7 @@ impl Shared {
 
 /// The production process: none of OST's environment but where the loader
 /// and Qt find their files (AppImage, Flatpak), `/` as its folder.
+#[cfg(target_os = "linux")]
 fn command() -> Command {
     // (The running file itself: once an update has put another in its place,
     // current_exe names one that's gone.)
@@ -208,6 +216,7 @@ fn command() -> Command {
 }
 
 /// The worker's side of a document.
+#[cfg(target_os = "linux")]
 struct Worker<'a> {
     file: File,
     shared: &'a Shared,
@@ -217,6 +226,7 @@ struct Worker<'a> {
     ended: usize,
 }
 
+#[cfg(target_os = "linux")]
 impl Worker<'_> {
     /// Start a process and hear how many pages there are. (On the thread
     /// that waits for it: the process ends with the thread that started it,
@@ -293,6 +303,7 @@ impl Worker<'_> {
 /// A document's worker, until `asks` closes: `opened` hears how many pages
 /// it has, or None when nothing of it can be shown, which may also turn out
 /// later, once none of its pages could be drawn.
+#[cfg(target_os = "linux")]
 fn work(
     path: &std::path::Path,
     shared: &Shared,
@@ -368,6 +379,7 @@ struct Document {
     shared: Arc<Shared>,
 }
 
+#[cfg(target_os = "linux")]
 impl Document {
     fn open(
         path: std::path::PathBuf,
@@ -386,6 +398,20 @@ impl Document {
             })?;
         lock(&DOCUMENTS).get_or_insert_default().insert(id, send);
         Ok(Self { id, shared })
+    }
+}
+
+// Never render an untrusted PDF without the confined child.
+#[cfg(not(target_os = "linux"))]
+impl Document {
+    fn open(
+        _: std::path::PathBuf,
+        _: impl Fn(u64, Option<u32>) + Send + 'static,
+    ) -> std::io::Result<Self> {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "PDF sandbox unavailable",
+        ))
     }
 }
 

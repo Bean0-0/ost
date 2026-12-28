@@ -391,6 +391,7 @@ extern "C" void ost_quit_application() noexcept
 #include <fcntl.h>
 #include <memory>
 #include <thread>
+#ifdef __linux__
 #include <unistd.h>
 
 // SIGTERM, SIGINT and SIGHUP (a session logging out, systemctl stopping
@@ -518,6 +519,12 @@ extern "C" bool ost_quit_signal_seen() noexcept
     return quitSignalled != 0;
 }
 
+#else
+// Qt handles window close and desktop session termination on these hosts.
+extern "C" bool ost_quit_on_signals() noexcept { return true; }
+extern "C" bool ost_quit_signal_seen() noexcept { return false; }
+#endif
+
 #include <QtMultimedia/QAudioDevice>
 #include <QtMultimedia/QMediaDevices>
 
@@ -546,7 +553,9 @@ extern "C" int ost_first_audio_devices() noexcept
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#ifdef __linux__
 #include <dlfcn.h>
+#endif
 #include <iterator>
 #include <memory>
 #include <type_traits>
@@ -671,7 +680,7 @@ const WlRegistryListener globals_listener {
 WaylandGlobals *wayland_globals()
 {
     static WaylandGlobals *globals = []() -> WaylandGlobals * {
-#if QT_CONFIG(wayland)
+#if defined(QT_FEATURE_wayland) && QT_FEATURE_wayland == 1 && defined(__linux__)
         auto *wa = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>() : nullptr;
         void *display = wa ? static_cast<void *>(wa->display()) : nullptr;
         if (!display)
@@ -844,6 +853,9 @@ QByteArray &banner_output_line()
 // would never show there; nor where the compositor offers none.
 const LayerShell *layer_shell()
 {
+#ifndef __linux__
+    return nullptr;
+#else
     if (gnome_family())
         return nullptr;
     if (QGuiApplication::platformName().startsWith(QLatin1String("wayland")) && !compositor_has_layer_shell())
@@ -878,6 +890,7 @@ const LayerShell *layer_shell()
                 && ls.setActivateOnShow && ls.setScope;
     }();
     return ok ? &ls : nullptr;
+#endif
 }
 
 QWindow *window_titled(const char *title)
@@ -908,7 +921,7 @@ QPointer<QWindow> &banner_keys_from()
 }
 void x11_give_keyboard(QWindow *to, QWindow *from)
 {
-#if QT_CONFIG(xcb)
+#if defined(QT_FEATURE_xcb) && QT_FEATURE_xcb == 1 && defined(__linux__)
     auto *x11 = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QX11Application>() : nullptr;
     xcb_connection_t *c = x11 ? x11->connection() : nullptr;
     void *lib = c ? dlopen("libxcb.so.1", RTLD_NOW | RTLD_NOLOAD) : nullptr;
@@ -989,7 +1002,13 @@ void x11_give_keyboard(QWindow *to, QWindow *from)
 // annotation overlay, the sharing control bar, the call monitor suggestion:
 // their color is "transparent"). Before the QGuiApplication exists, as Qt
 // wants for the default format.
+#ifdef __linux__
 #include "wayland_decorations.h"
+#else
+namespace ost_wayland_decorations {
+constexpr bool compositor_decorates_windows() { return false; }
+}
+#endif
 
 extern "C" void ost_opaque_surfaces() noexcept
 {
@@ -1398,7 +1417,7 @@ static_assert(sizeof(OstDock) == 92 && sizeof(OstDesktop) == 96);
 extern "C" bool ost_work_area(const OstDesktop *d, OstRect *out) noexcept;
 
 namespace {
-#if QT_CONFIG(xcb)
+#if defined(QT_FEATURE_xcb) && QT_FEATURE_xcb == 1 && defined(__linux__)
 // The libxcb calls (Qt's own copy, loaded with its xcb plugin) that read the
 // panels' properties, and the replies they answer with.
 struct XcbCookie

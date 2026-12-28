@@ -119,6 +119,7 @@ impl Secrets {
     }
 }
 
+#[cfg(target_os = "linux")]
 mod portal_secret;
 
 const KEYRING_SERVICE: &str = "ost";
@@ -209,6 +210,7 @@ fn open_secret_store() -> Option<Box<dyn SecretStore>> {
     if let Some(store) = test_keyring::store() {
         return Some(Box::new(store));
     }
+    #[cfg(target_os = "linux")]
     if portal_secret::in_flatpak()
         && let Some(store) = Config::config_dir()
             .ok()
@@ -1073,6 +1075,7 @@ impl Config {
                     let lock = ProfileLock::take(path);
                     return Self::load_locked(path, store, no_keyring, account, Some(&lock));
                 }
+                #[cfg(target_os = "linux")]
                 Some(Ok(None)) if portal_secret::in_flatpak() && !account.is_empty() => {
                     // An OST Flatpak from before the Secret portal kept the
                     // sign-in in the Secret Service, which this sandbox can

@@ -7,7 +7,9 @@
 // Flatpak runtime ships -2).
 fn main() {
     println!("cargo::rerun-if-changed=src/calling/native/apm.cpp");
-    if std::env::var_os("CARGO_FEATURE_AUDIO").is_none() {
+    if std::env::var_os("CARGO_FEATURE_AUDIO").is_none()
+        || std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux")
+    {
         return;
     }
     let probe = |name: &str, min: &str, link: bool| {

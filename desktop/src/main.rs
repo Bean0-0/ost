@@ -58,6 +58,7 @@ mod net_guard_test;
 mod net_state;
 mod notify_bus;
 mod open_timing;
+#[cfg(target_os = "linux")]
 mod pdf_child;
 mod pdf_pages;
 mod pdf_protocol;
@@ -78,7 +79,12 @@ mod settings_search;
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod sign_out_ask_tests;
+#[cfg(target_os = "linux")]
 mod silent_bus;
+#[cfg(unix)]
+use std::os::unix::net as local_socket;
+#[cfg(windows)]
+use uds_windows as local_socket;
 mod style_my_room;
 mod teams_link;
 mod timeline_cache;
@@ -1038,7 +1044,7 @@ enum Instance {
     HandedOver,
     /// This launch is the instance: it listens here, holding the lock.
     Primary(
-        std::os::unix::net::UnixListener,
+        crate::local_socket::UnixListener,
         Option<teams_cli::private_fs::FileLock>,
     ),
     /// Neither: run without the single-instance socket.
@@ -1052,7 +1058,7 @@ enum Instance {
 /// A line the instance couldn't take (it was leaving) is tried again until
 /// the lock frees or `wait` runs out.
 fn claim_instance(path: &std::path::Path, line: &str, wait: std::time::Duration) -> Instance {
-    use std::os::unix::net::{UnixListener, UnixStream};
+    use crate::local_socket::{UnixListener, UnixStream};
     use teams_cli::private_fs::{FileLock, TryLock};
     let deadline = std::time::Instant::now() + wait;
     loop {
@@ -1102,7 +1108,7 @@ fn claim_instance(path: &std::path::Path, line: &str, wait: std::time::Duration)
 /// own (the protocol's one line per connection).
 fn send_instance_line(path: &std::path::Path, line: &str) -> std::io::Result<()> {
     use std::io::Write;
-    let mut s = std::os::unix::net::UnixStream::connect(path)?;
+    let mut s = crate::local_socket::UnixStream::connect(path)?;
     s.write_all(line.as_bytes())?;
     s.flush()
 }
@@ -1227,7 +1233,7 @@ static INSTANCE_BUSY: std::sync::atomic::AtomicUsize = std::sync::atomic::Atomic
 
 /// The listening socket's descriptor (a clone): the restart's drain polls it
 /// for launches waiting in its backlog.
-static INSTANCE_LISTENER: std::sync::Mutex<Option<std::os::unix::net::UnixListener>> =
+static INSTANCE_LISTENER: std::sync::Mutex<Option<crate::local_socket::UnixListener>> =
     std::sync::Mutex::new(None);
 
 fn early_lines() -> std::sync::MutexGuard<'static, EarlyLines> {
@@ -1294,7 +1300,7 @@ fn take_instance_line(line: &str) {
 }
 
 /// Take later launches' lines from `listener`, on a thread of its own.
-fn serve_instance(listener: std::os::unix::net::UnixListener) {
+fn serve_instance(listener: crate::local_socket::UnixListener) {
     if let Ok(clone) = listener.try_clone()
         && let Ok(mut l) = INSTANCE_LISTENER.lock()
     {
@@ -1317,6 +1323,16 @@ fn serve_instance(listener: std::os::unix::net::UnixListener) {
 /// those being read, at most `limit`; then the lines kept so far. A launch
 /// that finds no socket now waits on the instance lock (HANDOVER_WAIT,
 /// longer than `limit`) and hands over to the OST the restart starts.
+#[cfg(windows)]
+fn drain_instance_lines(limit: std::time::Duration) -> Vec<String> {
+    wait_until_quiet(
+        || INSTANCE_BUSY.load(std::sync::atomic::Ordering::SeqCst) > 0,
+        limit,
+    );
+    early_lines().lines.clone()
+}
+
+#[cfg(unix)]
 fn drain_instance_lines(limit: std::time::Duration) -> Vec<String> {
     use std::os::fd::AsRawFd;
     let fd = INSTANCE_LISTENER
@@ -1347,6 +1363,7 @@ fn drain_instance_lines(limit: std::time::Duration) -> Vec<String> {
 }
 
 /// Whether a connection waits in the backlog of the listening socket `fd`.
+#[cfg(unix)]
 fn backlog_waiting(fd: std::os::fd::RawFd) -> bool {
     let mut p = libc::pollfd {
         fd,
@@ -1407,7 +1424,7 @@ fn retake_instance_socket() -> bool {
         return false;
     };
     let _ = std::fs::remove_file(&path);
-    let Ok(listener) = std::os::unix::net::UnixListener::bind(&path) else {
+    let Ok(listener) = crate::local_socket::UnixListener::bind(&path) else {
         return false;
     };
     if owner_only_socket(&path).is_err() {
@@ -1496,7 +1513,6 @@ fn first_audio_devices(
             )
         });
         move || -> std::io::Error {
-            use std::os::unix::process::CommandExt;
             let mut cmd = match cmd {
                 Ok(c) => c,
                 Err(e) => return e,
@@ -1539,7 +1555,7 @@ fn first_audio_devices(
             if unsafe { ost_quit_signal_seen() } {
                 return audio_start::quit_requested();
             }
-            let err = cmd.exec();
+            let err = replace_process(&mut cmd);
             // (Not started again: the socket back, or a second launch would
             // start a second OST.)
             if single {
@@ -1583,6 +1599,17 @@ fn first_audio_devices(
 }
 
 /// Make the socket at `path` reachable by its owner only (0600).
+#[cfg(windows)]
+fn owner_only_socket(path: &std::path::Path) -> std::io::Result<()> {
+    // The AF_UNIX endpoint inherits its per-user runtime directory's ACL.
+    let base = teams_cli::private_fs::runtime_dir().ok_or(std::io::ErrorKind::NotFound)?;
+    if !path.starts_with(base) {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
 fn owner_only_socket(path: &std::path::Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
@@ -1900,6 +1927,19 @@ fn restart_command(
     cmd
 }
 
+fn replace_process(cmd: &mut std::process::Command) -> std::io::Error {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.exec()
+    }
+    #[cfg(windows)]
+    match cmd.spawn() {
+        Ok(_) => std::process::exit(0),
+        Err(error) => error,
+    }
+}
+
 fn main() {
     // Copilot's code-mode sandbox (TASK-0379): before anything else starts
     // (no logging, settings, tokens or Qt), so the process holds nothing.
@@ -1907,6 +1947,7 @@ fn main() {
         ka_sandbox::child_main();
     }
     // The process a PDF preview's pages are drawn in, likewise (TASK-1284).
+    #[cfg(target_os = "linux")]
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(pdf_child::CHILD_FLAG)) {
         pdf_child::child_main();
     }
@@ -2060,6 +2101,7 @@ fn main() {
     // asked first, with a limit, and kept from them when it is silent
     // (TASK-1349, silent_bus.rs).
     // SAFETY: as above, while main is the only thread; Qt hasn't started.
+    #[cfg(target_os = "linux")]
     let session_bus = unsafe { silent_bus::keep_from_waiting(silent_bus::LIMIT) };
     let link = link_argument(&args).map(str::to_string);
     let single = single_instance(&args);
@@ -2117,7 +2159,7 @@ fn main() {
                 return false;
             }
             let answers = backend::instance_socket_for(p.unwrap_or_default())
-                .is_some_and(|s| std::os::unix::net::UnixStream::connect(s).is_ok());
+                .is_some_and(|s| crate::local_socket::UnixStream::connect(s).is_ok());
             let name = match p {
                 Some(p) => format!("ost-desktop-{p}.log"),
                 None => "ost-desktop.log".to_string(),
@@ -2193,6 +2235,7 @@ fn main() {
         );
     }
     teams_cli::policy::log_in_force();
+    #[cfg(target_os = "linux")]
     silent_bus::log(&session_bus);
     // The TLS library and the key exchange it offers (post-quantum hybrid
     // first or not), for diagnostics and audits (TASK-0520).
@@ -2638,11 +2681,15 @@ fn main() {
     if backend::restart_requested()
         && let Ok(exe) = std::env::current_exe().map(|e| backend::installed_path(&e))
     {
-        use std::os::unix::process::CommandExt;
         if single {
             release_instance_socket();
         }
-        let err = restart_command(exe, &args, link.as_deref(), qt_env::kept()).exec();
+        let err = replace_process(&mut restart_command(
+            exe,
+            &args,
+            link.as_deref(),
+            qt_env::kept(),
+        ));
         tracing::warn!("restart failed: {err}");
     }
     // Tear down our own Qt objects while the application still exists: the
@@ -2819,7 +2866,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("ost-desktop.sock");
-        let _listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let _listener = crate::local_socket::UnixListener::bind(&path).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o777)).unwrap();
         owner_only_socket(&path).unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
@@ -3031,10 +3078,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("s");
-        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let listener = crate::local_socket::UnixListener::bind(&path).unwrap();
         let fd = listener.as_raw_fd();
         assert!(!backlog_waiting(fd));
-        let _client = std::os::unix::net::UnixStream::connect(&path).unwrap();
+        let _client = crate::local_socket::UnixStream::connect(&path).unwrap();
         assert!(backlog_waiting(fd));
         // Still waiting: the wait runs to its limit.
         let t = Instant::now();
@@ -3072,7 +3119,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("s");
-        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let listener = crate::local_socket::UnixListener::bind(&path).unwrap();
         let own = "link\tmsteams:/l/chat/19:own@thread.v2/x\n";
         let kept = vec![
             "link\tmsteams:/l/chat/19:a@thread.v2/x\n".to_string(),
@@ -3172,7 +3219,7 @@ mod tests {
         let long = format!("link\t{}\n", "a".repeat(INSTANCE_LINE_MAX as usize));
         assert_eq!(read_instance_line(long.as_bytes()), None);
         // A client that stalls: the socket's read timeout ends the read.
-        let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
+        let (a, b) = crate::local_socket::UnixStream::pair().unwrap();
         b.set_read_timeout(Some(std::time::Duration::from_millis(50)))
             .unwrap();
         let started = std::time::Instant::now();

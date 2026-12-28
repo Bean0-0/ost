@@ -20,6 +20,11 @@ pub fn runtime_dir() -> Option<PathBuf> {
     runtime_dir_from(&env_os)
 }
 
+#[cfg(windows)]
+pub fn passwd_home() -> Option<std::ffi::OsString> {
+    directories::BaseDirs::new().map(|dirs| dirs.home_dir().as_os_str().to_owned())
+}
+
 /// The user's home folder from the password database (for a process
 /// started without HOME), if it has one.
 #[cfg(unix)]
@@ -51,6 +56,15 @@ pub fn env_os(name: &str) -> Option<std::ffi::OsString> {
     #[cfg(any(test, feature = "test-support"))]
     if let Some(v) = test_home::var(name) {
         return v;
+    }
+    #[cfg(windows)]
+    if let Some(base) = directories::BaseDirs::new() {
+        match name {
+            "XDG_STATE_HOME" => return Some(base.data_local_dir().as_os_str().to_owned()),
+            "XDG_RUNTIME_DIR" => return Some(base.data_local_dir().join("Run").into_os_string()),
+            "XDG_CACHE_HOME" => return Some(base.cache_dir().join("Cache").into_os_string()),
+            _ => {}
+        }
     }
     std::env::var_os(name)
 }
@@ -315,6 +329,12 @@ impl FileLock {
                 }
             }
         }
+        #[cfg(windows)]
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => return TryLock::Busy,
+            Err(std::fs::TryLockError::Error(_)) => return TryLock::Unavailable,
+        }
         TryLock::Locked(Self { _file: file })
     }
 
@@ -366,6 +386,8 @@ impl FileLock {
                 return None;
             }
         }
+        #[cfg(windows)]
+        file.lock().ok()?;
         Some(Self { _file: file })
     }
 }

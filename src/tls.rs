@@ -23,6 +23,7 @@
 use std::ffi::{c_int, c_void};
 use std::fmt;
 use std::net::{TcpStream, ToSocketAddrs};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
@@ -239,7 +240,16 @@ pub fn offered_groups() -> Result<Vec<String>> {
     acceptor.set_certificate(&cert)?;
     acceptor.set_private_key(&key)?;
     let acceptor = acceptor.build();
+    #[cfg(unix)]
     let (server_end, client_end) = UnixStream::pair()?;
+    #[cfg(windows)]
+    let (server_end, client_end) = {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+        let client = TcpStream::connect(listener.local_addr()?)?;
+        let (server, peer) = listener.accept()?;
+        anyhow::ensure!(peer == client.local_addr()?, "unexpected local peer");
+        (server, client)
+    };
     for s in [&server_end, &client_end] {
         s.set_read_timeout(Some(PROBE_TIMEOUT))?;
         s.set_write_timeout(Some(PROBE_TIMEOUT))?;

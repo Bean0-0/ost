@@ -62,6 +62,12 @@ pub fn tune() {
 }
 
 /// The resident set in MB (/proc/self/statm), or 0.
+#[cfg(not(target_os = "linux"))]
+fn resident_mb() -> f64 {
+    0.0
+}
+
+#[cfg(target_os = "linux")]
 fn resident_mb() -> f64 {
     let Ok(s) = std::fs::read_to_string("/proc/self/statm") else {
         return 0.0;

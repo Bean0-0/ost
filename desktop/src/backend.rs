@@ -90,7 +90,14 @@ pub fn request_open_link(link: String) {
 /// for the default profile. Inside Flatpak, in the app's own runtime
 /// folder, the one every instance of the app shares.
 pub fn instance_socket_for(profile: &str) -> Option<std::path::PathBuf> {
+    #[cfg(target_os = "linux")]
     let runtime = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
+    #[cfg(not(target_os = "linux"))]
+    let runtime = {
+        let path = teams_cli::private_fs::runtime_dir()?;
+        teams_cli::private_fs::create_private_dir(&path).ok()?;
+        path
+    };
     instance_socket_in(&runtime, std::env::var_os("FLATPAK_ID"), profile)
 }
 
@@ -103,6 +110,7 @@ fn instance_socket_in(
     flatpak_id: Option<std::ffi::OsString>,
     profile: &str,
 ) -> Option<std::path::PathBuf> {
+    #[cfg(unix)]
     if !teams_cli::private_files::users_own_dir(runtime) {
         static WARNED: std::sync::Once = std::sync::Once::new();
         WARNED.call_once(|| {
@@ -164,8 +172,8 @@ mod instance_socket_tests {
 }
 
 /// A running profile's instance socket (main.rs's), if one answers.
-fn profile_socket(profile: &str) -> Option<std::os::unix::net::UnixStream> {
-    std::os::unix::net::UnixStream::connect(instance_socket_for(profile)?).ok()
+fn profile_socket(profile: &str) -> Option<crate::local_socket::UnixStream> {
+    crate::local_socket::UnixStream::connect(instance_socket_for(profile)?).ok()
 }
 
 unsafe extern "C" {
@@ -9181,6 +9189,11 @@ fn my_presence_json(p: &teams_cli::api::presence::UserPresence) -> String {
 /// The running binary was replaced on disk (a package upgrade): its
 /// `/proc/self/exe` link names a deleted file, or the file there now
 /// isn't the one that started (another inode).
+#[cfg(not(target_os = "linux"))]
+fn binary_replaced() -> bool {
+    false
+}
+#[cfg(target_os = "linux")]
 fn binary_replaced() -> bool {
     use std::os::unix::fs::MetadataExt;
     let Ok(link) = std::fs::read_link("/proc/self/exe") else {
@@ -9733,6 +9746,43 @@ pub(crate) fn spawn_reaped(mut cmd: std::process::Command) -> std::io::Result<u3
 
 /// `program arg`, started and reaped ([`spawn_reaped`]).
 pub(crate) fn open_with(program: &str, arg: impl AsRef<std::ffi::OsStr>) -> std::io::Result<u32> {
+    #[cfg(target_os = "macos")]
+    let program = if program == "xdg-open" {
+        "/usr/bin/open"
+    } else {
+        program
+    };
+    #[cfg(windows)]
+    if program == "xdg-open" {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "shell32")]
+        unsafe extern "system" {
+            fn ShellExecuteW(
+                hwnd: isize,
+                verb: *const u16,
+                file: *const u16,
+                params: *const u16,
+                dir: *const u16,
+                show: i32,
+            ) -> isize;
+        }
+        let file: Vec<u16> = arg.as_ref().encode_wide().chain([0]).collect();
+        // SAFETY: the terminated path is live through the call. Null requests the default verb and working directory.
+        let code = unsafe {
+            ShellExecuteW(
+                0,
+                std::ptr::null(),
+                file.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1,
+            )
+        };
+        if code <= 32 {
+            return Err(std::io::Error::other("Windows could not open the link"));
+        }
+        return Ok(0);
+    }
     let mut cmd = std::process::Command::new(program);
     cmd.arg(arg);
     spawn_reaped(cmd)
@@ -12524,17 +12574,10 @@ fn new_feedback_dir() -> Option<std::path::PathBuf> {
 
 /// The report's details for the reporter to review and attach.
 fn save_feedback_details(dir: &std::path::Path, text: &str) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    // Never through a symlink already in its place.
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(dir.join(teams_cli::feedback::DETAILS_FILE))?;
-    f.write_all(text.as_bytes())
+    teams_cli::private_fs::write_private(
+        &dir.join(teams_cli::feedback::DETAILS_FILE),
+        text.as_bytes(),
+    )
 }
 
 pub fn restart_requested() -> bool {
@@ -20732,6 +20775,13 @@ async fn reveal_in_file_manager(p: &std::path::Path) -> bool {
 /// A local path as a `file://` URI: every byte but RFC 3986's unreserved
 /// characters and `/` percent-encoded, so the path's `%`, `#`, `?`, quotes
 /// and backslashes can't change what it names (or end a GVariant string).
+#[cfg(windows)]
+fn file_uri(path: &std::path::Path) -> String {
+    url::Url::from_file_path(path)
+        .map(String::from)
+        .unwrap_or_default()
+}
+#[cfg(unix)]
 fn file_uri(path: &std::path::Path) -> String {
     use std::os::unix::ffi::OsStrExt;
     let mut out = String::from("file://");

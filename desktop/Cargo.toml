@@ -47,13 +47,19 @@ unicode-security = "0.1"
 # engine Teams runs them in, in a process of their own that a seccomp
 # filter keeps off files, sockets and exec (src/ka_sandbox.rs).
 rquickjs = "=0.15.0"
-seccompiler = "0.5"
 libc = "0.2"
 # The broker cookie's expiry (a JWT's claims; web_sso.rs).
 base64 = "0.23"
 # --websso-redirect-test's stand-in HTTPS server (test-harness builds only;
 # the version the engine already uses).
 openssl = { version = "0.10", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+seccompiler = "0.5"
+
+[target.'cfg(windows)'.dependencies]
+uds_windows = "1.2"
+url = "2"
 
 [features]
 # The desktop test harness (docs/desktop.md "Test harness"): the

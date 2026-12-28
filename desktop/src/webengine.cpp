@@ -28,7 +28,9 @@ extern "C" void ost_webengine_initialize() noexcept
 #include <QtCore/QMetaEnum>
 #include <QtCore/QMetaProperty>
 #include <atomic>
+#ifndef _WIN32
 #include <dlfcn.h>
+#endif
 
 // Qt WebEngine's libraries opened ahead of the silent renewal, on whatever
 // thread calls this (the backend calls it off the UI thread): opening them
@@ -40,6 +42,10 @@ extern "C" void ost_webengine_initialize() noexcept
 // a bundle that moved it: the import then loads them as before).
 extern "C" bool ost_webengine_preload() noexcept
 {
+#ifdef _WIN32
+    // Let the QML import resolve the correct release or debug plugin.
+    return false;
+#else
     static std::atomic<bool> loaded {false};
     if (loaded.load())
         return true;
@@ -57,6 +63,7 @@ extern "C" bool ost_webengine_preload() noexcept
     if (dlopen(plugin.constData(), RTLD_NOW | RTLD_LOCAL))
         loaded.store(true);
     return loaded.load();
+#endif
 }
 
 #include <QtCore/QList>
@@ -313,6 +320,10 @@ QList<QPointer<QObject>> webSsoProfiles;
 
 bool loadWebSsoPlugin(const char *path)
 {
+#ifndef __linux__
+    Q_UNUSED(path);
+    return false;
+#else
     void *handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
     if (!handle)
         return false;
@@ -328,6 +339,7 @@ bool loadWebSsoPlugin(const char *path)
     webSsoSet = set;
     webSsoTakeUsed.store(reinterpret_cast<WebSsoTakeUsed>(dlsym(handle, "ost_websso_plugin_take_used")));
     return true;
+#endif
 }
 
 // Session cookies (the broker's credential is one) out of crash recovery:

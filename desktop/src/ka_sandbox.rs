@@ -455,12 +455,14 @@ fn child_session(
     write_line(out, &FromChild::Result(finish)).map_err(|e| e.to_string())
 }
 
+#[cfg(target_os = "linux")]
 unsafe extern "C" {
     fn tzset();
 }
 
 /// Limits, closed descriptors, the cached time zone, seeded hash keys, then
 /// the seccomp filter.
+#[cfg(target_os = "linux")]
 fn harden() -> Result<(), String> {
     // Seed run_vm's HashMap keys before lockdown: glibc's first getrandom uses rt_sigprocmask.
     let _ = std::hash::RandomState::new();
@@ -472,6 +474,7 @@ fn harden() -> Result<(), String> {
 /// The process's limits: no core files and no file writes, 330 s of CPU
 /// (the kernel kills it past 340), 1.5 GiB of data (the VM itself stops
 /// at 992 MiB), and no descriptors but stdin, stdout and stderr.
+#[cfg(target_os = "linux")]
 fn confine() {
     // (Process lists would say "exe": see command.)
     // SAFETY: prctl reads one live C string.
@@ -517,6 +520,7 @@ fn confine() {
 }
 
 /// The seccomp program: an allow list; anything else kills the process.
+#[cfg(target_os = "linux")]
 pub fn filter() -> Result<seccompiler::BpfProgram, seccompiler::BackendError> {
     use seccompiler::{
         SeccompAction, SeccompCmpArgLen as Len, SeccompCmpOp as Op, SeccompCondition as Cond,
@@ -582,9 +586,29 @@ pub struct Bounds {
     pub call_timeout: Duration,
 }
 
+// Fail closed both for the parent and a direct invocation of the child.
+#[cfg(not(target_os = "linux"))]
+fn harden() -> Result<(), String> {
+    Err("Code sandbox unavailable".into())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn command() -> std::io::Result<tokio::process::Command> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "Code sandbox unavailable",
+    ))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn exit_text(status: std::process::ExitStatus) -> String {
+    status.to_string()
+}
+
 /// The production sandbox process: the running file itself. (Once an update
 /// has put another in its place, current_exe names one that's gone, and the
 /// new one isn't this OST's; TASK-1323, as pdf_pages.rs's command.)
+#[cfg(target_os = "linux")]
 pub fn command() -> std::io::Result<tokio::process::Command> {
     let mut c = command_for("/proc/self/exe".into());
     c.arg0("ost-desktop").arg(CHILD_FLAG);
@@ -613,6 +637,7 @@ fn error_json(code: &str, message: &str, path: &str) -> String {
 const STOPPED: &str = "The sandbox stopped";
 
 /// How a sandbox process ended, for its failure message.
+#[cfg(target_os = "linux")]
 fn exit_text(status: std::process::ExitStatus) -> String {
     use std::os::unix::process::ExitStatusExt;
     if let Some(code) = status.code() {

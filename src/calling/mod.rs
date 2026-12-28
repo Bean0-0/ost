@@ -25,14 +25,18 @@ pub mod call_request;
 pub mod call_test;
 pub mod call_toast;
 #[cfg(feature = "video")]
+#[cfg_attr(not(target_os = "linux"), path = "portable/camera.rs")]
 pub mod camera;
 #[cfg(feature = "video")]
+#[cfg_attr(not(target_os = "linux"), path = "portable/camera_controls.rs")]
 pub mod camera_controls;
 #[cfg(feature = "video")]
 pub mod camera_mode;
 #[cfg(feature = "video")]
+#[cfg(target_os = "linux")]
 pub mod camera_node;
 #[cfg(feature = "video")]
+#[cfg_attr(not(target_os = "linux"), path = "portable/camera_pw.rs")]
 pub mod camera_pw;
 #[cfg(feature = "video")]
 pub mod codec;
@@ -53,6 +57,7 @@ pub mod echo_report;
 pub mod endpoint_state;
 pub mod frames;
 /// Teams' OS-wide call keys (the GlobalShortcuts portal).
+#[cfg_attr(not(target_os = "linux"), path = "portable/global_shortcuts.rs")]
 pub mod global_shortcuts;
 /// Bluetooth (HFP) headset call controls (Teams' VoIP call coordinator).
 pub mod hfp;
@@ -99,6 +104,7 @@ pub mod recv_report;
 pub mod relays;
 pub mod remb;
 #[cfg(feature = "screencast")]
+#[cfg_attr(not(target_os = "linux"), path = "portable/remote_input.rs")]
 pub mod remote_input;
 pub mod reoffer_pace;
 #[cfg(feature = "audio")]
@@ -112,6 +118,7 @@ pub mod rtt;
 pub mod rtx;
 pub mod screen_control;
 #[cfg(feature = "screencast")]
+#[cfg_attr(not(target_os = "linux"), path = "portable/screencast.rs")]
 pub mod screencast;
 pub mod sdp;
 pub mod sdp_compress;
@@ -123,6 +130,7 @@ pub mod signaling;
 pub mod spatial;
 pub mod srtp;
 #[cfg(feature = "audio")]
+#[cfg_attr(not(target_os = "linux"), path = "portable/system_sound.rs")]
 pub mod system_sound;
 pub mod task_guard;
 pub mod test_tone;

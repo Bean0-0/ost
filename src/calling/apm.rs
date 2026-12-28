@@ -9,11 +9,13 @@
 
 use std::sync::{Arc, Mutex};
 
+#[cfg(target_os = "linux")]
 #[repr(C)]
 struct RawApm {
     _private: [u8; 0],
 }
 
+#[cfg(target_os = "linux")]
 unsafe extern "C" {
     fn ost_apm_new(sample_rate: i32) -> *mut RawApm;
     fn ost_apm_set(a: *mut RawApm, echo: bool, noise: bool, noise_level: i32, gain: bool);
@@ -27,7 +29,9 @@ pub const CHUNK: usize = 480;
 
 /// The rate the C++ side is configured with (ost_apm_new); its frames are
 /// RATE / 100 mono samples, which every buffer handed over must hold.
+#[cfg(target_os = "linux")]
 const RATE: i32 = 48_000;
+#[cfg(target_os = "linux")]
 const _: () = assert!(CHUNK == RATE as usize / 100);
 
 /// Noise suppression strength (Teams' Auto / High / Low; Off disables it).
@@ -38,7 +42,14 @@ pub enum NoiseLevel {
     High,
 }
 
+#[cfg(not(target_os = "linux"))]
+#[path = "portable/processor.rs"]
+mod portable;
+#[cfg(not(target_os = "linux"))]
+pub use portable::Processor;
+
 /// One audio processor for a call.
+#[cfg(target_os = "linux")]
 pub struct Processor {
     raw: *mut RawApm,
 }
@@ -47,8 +58,10 @@ pub struct Processor {
 // made it (no thread-locals, no event loop), so it may move between
 // threads; every call takes `&mut self`, so only one thread uses it at a
 // time (calls share it through the Mutex in [`Shared`]). Not Sync.
+#[cfg(target_os = "linux")]
 unsafe impl Send for Processor {}
 
+#[cfg(target_os = "linux")]
 impl Processor {
     pub fn new() -> Option<Self> {
         // SAFETY: takes an integer; returns an owned module or null (on
@@ -89,6 +102,7 @@ impl Processor {
     }
 }
 
+#[cfg(target_os = "linux")]
 impl Drop for Processor {
     fn drop(&mut self) {
         // SAFETY: `raw` is the module new() returned, freed only here (Drop
