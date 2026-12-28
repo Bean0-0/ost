@@ -45,31 +45,40 @@ pub mod qobject {
 }
 
 use core::pin::Pin;
-use std::collections::{HashMap, HashSet};
-use std::fs::File;
-use std::io::{Read, Seek, Write};
+use std::collections::HashMap;
 #[cfg(target_os = "linux")]
 use std::os::fd::OwnedFd;
 #[cfg(target_os = "linux")]
 use std::os::unix::net::UnixStream;
 #[cfg(target_os = "linux")]
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::process::Child;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
-use std::time::{Duration, Instant};
+#[cfg(target_os = "linux")]
+use std::{
+    collections::HashSet,
+    fs::File,
+    io::{Read, Seek, Write},
+    process::{Command, Stdio},
+    sync::atomic::AtomicU64,
+    time::{Duration, Instant},
+};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 
+#[cfg(target_os = "linux")]
 use crate::pdf_protocol::{
     ANSWER_WORDS, MAGIC, MAX_PAGES, MAX_SIDE, NO_PLUGIN, OK, UNREADABLE, pack, plausible, unpack,
 };
 
 /// How long opening a document, or drawing one page, may take.
+#[cfg(target_os = "linux")]
 const TIME: Duration = Duration::from_secs(30);
 /// How many processes a document may use up. After that its other pages
 /// count as ones that can't be drawn.
+#[cfg(target_os = "linux")]
 const MAX_ENDED: usize = 8;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {

@@ -3129,7 +3129,6 @@ dependencies = [
  "tracing-subscriber",
  "uds_windows",
  "unicode-security",
- "url",
  "uuid",
  "zbus",
 ]

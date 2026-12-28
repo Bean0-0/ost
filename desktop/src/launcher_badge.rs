@@ -331,6 +331,9 @@ pub fn set_up_next(up_next: &[UpNext]) {
 /// Take this profile's "Up next" meetings out of the entry (signed out, or
 /// at quit with them over); another profile's stay.
 pub fn clear_own_up_next() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
     if let Ok(mut last) = LAST_UP_NEXT.lock() {
         last.clear();
     }

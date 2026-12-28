@@ -55,6 +55,9 @@ fn set(v: bool) {
 /// Follow the desktop's Do not disturb from now on (once; while the
 /// setting asks for it, Settings ▸ Notifications and activity).
 pub(crate) async fn watch() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
     if UNSUPPORTED.load(Ordering::SeqCst) || WATCHING.swap(true, Ordering::SeqCst) {
         return;
     }

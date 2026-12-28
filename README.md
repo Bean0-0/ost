@@ -1,3 +1,9 @@
+# OST for Windows, macOS and Linux
+
+This fork ports the existing Rust and Qt Quick desktop, including the calling interface.
+See [Build and run the desktop](docs/platforms.md) for the native development builds,
+platform limitations and checks. The packages and badges below refer to upstream Linux releases.
+
 <p align="center"><img src="docs/banner.png" alt="OST banner: the OST logo and a mouse whose body is a computer mouse, with a USB cable for a tail, sniffing a wedge of cheese" width="100%"></p>
 
 <p align="center">

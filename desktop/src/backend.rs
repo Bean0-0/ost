@@ -20748,6 +20748,19 @@ fn collect_support_files_now() {
 
 /// Show `p` selected in the desktop's file manager
 /// (org.freedesktop.FileManager1.ShowItems); false when there is none.
+#[cfg(target_os = "macos")]
+async fn reveal_in_file_manager(p: &std::path::Path) -> bool {
+    let mut cmd = std::process::Command::new("/usr/bin/open");
+    cmd.arg("-R").arg(p);
+    spawn_reaped(cmd).is_ok()
+}
+#[cfg(windows)]
+async fn reveal_in_file_manager(p: &std::path::Path) -> bool {
+    let mut cmd = std::process::Command::new("explorer.exe");
+    cmd.arg("/select,").arg(p);
+    spawn_reaped(cmd).is_ok()
+}
+#[cfg(target_os = "linux")]
 async fn reveal_in_file_manager(p: &std::path::Path) -> bool {
     let uri = file_uri(p);
     let call = async {
@@ -20775,12 +20788,6 @@ async fn reveal_in_file_manager(p: &std::path::Path) -> bool {
 /// A local path as a `file://` URI: every byte but RFC 3986's unreserved
 /// characters and `/` percent-encoded, so the path's `%`, `#`, `?`, quotes
 /// and backslashes can't change what it names (or end a GVariant string).
-#[cfg(windows)]
-fn file_uri(path: &std::path::Path) -> String {
-    url::Url::from_file_path(path)
-        .map(String::from)
-        .unwrap_or_default()
-}
 #[cfg(unix)]
 fn file_uri(path: &std::path::Path) -> String {
     use std::os::unix::ffi::OsStrExt;

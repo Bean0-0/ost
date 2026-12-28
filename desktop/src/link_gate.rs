@@ -180,6 +180,10 @@ pub fn local_path(path_or_url: &str, roots: &[PathBuf]) -> Option<PathBuf> {
         let real = std::fs::canonicalize(path).ok()?;
         roots.iter().any(|r| real.starts_with(r)).then_some(real)
     };
+    #[cfg(windows)]
+    if path_or_url.starts_with("file:///") {
+        return found(&file_url_to_path_string(path_or_url));
+    }
     match path_or_url.strip_prefix("file://") {
         // OST builds some of these by hand ("file://" + path), so a path
         // that isn't percent-encoded is taken as it is.

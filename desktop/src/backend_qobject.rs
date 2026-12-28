@@ -50,54 +50,57 @@ impl qobject::Backend {
                 == Some("true"),
             std::sync::atomic::Ordering::SeqCst,
         );
-        runtime().spawn(crate::lock_watch::run());
-        // The network's state, for Teams' offline banner.
-        runtime().spawn(crate::net_state::watch(|offline| {
-            BACKEND.queue(move |mut b| {
-                if *b.network_offline() != offline {
-                    tracing::info!(offline, "network state");
-                    b.as_mut().set_network_offline(offline);
-                }
+        // These watchers talk to logind, NetworkManager, BlueZ and PipeWire.
+        if cfg!(target_os = "linux") {
+            runtime().spawn(crate::lock_watch::run());
+            // The network's state, for Teams' offline banner.
+            runtime().spawn(crate::net_state::watch(|offline| {
+                BACKEND.queue(move |mut b| {
+                    if *b.network_offline() != offline {
+                        tracing::info!(offline, "network state");
+                        b.as_mut().set_network_offline(offline);
+                    }
+                });
+            }));
+            // The desktop's Do not disturb, when notifications are to follow it.
+            if desktop_dnd_wanted() {
+                runtime().spawn(crate::desktop_dnd::watch());
+            }
+            // Teams' headset call controls (HID telephony): its buttons come
+            // back here.
+            teams_cli::calling::hid_telephony::start(|action| {
+                CALL.queue(move |call| call.on_headset_action(action));
             });
-        }));
-        // The desktop's Do not disturb, when notifications are to follow it.
-        if desktop_dnd_wanted() {
-            runtime().spawn(crate::desktop_dnd::watch());
+            // A Bluetooth (HFP) headset: its answer and hang-up come through
+            // PipeWire's audio gateway to OST's calls, its mute as its
+            // microphone gain going to zero and back (TASK-0223).
+            crate::hfp_calls::start(|action| {
+                CALL.queue(move |call| call.on_headset_action(action));
+            });
+            teams_cli::calling::hfp::start(Box::new(|mic, muted| {
+                let ctx = teams_cli::calling::hfp::context();
+                if ctx.mic.as_deref() != Some(mic.as_str()) {
+                    return;
+                }
+                if let Err(why) = ctx.gate() {
+                    tracing::info!(%mic, muted, "hfp: headset mute ignored: {why}");
+                    return;
+                }
+                tracing::info!(%mic, muted, "hfp: headset mute");
+                CALL.queue(move |call| {
+                    // Teams' mute from the device acts on a call only.
+                    let state = call.call_state().to_string();
+                    if matches!(
+                        state.as_str(),
+                        "calling" | "connecting" | "connected" | "lobby"
+                    ) {
+                        call.on_headset_action(
+                            teams_cli::calling::hid_telephony::Action::SetMuted(muted),
+                        );
+                    }
+                });
+            }));
         }
-        // Teams' headset call controls (HID telephony): its buttons come
-        // back here.
-        teams_cli::calling::hid_telephony::start(|action| {
-            CALL.queue(move |call| call.on_headset_action(action));
-        });
-        // A Bluetooth (HFP) headset: its answer and hang-up come through
-        // PipeWire's audio gateway to OST's calls, its mute as its
-        // microphone gain going to zero and back (TASK-0223).
-        crate::hfp_calls::start(|action| {
-            CALL.queue(move |call| call.on_headset_action(action));
-        });
-        teams_cli::calling::hfp::start(Box::new(|mic, muted| {
-            let ctx = teams_cli::calling::hfp::context();
-            if ctx.mic.as_deref() != Some(mic.as_str()) {
-                return;
-            }
-            if let Err(why) = ctx.gate() {
-                tracing::info!(%mic, muted, "hfp: headset mute ignored: {why}");
-                return;
-            }
-            tracing::info!(%mic, muted, "hfp: headset mute");
-            CALL.queue(move |call| {
-                // Teams' mute from the device acts on a call only.
-                let state = call.call_state().to_string();
-                if matches!(
-                    state.as_str(),
-                    "calling" | "connecting" | "connected" | "lobby"
-                ) {
-                    call.on_headset_action(teams_cli::calling::hid_telephony::Action::SetMuted(
-                        muted,
-                    ));
-                }
-            });
-        }));
         let frame = std::env::var_os("OST_SYSTEM_FRAME").is_some_and(|v| v != "0");
         self.as_mut().set_system_frame(frame);
         // Teams' default theme is "Follow operating system theme".
@@ -2091,6 +2094,11 @@ impl qobject::Backend {
         status_label: &QString,
         name_line: &QString,
     ) {
+        if !cfg!(target_os = "linux") {
+            // No StatusNotifierItem host. Closing the last window must quit.
+            self.set_tray_missing(true);
+            return;
+        }
         let (kind, label, name) = (
             kind.to_string(),
             status_label.to_string(),
@@ -2405,7 +2413,9 @@ impl qobject::Backend {
                         });
                         // Teams' jump list "Up next": today's meetings in
                         // the launcher's actions.
-                        runtime().spawn(crate::launcher_badge::keep_up_next());
+                        if cfg!(target_os = "linux") {
+                            runtime().spawn(crate::launcher_badge::keep_up_next());
+                        }
                         // Teams' live settings (ECS), as Teams loads them
                         // at start.
                         runtime().spawn(async {
@@ -3119,7 +3129,9 @@ impl qobject::Backend {
             // GUI thread (QML calls this).
             unsafe { ost_set_taskbar_badge(count, k.as_ptr()) };
         }
-        runtime().spawn(crate::launcher_badge::update(i64::from(count)));
+        if cfg!(target_os = "linux") {
+            runtime().spawn(crate::launcher_badge::update(i64::from(count)));
+        }
     }
 
     pub fn ubar_arrange(

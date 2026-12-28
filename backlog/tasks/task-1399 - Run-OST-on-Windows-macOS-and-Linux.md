@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@codex'
 created_date: '2026-12-28T17:07:47Z'
-updated_date: '2026-12-28T17:08:52Z'
+updated_date: '2026-12-28T17:30:06Z'
 field_updated_at:
   status: '2026-12-28T17:07:57.292Z'
   assignee: '2026-12-28T17:07:57.292Z'
-  content: '2026-12-28T17:08:52.056Z'
+  content: '2026-12-28T17:30:06.835Z'
 labels: []
 dependencies: []
 workflow_history:
@@ -18,6 +18,8 @@ workflow_history:
   - at: '2026-12-28T17:07:57Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-28T17:30:06Z'
+    checked: {ac: [2, 3]}
 ---
 
 ## Description
@@ -29,8 +31,8 @@ Bring OST to all three desktop platforms while retaining the existing Linux clie
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 A standalone checkout builds a usable OST client on all three platforms
-- [ ] #2 Platform build checks and instructions cover Windows, macOS and Linux
-- [ ] #3 The existing Qt desktop and calling UI are used on every target
+- [x] #2 Platform build checks and instructions cover Windows, macOS and Linux
+- [x] #3 The existing Qt desktop and calling UI are used on every target
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -38,3 +40,9 @@ Bring OST to all three desktop platforms while retaining the existing Linux clie
 <!-- SECTION:PLAN:BEGIN -->
 Port the existing Qt desktop, including its calling UI, on Windows and macOS. Preserve the Linux desktop. Adapt native build, storage, desktop services and call media. Test available targets and add native CI and build instructions.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Retained the original desktop and call controls. Windows x64 built and loaded Microsoft sign-in, Chat, Calendar and Calls from the deployed folder. The local Qt WebEngine check and two camera selection tests passed. Linux CI built and ran --version. macOS native verification is pending.
+<!-- SECTION:NOTES:END -->

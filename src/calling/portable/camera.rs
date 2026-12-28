@@ -63,6 +63,10 @@ fn ffmpeg() -> Result<Command> {
     let path = std::env::var_os("OST_FFMPEG")
         .map(PathBuf::from)
         .or_else(|| {
+            let bundled = std::env::current_exe().ok()?.with_file_name(name);
+            bundled.is_file().then_some(bundled)
+        })
+        .or_else(|| {
             std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
                 .chain([
                     PathBuf::from("/opt/homebrew/bin"),
@@ -126,41 +130,9 @@ pub fn list_devices() -> Vec<(String, String)> {
     cameras().into_iter().map(|c| (c.id, c.name)).collect()
 }
 
-fn video_names(list: &str, mac: bool, screen: bool) -> Vec<String> {
-    let lines = if mac {
-        let Some((_, video)) = list.split_once("AVFoundation video devices:") else {
-            return Vec::new();
-        };
-        video
-            .split("AVFoundation audio devices:")
-            .next()
-            .unwrap_or_default()
-    } else {
-        list
-    };
-    lines
-        .lines()
-        .filter_map(|line| {
-            let name = if mac {
-                let (index, name) = line.split_once("] [")?.1.split_once("] ")?;
-                index.parse::<u32>().ok()?;
-                if name.starts_with("Capture screen ") != screen
-                    || name.parse::<u32>().is_ok()
-                    || name.contains(':')
-                {
-                    return None;
-                }
-                name
-            } else {
-                line.split_once('"')?
-                    .1
-                    .trim_end()
-                    .strip_suffix("\" (video)")?
-            };
-            (!name.is_empty()).then(|| name.to_owned())
-        })
-        .collect()
-}
+#[path = "camera/devices.rs"]
+mod devices;
+use devices::video_names;
 
 fn inputs(screen: bool) -> Result<Vec<String>> {
     let mut cmd = ffmpeg()?;

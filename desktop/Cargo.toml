@@ -59,7 +59,6 @@ seccompiler = "0.5"
 
 [target.'cfg(windows)'.dependencies]
 uds_windows = "1.2"
-url = "2"
 
 [features]
 # The desktop test harness (docs/desktop.md "Test harness"): the

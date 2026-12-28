@@ -61,6 +61,7 @@ mod open_timing;
 #[cfg(target_os = "linux")]
 mod pdf_child;
 mod pdf_pages;
+#[cfg(target_os = "linux")]
 mod pdf_protocol;
 mod player_proxy;
 mod presence_watch;
@@ -2297,7 +2298,7 @@ fn main() {
     // An OST without an installed desktop entry (a tarball, an AppImage, a
     // build folder) writes its own, or the taskbar shows no unread badge.
     // (Not for --check-web, which only checks Qt WebEngine.)
-    if !check_web {
+    if cfg!(target_os = "linux") && !check_web {
         launcher_badge::register_desktop_entry();
     }
     // The cache's pictures, previews and videos are trimmed to a size cap
@@ -2615,7 +2616,9 @@ fn main() {
     }
     // The launcher's "Up next" meetings that are over by now come out
     // (TASK-0995).
-    launcher_badge::up_next_at_quit();
+    if cfg!(target_os = "linux") {
+        launcher_badge::up_next_at_quit();
+    }
     // A problem report still open was never sent: what it made goes.
     report_files::at_quit();
     // The desktop's notifications OST still shows go with it.
