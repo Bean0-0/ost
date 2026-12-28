@@ -141,6 +141,21 @@ Item {
         }
 
         // Ctrl+Tab isn't the page's: what lies around it gets the key.
+        // The page turns to reading while the body has the keyboard: once the
+        // focus moves on, the body is no stop any more.
+        function test_the_body_is_no_stop_once_the_page_is_read() {
+            const form = open("own")
+            for (let i = 0; i < 20 && name() !== "Type details for this new meeting"; i++) keyClick(Qt.Key_Tab)
+            const body = focused()
+            compare(body.Accessible.name, "Type details for this new meeting")
+            compare(body.readOnly, false)
+            form.mode = "view"
+            tryCompare(body, "readOnly", true)
+            verify(form.outlookPage, "still Outlook's page")
+            rail.forceActiveFocus(Qt.TabFocusReason)
+            compare(body.activeFocusOnTab, false)
+        }
+
         function test_the_page_passes_ctrl_tab_on() {
             open("own")
             tryVerify(() => name() === "Add title", 3000)
