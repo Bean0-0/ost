@@ -257,3 +257,51 @@ error: 2 targets failed:
     `-p ost-desktop --bin ost-desktop`
     `-p teams-cli --lib`
 == 14:01:24 qmllint
+qmllint-exit 1
+FAIL: test_main_passes_below_the_baseline_and_fails_above (tools.lint.test_qml_keyboard.Baseline.test_main_passes_below_the_baseline_and_fails_above)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/user/ost/tools/lint/test_qml_keyboard.py", line 801, in test_main_passes_below_the_baseline_and_fails_above
+    self.assertEqual(qk.main([]), rc, out.getvalue())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0 : desktop/qml/PreJoin.qml:1552: a click in this QC.ToolTip also clicks what lies beneath: PopupShield {} in its background, and open() instead of `visible: true`
+desktop/qml/PreJoin.qml:1892: a click in this QC.ToolTip also clicks what lies beneath: PopupShield {} in its background, and open() instead of `visible: true`
+desktop/qml/AboutBotDialog.qml: 1 pointer-only buttons, the baseline can drop to 1 (it has 2)
+--
+FAIL: test_every_one_in_the_tree_takes_it (tools.lint.test_qml_keyboard.Modals.test_every_one_in_the_tree_takes_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/user/ost/tools/lint/test_qml_keyboard.py", line 922, in test_every_one_in_the_tree_takes_it
+    self.assertEqual(qk.popups_that_let_presses_through(tree), [])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [('desktop/qml/PreJoin.qml', 1552, 'QC.Too[51 chars]ip')] != []
+
+First list contains 2 additional elements.
+--
+FAILED (failures=2)
+qmllint: 4 at once (4 CPUs, 15.8 GB available, 2.5 GB each)
+qmllint: 3 file/category pair(s) now below the baseline; to lower it, run
+qmllint: 931 files, 2215 findings, 0 above the baseline (qmllint 6.10.2 (Qt 6.10.2))
+----------------------------------------------------------------------
+Ran 96 tests in 20.477s
+
+FAILED (failures=2)
+== 14:02:42 qml-tests
+qml-tests-exit 0
+all 372 QML test files passed
+PASS   : qmltestrunner::YourTeamsKeys::cleanupTestCase()
+Totals: 17 passed, 0 failed, 0 skipped, 0 blacklisted, 455ms
+********* Finished testing of qmltestrunner *********
+all 372 QML test files passed
+== 14:12:41 node
+node-exit 0
+# tests 936
+# pass 936
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 17494.960055
+== 14:12:59 end
+c3507b161d9047d78830d0d788dc467c4ce20a0c
+0
