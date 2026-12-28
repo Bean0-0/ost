@@ -3390,6 +3390,7 @@ mod tests {
     #[test]
     fn a_held_calls_late_update_that_asks_for_consent_still_asks() {
         use tagged_call_logic::{is_late_update, late_consent};
+        type Make = fn() -> Held;
         let _server = teams_cli::test_support::MockServer::start();
         let update = |n: u64, mut body: serde_json::Value| {
             body["sequenceNumber"] = n.into();
@@ -3397,7 +3398,7 @@ mod tests {
                 "body": body })
             .to_string()
         };
-        let held: [(&str, fn() -> Held); 2] = [
+        let held: [(&str, Make); 2] = [
             ("a1b2c3d4e5f6", || held_of(Some(invited(false)), None)),
             ("1234", || {
                 held_of(None, Some(teams_cli::calling::outgoing::test_call::call()))
