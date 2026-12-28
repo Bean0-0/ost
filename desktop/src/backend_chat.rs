@@ -2722,6 +2722,12 @@ pub(super) fn compose_outgoing(
     o
 }
 
+/// The message a box's check asks for (send_refusal's `kind`): an edit box
+/// asks as "edit:<its message's id>" (ComposeBox.replyPlan), else None.
+pub(super) fn edit_check_of(kind: &str) -> Option<&str> {
+    kind.strip_prefix("edit:")
+}
+
 /// Why a box's message (`body`: its HTML, or with `plain` its text; its
 /// pictures `media`; its quote as the box holds it, `quote_json`) can't go
 /// as it stands: a picture its HTML shows that wouldn't go with it
@@ -8608,7 +8614,7 @@ impl qobject::ChatBackend {
         let id = message_id.to_string();
         // The emoticons, custom emoji and pictures in the box go out in
         // Teams' own form (the edit form gave them back; the picker adds).
-        let media = crate::compose_pictures::read(&media_json.to_string());
+        let media = crate::compose_pictures::read_for_edit(&media_json.to_string(), &id);
         if let Some(why) = edit_picture_lost(&editor_html.to_string(), &media) {
             self.as_mut()
                 .refuse_edit(&id, why, editor_html, quote_json, media_json, "");
@@ -8681,7 +8687,7 @@ impl qobject::ChatBackend {
                 })
                 .unwrap_or_default()
         };
-        let media = crate::compose_pictures::read(&media_json.to_string());
+        let media = crate::compose_pictures::read_for_edit(&media_json.to_string(), &id);
         if let Some(why) = edit_picture_lost(&editor_html.to_string(), &media) {
             let extras = extras_json.to_string();
             self.as_mut()
@@ -10907,7 +10913,8 @@ impl qobject::ChatBackend {
         let Ok(at_ms) = send_at_ms.to_string().parse::<i64>() else {
             return;
         };
-        let media = crate::compose_pictures::read(&media_json.to_string());
+        let media =
+            crate::compose_pictures::read_for_edit(&media_json.to_string(), &id.to_string());
         // (A picture the box shows that wouldn't go: refused below, once
         // where the edit is kept is known.)
         let lost = edit_picture_lost(&editor_html.to_string(), &media);
@@ -14652,7 +14659,13 @@ impl qobject::ChatBackend {
         schedule_ms: &QString,
         clip_json: &QString,
     ) -> QString {
-        let media = crate::compose_pictures::read(&media_json.to_string());
+        // (An edit box asks as "edit:<message id>": the message's own kept
+        // pictures go with its edit, and it is measured as a reply is.)
+        let kind = kind.to_string();
+        let media = match edit_check_of(&kind) {
+            Some(id) => crate::compose_pictures::read_for_edit(&media_json.to_string(), id),
+            None => crate::compose_pictures::read(&media_json.to_string()),
+        };
         // (Measured as it would be sent: rebuilt from the stored message by
         // its id, TASK-0642.)
         let quote = self.quote_from_view(&self.rust().current_chat_id.to_string(), quote_json);
@@ -14661,12 +14674,12 @@ impl qobject::ChatBackend {
         // A picture the box shows that wouldn't go, or a quote it shows
         // that can't be read: nothing goes, and the box keeps it all
         // (0.6.5's live check: the message went without them, unsaid).
-        let plain = kind.to_string() == "message";
+        let plain = kind == "message";
         if let Some(why) = compose_loss(&body.to_string(), plain, &media, &quote_json.to_string()) {
             return QString::from(why.as_str());
         }
         let len = sent_len(
-            &kind.to_string(),
+            &kind,
             &body.to_string(),
             &media,
             quote.as_ref(),
