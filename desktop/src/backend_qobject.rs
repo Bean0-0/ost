@@ -1675,6 +1675,7 @@ impl qobject::Backend {
                 if ev.kind == EventKind::Connected {
                     // Teams replays its offline queue when Trouter connects.
                     outbox().replay();
+                    let _ = qt.queue(|this| this.push_connected());
                     // Connected again: a call push may have come while away,
                     // so the other-device banner reads the call store again
                     // (TASK-0910: no timer reads it any more).

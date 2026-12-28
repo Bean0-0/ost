@@ -1667,7 +1667,7 @@ pub(crate) fn draft_roams_as(
 ) -> bool {
     !sealed && me.and_then(|me| me.same_account(writer)) == Some(true)
 }
-const DRAFTS_LEFT_ALONE: &str =
+pub(super) const DRAFTS_LEFT_ALONE: &str =
     "not the drafts' own account's sign-in, or not told yet: left alone";
 /// Whether a drafts list read for the account `reader` may be used now, its
 /// drafts and its scheduled messages: only while that account is the one
@@ -14105,7 +14105,8 @@ impl qobject::ChatBackend {
     /// Teams' roamed drafts: after a save (400 ms later, Teams' compose
     /// debounce), the chat's draft goes to the chat service: POST when it
     /// has no id there yet, PUT when it has, DELETE once it is sent or
-    /// cleared. Only where enableRoamMessageDraft is on, as in Teams.
+    /// cleared. Only where enableRoamMessageDraft is on, as in Teams. One
+    /// that doesn't get there goes again (`roam_left_drafts`).
     ///
     /// Of a chat's two boxes (`changed`, a draft's key: the main window's or
     /// its own window's) one draft goes: `draft_boxes::to_roam`.
@@ -14148,10 +14149,17 @@ impl qobject::ChatBackend {
             .get_mut(&at)
             .filter(|d| !post_fields_only(d))
         {
+            // (From its first save on it is known not to be there yet, should
+            // that fail or OST be closed before it goes: `left_here`.)
+            let first = d.roam.is_none();
             let r = d.roam.get_or_insert_with(Default::default);
             r.client_message_id = cmid.clone();
+            if first && let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
+                tracing::warn!("saving drafts failed: {}", short_error(&e));
+            }
         }
         let form = draft.as_ref().map(draft_teams_form);
+        let edited = draft.as_ref().map_or(now, |d| d.time as i64);
         let (generation, busy) = {
             let mut slots = roam_slots().lock().unwrap();
             let slot = slots.entry(chat.clone()).or_default();
@@ -14174,79 +14182,55 @@ impl qobject::ChatBackend {
             if !current(&chat) {
                 return;
             }
-            let id = roam_slots()
-                .lock()
-                .unwrap()
-                .get_mut(&chat)
-                .and_then(|s| s.turn(form.is_some()));
-            let result: anyhow::Result<Option<String>> = async {
-                let client = TeamsClient::new().await?;
-                // After every wait (the 400 ms, the chat's turn, the
-                // sign-in read), last before the request, a delete's too:
-                // another account may have signed in meanwhile (TASK-1153).
-                anyhow::ensure!(
-                    draft_roams_as(client.identity(), &writer, drafts_sealed()),
-                    DRAFTS_LEFT_ALONE
-                );
-                match (&form, &id) {
-                    (None, None) => Ok(None),
-                    (None, Some(id)) => {
-                        api::drafts::delete(&client, id).await?;
-                        tracing::info!("DRAFT roam deleted {id} for {chat}");
-                        Ok(None)
-                    }
-                    (Some((content, mentions)), id) => {
-                        // A thread view's draft: the channel and its post.
-                        let (conv, reply_to) = chat
-                            .split_once(";messageid=")
-                            .unwrap_or((chat.as_str(), ""));
-                        let o = api::drafts::Outgoing {
-                            chat: conv,
-                            reply_to,
-                            client_message_id: &cmid,
-                            content,
-                            mentions,
-                            display_name: &name,
-                            now_ms: now,
-                            id: id.as_deref(),
-                        };
-                        let id = match id {
-                            Some(id) => {
-                                api::drafts::update(&client, &o).await?;
-                                id.clone()
-                            }
-                            None => api::drafts::create(&client, &o).await?,
-                        };
-                        tracing::info!("DRAFT roam saved {id} for {chat}");
-                        Ok(Some(id))
-                    }
-                }
-            }
+            let (id, mut unsure) = match roam_slots().lock().unwrap().get_mut(&chat) {
+                Some(slot) => (slot.turn(form.is_some()), slot.unsure.clone()),
+                None => (None, None),
+            };
+            let save = roam_again::Save {
+                chat: chat.clone(),
+                client_message_id: cmid,
+                form,
+                display_name: name,
+                edited_ms: edited,
+            };
+            // Only with its own account's sign-in, asked at every try, as
+            // another account may have signed in meanwhile (TASK-1153).
+            let may = |me: Option<&teams_cli::identity::AccountIdentity>| {
+                draft_roams_as(me, &writer, drafts_sealed())
+            };
+            // (A newer save, a sign-out or another account ends the tries.)
+            let still = || current(&chat) && !drafts_sealed();
+            let result = roam_again::send(&save, id.as_deref(), &mut unsure, may, |wait| {
+                let still = &still;
+                async move { api::client::user_action::wait(wait, still).await.is_ok() }
+            })
             .await;
-            let id = match result {
-                Ok(there) => {
-                    let text = form.as_ref().map(|(c, _)| api::drafts::text_mark(c));
-                    if let Some(slot) = roam_slots().lock().unwrap().get_mut(&chat) {
-                        slot.saved(&chat, &writer, id.as_deref(), there.clone().zip(text));
+            let id = {
+                let mut slots = roam_slots().lock().unwrap();
+                let slot = slots.entry(chat.clone()).or_default();
+                slot.unsure = unsure;
+                match result {
+                    Ok(there) => {
+                        let text = save.form.as_ref().map(|(c, _)| api::drafts::text_mark(c));
+                        let placed = there.clone().zip(text);
+                        slot.saved(&chat, &writer, id.as_deref(), placed);
+                        there
                     }
-                    there
-                }
-                Err(e) => {
-                    tracing::warn!("DRAFT roam failed for {chat}: {}", short_error(&e));
-                    None
+                    Err(e) => {
+                        tracing::warn!("DRAFT roam failed for {chat}: {}", short_error(&e));
+                        None
+                    }
                 }
             };
             let _ = qt.queue(move |mut this| {
-                let synced = teams_cli::clock::now_ms() as u64;
+                let now = teams_cli::clock::now_ms();
                 // (The box it is in now: its window may have opened or
                 // closed meanwhile.)
                 let at = draft_boxes::roams_key(this.as_mut().drafts_mut(), &chat);
                 if let Some(id) = id
                     && let Some(d) = this.as_mut().drafts_mut().get_mut(&at)
                 {
-                    let r = d.roam.get_or_insert_with(Default::default);
-                    r.id = id;
-                    r.synced = synced;
+                    roam_again::is_there(d, id, edited, now);
                     if let Err(e) = save_drafts(this.as_mut().drafts_mut()) {
                         tracing::warn!("saving drafts failed: {}", short_error(&e));
                     }
@@ -14283,93 +14267,55 @@ impl qobject::ChatBackend {
         let mut chats: Vec<String> = roamed.iter().map(|r| r.chat.clone()).collect();
         chats.sort();
         chats.dedup();
-        let mut arrived = Vec::new();
+        let (mut arrived, mut placed) = (Vec::new(), false);
         for chat in chats {
-            let known = roam_slots()
-                .lock()
-                .unwrap()
-                .get(&chat)
-                .and_then(|s| s.id.clone());
-            // (The box whose draft is the one there, TASK-1112.)
-            let at = draft_boxes::roams_key(self.as_mut().drafts_mut(), &chat);
-            let local = self.as_mut().drafts_mut().get(&at).cloned();
-            let set_place = |there: Option<&api::drafts::Roamed>| {
-                let (id, text) = there
-                    .map(|r| (r.id.clone(), api::drafts::text_mark(&r.content)))
-                    .unzip();
-                roam_slots()
-                    .lock()
-                    .unwrap()
-                    .entry(chat.clone())
-                    .or_default()
-                    .took(id, text.unwrap_or_default());
-            };
-            let step = roam_step(local.as_ref(), known.as_deref(), &chat, &roamed, |r| {
-                view(r).is_some()
-            });
-            match step {
-                RoamStep::Leave => {}
-                RoamStep::Cleared { remove } => {
-                    set_place(None);
-                    if remove {
-                        self.as_mut().drafts_mut().remove(&at);
-                        tracing::info!("DRAFT cleared on another device: {chat}");
-                        arrived.push(at);
-                    }
-                }
-                RoamStep::Adopt(i) => {
-                    let Some(rd) = view(&roamed[i]) else { continue };
-                    let shared = known.as_ref() == Some(&rd.id);
-                    set_place(Some(&roamed[i]));
-                    let taken = taken_draft(&rd, local.as_ref(), rd.time.min(now), now);
-                    self.as_mut().drafts_mut().insert(at.clone(), taken);
-                    if shared {
-                        tracing::info!("DRAFT changed on another device: {chat}");
-                    } else {
-                        tracing::info!("DRAFT from another device: {chat}");
-                    }
-                    arrived.push(at);
-                }
-                RoamStep::Quote(i) => {
-                    let Some(rd) = view(&roamed[i]) else { continue };
-                    if let Some(d) = local {
-                        let d = with_their_quote(d, &rd, now);
-                        self.as_mut().drafts_mut().insert(at.clone(), d);
-                    }
-                    tracing::info!("DRAFT quote changed on another device: {chat}");
-                    arrived.push(at);
-                }
-                RoamStep::Conflict(i) => {
-                    let Some(rd) = view(&roamed[i]) else { continue };
-                    if let Some(d) = self.as_mut().drafts_mut().get_mut(&at) {
-                        d.conflict = Some(rd);
-                    }
-                    tracing::info!("DRAFT conflict from another device: {chat}");
-                    arrived.push(at);
-                }
-                RoamStep::Same(i) => {
-                    let r = &roamed[i];
-                    set_place(Some(r));
-                    let quote = api::messages::split_quote(&r.content).0;
-                    if let Some(d) = self.as_mut().drafts_mut().get_mut(&at) {
-                        d.roam = Some(RoamState {
-                            id: r.id.clone(),
-                            client_message_id: r.client_message_id.clone(),
-                            synced: now,
-                            roamed_quote: quote,
-                        });
-                    }
-                }
-            }
+            // (The drafts first: reading them in takes the slots.)
+            let drafts = self.as_mut().drafts_mut();
+            let mut slots = roam_slots().lock().unwrap();
+            let slot = slots.entry(chat.clone()).or_default();
+            let taken = take_in(drafts, slot, &chat, &roamed, view, now);
+            placed |= taken.placed;
+            arrived.extend(taken.arrived);
+        }
+        if (placed || !arrived.is_empty())
+            && let Err(e) = save_drafts(self.as_mut().drafts_mut())
+        {
+            tracing::warn!("saving drafts failed: {}", short_error(&e));
         }
         if !arrived.is_empty() {
-            if let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
-                tracing::warn!("saving drafts failed: {}", short_error(&e));
-            }
             self.as_mut().publish_drafts();
             for key in arrived {
                 self.as_mut().draft_arrived(QString::from(key.as_str()));
             }
+        }
+        self.roam_left_drafts();
+    }
+
+    /// The drafts that didn't get to Teams go again (TASK-1208): only here,
+    /// with a drafts list just taken in, so none goes over a newer one there.
+    fn roam_left_drafts(mut self: Pin<&mut Self>) {
+        // (The window's account not known yet: with a later list.)
+        if drafts_sealed() || my_mri().is_none() {
+            return;
+        }
+        let now = roam_again::connection();
+        // (The drafts first: reading them in takes the slots.)
+        let drafts = self.as_mut().drafts_mut();
+        let left = roam_again::to_send_again(drafts, &mut roam_slots().lock().unwrap(), now);
+        for key in left {
+            tracing::info!("DRAFT wasn't there yet, goes again: {key}");
+            self.as_mut().roam_draft(key);
+        }
+    }
+
+    /// The push channel is connected (again): with drafts left here, or some
+    /// sent whose delete isn't answered, the drafts list is read, and they go.
+    pub(super) fn push_connected(mut self: Pin<&mut Self>) {
+        roam_again::connected();
+        let drafts = self.as_mut().drafts_mut();
+        let left = drafts.values().any(roam_again::left_here);
+        if left || !crate::draft_deletes::kept().is_empty() {
+            self.sync_roamed_drafts();
         }
     }
 
@@ -14419,7 +14365,10 @@ impl qobject::ChatBackend {
             return;
         };
         // Teams: "Use this version" makes the other device's draft this
-        // chat's and deletes the one it replaces; Discard deletes it.
+        // chat's and deletes the one it replaces; Discard deletes it. (One
+        // that is this draft as changed there has this one's place: this one
+        // replaces it there.)
+        let mut ours_goes = false;
         let gone = if use_it {
             let mut slots = roam_slots().lock().unwrap();
             let slot = slots.entry(chat.clone()).or_default();
@@ -14434,13 +14383,21 @@ impl qobject::ChatBackend {
             );
             old.filter(|o| *o != conflict.id)
         } else {
-            Some(conflict.id.clone())
+            let drafts = self.as_mut().drafts_mut();
+            let left = drafts.get(&key).is_some_and(roam_again::left_here);
+            let slots = roam_slots().lock().unwrap();
+            let shared = slots.get(&chat).and_then(|s| s.id.as_ref()) == Some(&conflict.id);
+            ours_goes = shared || left;
+            (!shared).then(|| conflict.id.clone())
         };
         if let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
             tracing::warn!("saving drafts failed: {}", short_error(&e));
         }
         self.as_mut().publish_drafts();
         self.as_mut().draft_arrived(QString::from(key.as_str()));
+        if ours_goes {
+            self.as_mut().roam_draft(key);
+        }
         if let Some(id) = gone {
             // (Not offered again by a list read before it's gone.)
             roam_slots()

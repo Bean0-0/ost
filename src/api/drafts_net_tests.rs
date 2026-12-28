@@ -19,6 +19,7 @@ fn outgoing(id: Option<&'static str>) -> Outgoing<'static> {
         mentions: "",
         display_name: "Test User",
         now_ms: 1_794_831_861_119,
+        edited_ms: 1_794_831_860_700,
         id,
     }
 }
@@ -86,6 +87,40 @@ async fn a_new_draft_takes_its_id_from_the_location() {
 
     server.on("POST", DRAFTS, |_| Reply::status(403));
     assert!(create(&client, &outgoing(None)).await.is_err());
+}
+
+/// A draft whose save had no answer is told by its client message id and
+/// its thread: the newest there, and not one that is deleted.
+#[tokio::test]
+async fn a_draft_is_found_by_its_client_message_id() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let one = |id: &str, thread: &str, content: &str| {
+        json!({"id": id, "version": id, "clientmessageid": "123", "content": content,
+               "draftType": "RegularDraft", "innerThreadId": thread})
+    };
+    let mut other = one("9", "19:chat@thread.v2", "<p>x</p>");
+    other["clientmessageid"] = json!("124");
+    let list = json!({"drafts": [
+        one("5", "19:chat@thread.v2", "<p>x</p>"),
+        one("6", "19:chat@thread.v2", "<p>x</p>"),
+        one("7", "19:chat@thread.v2", ""),
+        one("8", "19:chat@thread.v2;messageid=99", "<p>x</p>"),
+        other,
+    ]});
+    server.json("GET", DRAFTS, 200, list);
+    for (thread, cmid, id) in [
+        ("19:chat@thread.v2", "123", Some("6")),
+        ("19:chat@thread.v2;messageid=99", "123", Some("8")),
+        ("19:chat@thread.v2", "125", None),
+        ("19:other@thread.v2", "123", None),
+    ] {
+        let found = saved_as(&client, thread, cmid).await.unwrap();
+        assert_eq!(found.as_deref(), id, "{thread} {cmid}");
+    }
+    server.json("GET", DRAFTS, 500, json!({}));
+    let unknown = saved_as(&client, "19:chat@thread.v2", "123").await;
+    assert!(unknown.is_err(), "no list says nothing");
 }
 
 #[tokio::test]
@@ -156,6 +191,7 @@ fn deleted_and_odd_drafts_in_the_list() {
     assert_eq!(r[0].mentions, "[]");
     assert!(r[1].deleted);
     assert_eq!(r[1].time_ms, 18);
+    assert_eq!((r[0].edited_ms, r[1].edited_ms), (17, 18));
     assert_eq!(r[1].mentions, "[{}]");
     assert!(roamed_from(&json!({})).is_empty());
 }

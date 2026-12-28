@@ -1382,7 +1382,8 @@ pub mod user_action {
         Duration::from_secs(1u64 << n.saturating_sub(1).min(9)).min(MAX_DELAY)
     }
 
-    async fn wait(mut left: Duration, still: &impl Fn() -> bool) -> anyhow::Result<()> {
+    /// Waits out `left`; [`Stopped`] as soon as `still` says no.
+    pub async fn wait(mut left: Duration, still: &impl Fn() -> bool) -> anyhow::Result<()> {
         while !left.is_zero() {
             if !still() {
                 return Err(Stopped.into());
@@ -1441,18 +1442,27 @@ pub mod user_action {
     }
 }
 
+/// How the error of a refused token (401) begins.
+const UNAUTHORIZED: &str = "401 Unauthorized for";
+
+/// Whether `e` is a service's refusal of the token (401), which is told by
+/// its words alone (no [`HttpError`]).
+pub fn is_unauthorized(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| c.to_string().starts_with(UNAUTHORIZED))
+}
+
 /// Check HTTP response status code and return a clear error on failure.
 async fn check_response(resp: reqwest::Response, url: &str) -> Result<reqwest::Response> {
     let status = resp.status();
     if status == reqwest::StatusCode::UNAUTHORIZED {
         if desktop_wording() {
             bail!(
-                "401 Unauthorized for {}. The sign-in may be invalid: sign in to OST again.",
+                "{UNAUTHORIZED} {}. The sign-in may be invalid: sign in to OST again.",
                 url
             );
         }
         bail!(
-            "401 Unauthorized for {}. Token may be invalid -- run 'teams-cli login'.",
+            "{UNAUTHORIZED} {}. Token may be invalid -- run 'teams-cli login'.",
             url
         );
     }

@@ -19556,9 +19556,12 @@ mod draft_boxes;
 #[path = "backend_roam_step.rs"]
 mod roam_step;
 use roam_step::{
-    RoamStep, deletes_by_list, drafts_read, places_at_start, remote_draft, roam_step,
-    roaming_its_quote, still_to_delete, with_their_quote,
+    deletes_by_list, drafts_read, places_at_start, remote_draft, roaming_its_quote,
+    still_to_delete, take_in,
 };
+
+#[path = "backend_roam_again.rs"]
+mod roam_again;
 
 /// What each chat's draft last roamed as, for the roaming tasks: its
 /// service id and a save counter (a newer save makes an older one moot).
@@ -19568,6 +19571,9 @@ use roam_step::{
 /// there as far as this device knows (`text_mark`), `sent` when the chat's
 /// draft was sent or cleared here (None once there's one again), and
 /// `deleting` the drafts whose delete a list asked for is on its way.
+/// `unsure` is the client message id of a new draft whose save had no
+/// answer (it may be there), and `again` the connection in which a draft
+/// left here last went again (both `roam_again`).
 #[derive(Default)]
 struct RoamSlot {
     id: Option<String>,
@@ -19578,6 +19584,8 @@ struct RoamSlot {
     text: String,
     sent: Option<i64>,
     deleting: HashSet<String>,
+    unsure: Option<String>,
+    again: u64,
 }
 
 impl RoamSlot {
@@ -19619,6 +19627,7 @@ impl RoamSlot {
     /// The chat's draft is the one there as `id` now, with `text` in it (""
     /// where not known), or (None) there's none.
     fn took(&mut self, id: Option<String>, text: String) {
+        self.unsure = None;
         self.id = id;
         self.text = text;
         self.sent = None;

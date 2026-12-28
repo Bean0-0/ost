@@ -81,6 +81,7 @@ fn a_list_deletes_what_was_sent_here_and_no_other_text() {
         content: content.into(),
         mentions: String::new(),
         time_ms,
+        edited_ms: time_ms,
         deleted: content.is_empty(),
     };
     for (name, k, list, want) in [

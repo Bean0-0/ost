@@ -26,6 +26,7 @@ pub mod channel_upload;
 pub mod channels;
 mod chat;
 pub mod chat_notes;
+pub mod chat_retry;
 pub mod chat_shared;
 pub(crate) mod chat_sync;
 pub mod client;

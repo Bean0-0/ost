@@ -83,7 +83,8 @@ fn a_roamed_draft_goes_only_with_its_own_accounts_sign_in() {
 }
 
 /// The check comes after every wait, last before the request, for a new
-/// draft, a changed one and a delete alike.
+/// draft, a changed one and a delete alike, at every try (what it does then:
+/// `roam_again`'s tests).
 #[test]
 fn the_roam_asks_after_every_wait_last_before_the_request() {
     let f = body("pub(super) fn roam_draft(", "pub(super) fn apply_roamed(");
@@ -91,26 +92,40 @@ fn the_roam_asks_after_every_wait_last_before_the_request() {
         at(f, "let writer = my_mri()") < at(f, "runtime().spawn("),
         "the writer is the window's account when the draft is saved"
     );
-    let guard = "draft_roams_as(client.identity(), &writer, drafts_sealed())";
+    let guard = "draft_roams_as(me, &writer, drafts_sealed())";
     assert_eq!(
         f.matches(guard).count(),
         1,
-        "the roam asks whose sign-in it has"
+        "the roam says whose sign-in it goes with"
     );
     let sleep = at(f, "tokio::time::sleep(");
     let turn = at(f, "busy.lock().await");
-    let client = at(f, "TeamsClient::new().await?");
-    let asked = at(f, guard);
+    let sends = at(
+        f,
+        "roam_again::send(&save, id.as_deref(), &mut unsure, may, ",
+    );
     assert!(
-        sleep < turn && turn < client && client < asked,
+        sleep < turn && turn < at(f, guard) && at(f, guard) < sends,
         "after every wait"
     );
+    let src = include_str!("backend_roam_again.rs");
+    let once = &src[at(src, "async fn once(")..];
+    let client = at(once, "TeamsClient::new().await?");
+    let mut from = client;
     for request in [
+        "api::drafts::saved_as(",
         "api::drafts::delete(",
         "api::drafts::update(",
         "api::drafts::create(",
     ] {
-        assert!(asked < at(f, request), "asked before {request}");
+        assert_eq!(src.matches(request).count(), 1, "{request} at one place");
+        let asked = once[from..].find("asks()?;").map(|i| from + i);
+        let to = at(once, request);
+        // (One look, then one of the three.)
+        if request.ends_with("saved_as(") || request.ends_with("delete(") {
+            assert!(asked.is_some_and(|i| i < to), "asked before {request}");
+        }
+        from = to;
     }
 }
 
@@ -296,11 +311,10 @@ fn a_save_holds_the_lists_back_until_its_answer_is_in() {
         "slot.begin()",
         "runtime().spawn(",
         "busy.lock().await",
-        "s.turn(form.is_some())",
-        "TeamsClient::new().await?",
-        "api::drafts::create(",
+        "slot.turn(form.is_some())",
+        "roam_again::send(",
         "slot.saved(&chat, &writer, id.as_deref(), ",
-        "r.synced = synced;",
+        "roam_again::is_there(d, id, edited, now)",
         "slot.answered(generation)",
     ];
     for pair in steps.windows(2) {
@@ -337,9 +351,8 @@ fn a_sent_draft_is_kept_from_the_send_and_deleted_after_a_start() {
         "slot.keep_delete(&chat, &writer)",
         "slot.begin()",
         "runtime().spawn(",
-        "s.turn(form.is_some())",
-        "api::drafts::delete(",
-        "api::drafts::create(",
+        "slot.turn(form.is_some())",
+        "roam_again::send(",
         "slot.saved(&chat, &writer, id.as_deref(), ",
     ];
     for pair in steps.windows(2) {

@@ -70,6 +70,10 @@ pub struct Roamed {
     pub mentions: String,
     /// When it was last saved (epoch ms; the service's version).
     pub time_ms: i64,
+    /// When its text was last changed, by the device that did (epoch ms):
+    /// what tells which of two edits is the newer one (Teams' `timestamp`,
+    /// else its `edittime`); where neither is there, `time_ms`.
+    pub edited_ms: i64,
     /// Deleted (sent or cleared) on some device.
     pub deleted: bool,
 }
@@ -86,6 +90,8 @@ pub struct Outgoing<'a> {
     pub mentions: &'a str,
     pub display_name: &'a str,
     pub now_ms: i64,
+    /// When its text was last changed here (epoch ms).
+    pub edited_ms: i64,
     /// Set when it replaces a draft the service has (PUT).
     pub id: Option<&'a str>,
 }
@@ -129,7 +135,7 @@ pub fn roam_body(o: &Outgoing) -> serde_json::Value {
             "mentions": if o.mentions.is_empty() { "[]" } else { o.mentions },
             "files": "[]",
             "formatVariant": "TEAMS",
-            "timestamp": o.now_ms.to_string(),
+            "timestamp": o.edited_ms.to_string(),
         },
         "threadtype": "streamofdrafts",
         "conversationid": "48:drafts",
@@ -138,8 +144,8 @@ pub fn roam_body(o: &Outgoing) -> serde_json::Value {
         "draftDetails": { "clientDraftProperties": {
             "clientDraftId": client_draft_id,
             "isLoading": false,
-            "lastEditTimestamp": o.now_ms,
-            "versioningTimestamp": o.now_ms.to_string(),
+            "lastEditTimestamp": o.edited_ms,
+            "versioningTimestamp": o.edited_ms.to_string(),
             "composeCopilotData": "{}",
             "isExpanded": false,
             "offlineAssets": "[]",
@@ -166,7 +172,7 @@ pub fn roam_body(o: &Outgoing) -> serde_json::Value {
         // which the service keeps the old text.
         message["id"] = id.into();
         message["properties"]["draftId"] = id.into();
-        message["properties"]["edittime"] = o.now_ms.into();
+        message["properties"]["edittime"] = o.edited_ms.into();
         message["version"] = crate::clock::ms_iso(o.now_ms).unwrap_or_default().into();
     }
     serde_json::json!({
@@ -209,6 +215,9 @@ pub fn roamed_from(page: &serde_json::Value) -> Vec<Roamed> {
             continue;
         }
         let content = m["content"].as_str().unwrap_or_default().to_string();
+        let time_ms = epoch_ms(m.get("version"))
+            .or_else(|| epoch_ms(props.get("edittime")))
+            .unwrap_or_default();
         out.push(Roamed {
             id: m["id"]
                 .as_str()
@@ -223,9 +232,10 @@ pub fn roamed_from(page: &serde_json::Value) -> Vec<Roamed> {
             deleted: content.is_empty() || props.get("deletetime").is_some(),
             content,
             mentions: props["mentions"].as_str().unwrap_or("[]").to_string(),
-            time_ms: epoch_ms(m.get("version"))
+            time_ms,
+            edited_ms: epoch_ms(props.get("timestamp"))
                 .or_else(|| epoch_ms(props.get("edittime")))
-                .unwrap_or_default(),
+                .unwrap_or(time_ms),
         });
     }
     out
@@ -255,6 +265,26 @@ pub async fn page(client: &TeamsClient) -> Result<serde_json::Value> {
         Err(e) => return Err(e),
     };
     resp.json().await.context("Drafts reply")
+}
+
+/// The id of the draft there that was saved as `client_message_id` in
+/// `thread` (`chat`, or `chat;messageid=post`): one whose save had no answer
+/// is told by it. Newest first; one deleted meanwhile is none.
+pub async fn saved_as(
+    client: &TeamsClient,
+    thread: &str,
+    client_message_id: &str,
+) -> Result<Option<String>> {
+    let list = roamed_from(&page(client).await?);
+    Ok(list
+        .into_iter()
+        .filter(|r| {
+            !r.deleted
+                && r.client_message_id == client_message_id
+                && inner_thread(&r.chat, &r.reply_to) == thread
+        })
+        .max_by_key(|r| r.time_ms)
+        .map(|r| r.id))
 }
 
 /// Roam a new draft; the service's id for it.
@@ -339,6 +369,7 @@ mod tests {
             mentions: "",
             display_name: "OST Test 1",
             now_ms: 1_794_831_861_119,
+            edited_ms: 1_794_831_860_700,
             id: None,
         }
     }
@@ -364,6 +395,11 @@ mod tests {
             format!("draft.{CHAT}.-4.{CHAT}")
         );
         assert!(m.get("id").is_none());
+        // Its times are the text's, not the request's: which of two devices'
+        // edits is the newer one is told by them.
+        assert_eq!(m["properties"]["timestamp"], "1794831860700");
+        let kept = &m["draftDetails"]["clientDraftProperties"];
+        assert_eq!(kept["lastEditTimestamp"], 1_794_831_860_700_i64);
     }
 
     #[test]
@@ -376,6 +412,11 @@ mod tests {
         let b = roam_body(&o);
         assert_eq!(b["message"]["id"], "1794831861119");
         assert_eq!(b["message"]["properties"]["draftId"], "1794831861119");
+        assert_eq!(
+            b["message"]["properties"]["edittime"],
+            1_794_831_860_700_i64
+        );
+        assert_eq!(b["message"]["version"], "2026-11-16T12:24:21.119Z");
         assert_eq!(
             b["innerThreadId"],
             format!("{CHAT};messageid=1794000000000")
@@ -404,6 +445,7 @@ mod tests {
         assert_eq!(r[0].chat, CHAT);
         assert_eq!(r[0].content, "<p>OST draft probe B</p>");
         assert_eq!(r[0].time_ms, 1_794_831_861_119);
+        assert_eq!(r[0].edited_ms, 1_794_831_861_119, "no edit time: as saved");
         assert!(!r[0].deleted);
         assert_eq!(
             (r[1].chat.as_str(), r[1].reply_to.as_str(), r[1].deleted),

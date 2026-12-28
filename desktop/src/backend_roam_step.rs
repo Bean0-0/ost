@@ -2,15 +2,16 @@
 // SPDX-License-Identifier: MIT
 
 //! What the drafts another device roamed mean for a chat's draft here
-//! ([`roam_step`], the decision of ChatBackend's apply_roamed), and when a
-//! change of its quote roams this device's ([`roaming_its_quote`]). Teams' rules
-//! for the text; a draft's quote is part of it since TASK-1058.
+//! ([`roam_step`], taken in by [`take_in`] for ChatBackend's apply_roamed),
+//! and when a change of its quote roams this device's
+//! ([`roaming_its_quote`]). Teams' rules for the text; a draft's quote is
+//! part of it since TASK-1058.
 
 use super::{
     Draft, HashMap, RemoteDraft, RoamSlot, RoamState, api,
     chat::post_fields_only,
     draft_boxes::{draft_chat, roams_key},
-    draft_teams_form, quoted_id, same_draft_html,
+    draft_teams_form, quoted_id, same_draft_html, taken_draft,
 };
 use api::drafts::Roamed;
 
@@ -158,7 +159,11 @@ pub(super) enum RoamStep {
     Leave,
     /// The draft this device shares was deleted elsewhere: its place is
     /// forgotten, and it goes here too when it hasn't changed here since.
+    /// (Changed here, it stays, and is there again with its next edit.)
     Cleared { remove: bool },
+    /// That draft is this one, as it was before this device's last edit:
+    /// this one stays, has its place, and goes there (`roam_again`).
+    Ours(usize),
     /// That draft becomes this chat's (`taken_draft`).
     Adopt(usize),
     /// That draft is this one but for its quote, changed there: this one
@@ -170,16 +175,130 @@ pub(super) enum RoamStep {
     Same(usize),
 }
 
+/// What a drafts list did with a chat's draft here ([`take_in`]).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct TakenIn {
+    /// The key of the draft that is another now, is gone, or has another
+    /// device's beside it: its box shows it.
+    pub(super) arrived: Option<String>,
+    /// Its place there alone is another, to be kept.
+    pub(super) placed: bool,
+}
+
+/// The drafts read (`roamed`) taken in for `chat`, whose place there `slot`
+/// is, as [`roam_step`] says: into, or beside, the one draft of its two
+/// boxes that is there (`draft_boxes::roams_key`), never the other. `view`
+/// is one of them as this device shows it.
+pub(super) fn take_in(
+    all: &mut HashMap<String, Draft>,
+    slot: &mut RoamSlot,
+    chat: &str,
+    roamed: &[Roamed],
+    view: impl Fn(&Roamed) -> Option<RemoteDraft>,
+    now: u64,
+) -> TakenIn {
+    let at = roams_key(all, chat);
+    let known = slot.id.clone();
+    let local = all.get(&at).cloned();
+    let step = roam_step(local.as_ref(), known.as_deref(), chat, roamed, |r| {
+        view(r).is_some()
+    });
+    let mark = |r: &Roamed| api::drafts::text_mark(&r.content);
+    let shown = |i: usize| view(&roamed[i]).map(|rd| (&roamed[i], rd));
+    let arrived = |what: &str| {
+        tracing::info!("DRAFT {what} another device: {chat}");
+        TakenIn {
+            arrived: Some(at.clone()),
+            placed: false,
+        }
+    };
+    let placed = TakenIn {
+        arrived: None,
+        placed: true,
+    };
+    match step {
+        RoamStep::Leave => TakenIn::default(),
+        RoamStep::Cleared { remove } => {
+            slot.took(None, String::new());
+            if remove {
+                all.remove(&at);
+                return arrived("cleared on");
+            }
+            // (No place, so it isn't one left here: it goes with its next
+            // edit, not by itself, after a restart either.)
+            match all.get_mut(&at) {
+                Some(d) => d.roam = None,
+                None => return TakenIn::default(),
+            }
+            placed
+        }
+        RoamStep::Ours(i) => {
+            slot.took(Some(roamed[i].id.clone()), mark(&roamed[i]));
+            if let Some(d) = all.get_mut(&at) {
+                let r = d.roam.get_or_insert_with(Default::default);
+                r.id = roamed[i].id.clone();
+            }
+            placed
+        }
+        RoamStep::Adopt(i) => {
+            let Some((r, rd)) = shown(i) else {
+                return TakenIn::default();
+            };
+            slot.took(Some(r.id.clone()), mark(r));
+            let taken = taken_draft(&rd, local.as_ref(), rd.time.min(now), now);
+            all.insert(at.clone(), taken);
+            arrived(if known.as_ref() == Some(&rd.id) {
+                "changed on"
+            } else {
+                "from"
+            })
+        }
+        RoamStep::Quote(i) => {
+            let Some((_, rd)) = shown(i) else {
+                return TakenIn::default();
+            };
+            if let Some(d) = local {
+                all.insert(at.clone(), with_their_quote(d, &rd, now));
+            }
+            arrived("quote changed on")
+        }
+        RoamStep::Conflict(i) => {
+            let Some((_, rd)) = shown(i) else {
+                return TakenIn::default();
+            };
+            if let Some(d) = all.get_mut(&at) {
+                d.conflict = Some(rd);
+            }
+            arrived("conflict from")
+        }
+        RoamStep::Same(i) => {
+            let r = &roamed[i];
+            slot.took(Some(r.id.clone()), mark(r));
+            if let Some(d) = all.get_mut(&at) {
+                d.roam = Some(RoamState {
+                    id: r.id.clone(),
+                    client_message_id: r.client_message_id.clone(),
+                    synced: now,
+                    roamed_quote: api::messages::split_quote(&r.content).0,
+                });
+            }
+            placed
+        }
+    }
+}
+
 /// The decision for `chat`: its draft here (`local`), the service id it
 /// last roamed as (`known`), the drafts read (`roamed`, newest first) and
 /// whether one can be shown (`readable`).
 ///
-/// First the draft this device shares: deleted elsewhere, or changed there
-/// since they were in step (taken when this one hasn't changed since, its
-/// quote alone when only that did, else a conflict). Then another device's
-/// own: taken when there's none here, marked when it's the same, else a
-/// conflict, once for each version. One with nothing written here yet is no
-/// conflict either: it takes theirs ([`takes_their_text`], TASK-1034).
+/// First the draft this device shares, by its id or, where the save that
+/// made it had no answer, by its client message id: deleted elsewhere, or
+/// changed there since they were in step (taken when this one hasn't changed
+/// since, its quote alone when only that did; when both did, this one stays
+/// if it is the newer edit, else it's a conflict: TASK-1208). Then another
+/// device's own: taken when there's none here, marked when it's the same,
+/// else a conflict, once for each version. One with nothing written here yet
+/// is no conflict either: it takes theirs ([`takes_their_text`], TASK-1034).
 ///
 /// The same text with no quote there is no other draft, whatever this one
 /// quotes: an OST from before TASK-1058 roams a draft without its quote, and
@@ -192,10 +311,16 @@ pub(super) fn roam_step(
     roamed: &[Roamed],
     readable: impl Fn(&Roamed) -> bool,
 ) -> RoamStep {
-    let ours = known.and_then(|k| roamed.iter().position(|r| r.id == k && r.chat == chat));
+    let place = local.and_then(|d| d.roam.as_ref());
+    let unanswered = place
+        .map(|p| p.client_message_id.as_str())
+        .filter(|c| known.is_none() && !c.is_empty());
+    let ours = roamed.iter().position(|r| {
+        r.chat == chat
+            && (Some(r.id.as_str()) == known || Some(r.client_message_id.as_str()) == unanswered)
+    });
     if let Some(i) = ours {
         let r = &roamed[i];
-        let place = local.and_then(|d| d.roam.as_ref());
         let synced = place.map(|p| p.synced).unwrap_or_default();
         let untouched = local.is_some_and(|d| synced > 0 && d.time <= synced);
         if r.deleted {
@@ -215,9 +340,22 @@ pub(super) fn roam_step(
                     Some(_) => untouched || theirs != was,
                 }
         });
+        if let Some(d) = local
+            && !untouched
+            && is_same(d, r)
+            && readable(r)
+        {
+            return RoamStep::Same(i);
+        }
         if r.time_ms.max(0) as u64 > synced && differs && readable(r) {
             return match local {
-                Some(d) if !untouched && !takes_their_text(d, r) => RoamStep::Conflict(i),
+                Some(d) if !untouched && !takes_their_text(d, r) => {
+                    if r.edited_ms.max(0) as u64 <= d.time {
+                        RoamStep::Ours(i)
+                    } else {
+                        offered(d, r, i)
+                    }
+                }
                 Some(d) if quote_beside_same_text(d, r).is_some() => RoamStep::Quote(i),
                 _ => RoamStep::Adopt(i),
             };
@@ -248,12 +386,22 @@ pub(super) fn roam_step(
     if takes_their_text(d, r) {
         return RoamStep::Adopt(i);
     }
-    let offered = d.conflict.as_ref().map(|c| (c.id.as_str(), c.time));
-    if offered == Some((r.id.as_str(), r.time_ms.max(0) as u64)) {
+    offered(d, r, i)
+}
+
+/// `r`, the draft read `i`, is offered beside `d`: once for each version.
+fn offered(d: &Draft, r: &Roamed, i: usize) -> RoamStep {
+    let was = d.conflict.as_ref().map(|c| (c.id.as_str(), c.time));
+    if was == Some((r.id.as_str(), r.time_ms.max(0) as u64)) {
         RoamStep::Leave
     } else {
         RoamStep::Conflict(i)
     }
+}
+
+/// Whether `r` has `d`'s text and quotes what it does.
+fn is_same(d: &Draft, r: &Roamed) -> bool {
+    quote_beside_same_text(d, r).is_some_and(|q| q.as_deref() == quoted_id(d.quote.as_ref()))
 }
 
 /// Whether `d` has nothing written yet, so `r` is no other version of it: a

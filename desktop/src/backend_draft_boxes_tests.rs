@@ -194,10 +194,16 @@ fn the_other_boxes_text_never_replaces_this_one() {
         content: "<p>older</p>".into(),
         mentions: String::new(),
         time_ms: 60,
+        edited_ms: 10,
         deleted: false,
     };
     let step = |r: api::drafts::Roamed| roam_step(all.get(CHAT), Some("7"), CHAT, &[r], |_| true);
-    assert_eq!(step(theirs.clone()), RoamStep::Conflict(0));
+    assert_eq!(step(theirs.clone()), RoamStep::Ours(0), "written before it");
+    let later = api::drafts::Roamed {
+        edited_ms: 60,
+        ..theirs.clone()
+    };
+    assert_eq!(step(later), RoamStep::Conflict(0), "or after: offered");
     // (Deleted there: this one stays here.)
     let gone = api::drafts::Roamed {
         deleted: true,

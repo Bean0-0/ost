@@ -3,6 +3,7 @@
 
 use super::super::*;
 use super::RoamStep::*;
+use super::{RoamStep, roam_step, with_their_quote};
 
 const CHAT: &str = "19:roam-quote@thread.v2";
 const Q: &str = "1797953783192";
@@ -32,6 +33,7 @@ fn roamed(id: &str, time: i64, content: &str) -> api::drafts::Roamed {
         content: content.into(),
         mentions: String::new(),
         time_ms: time,
+        edited_ms: time,
         deleted: content.is_empty(),
     }
 }
@@ -90,6 +92,23 @@ fn another_devices_drafts_are_taken_offered_or_marked() {
         ..typed("mine", None)
     };
     let new7 = || vec![roamed("7", 60, "<p>new</p>")];
+    // Changed there at `edited`, and there since 60.
+    let edited7 = |edited_ms| api::drafts::Roamed {
+        edited_ms,
+        ..roamed("7", 60, "<p>new</p>")
+    };
+    // Saved here once, as "348", with no answer.
+    let unanswered = || Draft {
+        roam: Some(RoamState {
+            client_message_id: "348".into(),
+            ..Default::default()
+        }),
+        ..typed("mine", None)
+    };
+    let another = api::drafts::Roamed {
+        client_message_id: "349".into(),
+        ..roamed("9", 60, "<p>theirs</p>")
+    };
     type Case<'a> = (
         &'a str,
         Option<Draft>,
@@ -178,6 +197,77 @@ fn another_devices_drafts_are_taken_offered_or_marked() {
             Some(shared("mine", 50, None, None)),
             Some("7"),
             new7(),
+            Conflict(0),
+        ),
+        (
+            "shared, changed there first",
+            Some(shared("mine", 50, None, None)),
+            Some("7"),
+            vec![edited7(49)],
+            Ours(0),
+        ),
+        (
+            "shared, changed there in the same moment",
+            Some(shared("mine", 50, None, None)),
+            Some("7"),
+            vec![edited7(50)],
+            Ours(0),
+        ),
+        (
+            "shared, changed there last, offered already",
+            Some(Draft {
+                conflict: Some(RemoteDraft {
+                    id: "7".into(),
+                    time: 60,
+                    ..Default::default()
+                }),
+                ..shared("mine", 50, None, None)
+            }),
+            Some("7"),
+            vec![edited7(51)],
+            Leave,
+        ),
+        (
+            "shared, edited here, there after all",
+            Some(shared("mine", 50, None, None)),
+            Some("7"),
+            vec![roamed("7", 60, words)],
+            Same(0),
+        ),
+        // One whose first save had no answer is told by its client id.
+        (
+            "unanswered, there",
+            Some(unanswered()),
+            None,
+            vec![another.clone(), roamed("7", 60, words)],
+            Same(1),
+        ),
+        (
+            "unanswered, there as before this edit",
+            Some(unanswered()),
+            None,
+            vec![edited7(40)],
+            Ours(0),
+        ),
+        (
+            "unanswered, there and changed since",
+            Some(unanswered()),
+            None,
+            new7(),
+            Conflict(0),
+        ),
+        (
+            "unanswered, deleted there",
+            Some(unanswered()),
+            None,
+            vec![roamed("7", 60, "")],
+            Cleared { remove: false },
+        ),
+        (
+            "unanswered, not there, another one is",
+            Some(unanswered()),
+            None,
+            vec![another],
             Conflict(0),
         ),
         (
