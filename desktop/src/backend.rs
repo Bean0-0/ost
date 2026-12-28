@@ -1647,6 +1647,9 @@ pub struct BackendRust {
 /// A second call while in a call (TASK-0502).
 #[path = "call_waiting.rs"]
 mod call_waiting;
+/// The call's camera switched while it's on (TASK-1367).
+#[path = "camera_switch_logic.rs"]
+mod camera_switch;
 #[path = "content_share.rs"]
 mod content_share;
 /// A call's callbacks registered again at a new push address (TASK-0914).
@@ -2845,6 +2848,44 @@ static SHARE_TURNS: AtomicU64 = AtomicU64::new(0);
 /// Camera turns (Camera on and off), as [`SHARE_TURNS`]: only the latest
 /// changes the window, or undoes what failed.
 static CAMERA_TURNS: AtomicU64 = AtomicU64::new(0);
+
+/// Whether the latest of them was one off, in the call shown (TASK-1367).
+static LAST_CAMERA_TURN: camera_switch::LastTurn = camera_switch::LastTurn::new();
+
+impl camera_switch::OwnCamera for MediaCall<'_> {
+    fn is_on(&self) -> bool {
+        self.camera_on()
+    }
+    fn asks(&self) -> bool {
+        either!(self, c => c.recording_consent_required())
+    }
+    fn turn(&mut self, on: bool, device: Option<String>) -> anyhow::Result<()> {
+        either!(self, c => c.set_camera(on, device))
+    }
+}
+
+/// Your avatar, or a camera chosen (`chosen`, else the one in Settings),
+/// takes the place of the call's camera if that is on, as the call itself
+/// has it under the slot's lock (TASK-1367). While your avatar is the
+/// camera it stays that, whatever camera is chosen.
+async fn switch_call_camera(chosen: Option<String>) {
+    let mut guard = call_slot().lock().await;
+    let going_off = LAST_CAMERA_TURN.is_off(call_generation());
+    let Some(mut call) = MediaCall::of(&mut guard) else {
+        return;
+    };
+    let device = if ost_vfx::avatar::active() {
+        camera_device()
+    } else {
+        chosen.or_else(camera_device)
+    };
+    match camera_switch::switch_camera(&mut call, going_off, device.clone()) {
+        Ok(true) => tracing::info!(device, "camera switched"),
+        Ok(false) => {}
+        Err(e) => tracing::info!("switching camera: {}", short_error(&e)),
+    }
+}
+
 /// The call's camera starts that failed in a row because another app has
 /// the camera: (call generation, count). Teams' errorCount for
 /// InUseByAnotherProcess.

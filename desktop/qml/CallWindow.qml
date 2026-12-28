@@ -6625,7 +6625,6 @@ Window {
         onMoreVideoSettings: { videoEffectsPane.tab = "effects"; win.side = "video" }
         onMoreAvatarSettings: { videoEffectsPane.tab = "avatars"; win.side = "video" }
         onTurnOnVideo: if (!win.cameraOn) win.pressCamera()
-        onTurnOffVideo: if (win.cameraOn) win.pressCamera()
     }
     function videoOptionsForTest() { videoFlyout.parent = barItem("VideoButton"); videoFlyout.open() }
     function videoFlyoutForTest() { return videoFlyout }

@@ -458,6 +458,10 @@ pub mod qobject {
         /// applied) or not; a camera that is on switches over.
         #[qinvokable]
         fn set_avatar_camera(self: Pin<&mut CallBackend>, on: bool);
+        /// Turn off Avatars: your video goes off and your camera is the
+        /// camera again, without starting.
+        #[qinvokable]
+        fn turn_off_avatar(self: Pin<&mut CallBackend>);
         #[qinvokable]
         fn avatar_camera(self: &CallBackend) -> bool;
         /// Muted: the avatar's lip sync rests.
@@ -2751,23 +2755,24 @@ impl qobject::CallBackend {
         }
         ost_vfx::avatar::set_active(on);
         tracing::info!(on, "avatar camera");
-        if !*self.call_camera_on() {
+        // Your video is only just starting, with your avatar: that goes on,
+        // your camera doesn't take its place.
+        if !on && *self.call_camera_pending() {
             return;
         }
         // The camera is on: the avatar (or your camera) takes its place,
         // the line unchanged, as choosing another camera does.
-        let device = camera_device();
-        runtime().spawn(async move {
-            let mut guard = call_slot().lock().await;
-            let Some(mut call) = MediaCall::of(&mut guard) else {
-                return;
-            };
-            let switched = either!(&mut call, c => c.set_camera(false, None))
-                .and_then(|()| either!(&mut call, c => c.set_camera(true, device.clone())));
-            if let Err(e) = switched {
-                tracing::info!("switching to the avatar: {}", short_error(&e));
-            }
-        });
+        runtime().spawn(switch_call_camera(None));
+    }
+
+    /// Teams: your video off, then your camera back as the camera. One
+    /// step here: the turn off is noted as it's asked, so nothing starts
+    /// your camera, whichever work gets the call first (TASK-1367).
+    pub fn turn_off_avatar(mut self: Pin<&mut Self>) {
+        if *self.call_camera_on() {
+            self.as_mut().toggle_camera();
+        }
+        self.set_avatar_camera(false);
     }
 
     pub fn avatar_camera(&self) -> bool {
@@ -2912,23 +2917,8 @@ impl qobject::CallBackend {
         // Another camera: the busy one's failures were its own.
         note_camera_start(call_generation(), false);
         self.as_mut().set_call_camera_busy(false);
-        if !*self.call_camera_on() {
-            return;
-        }
         // The camera is on: capture from the new one, the line unchanged.
-        runtime().spawn(async move {
-            let mut guard = call_slot().lock().await;
-            let Some(mut call) = MediaCall::of(&mut guard) else {
-                return;
-            };
-            let switched = either!(&mut call, c => c.set_camera(false, None))
-                .and_then(|()| either!(&mut call, c => c.set_camera(true, Some(path.clone()))));
-            if let Err(e) = switched {
-                tracing::info!("switching camera: {}", short_error(&e));
-            } else {
-                tracing::info!(path, "camera switched");
-            }
-        });
+        runtime().spawn(switch_call_camera(Some(path)));
     }
 
     pub fn camera_preview_running(&self) -> bool {
@@ -7900,6 +7890,7 @@ impl qobject::CallBackend {
         // the latest one changes the window, or undoes a failed start.
         let turn = CAMERA_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
         let latest = move || CAMERA_TURNS.load(Ordering::SeqCst) == turn;
+        LAST_CAMERA_TURN.asked(on, generation);
         calling::set_call_camera_pending(on);
         runtime().spawn(async move {
             /// What follows once the call slot is let go.
@@ -7955,6 +7946,12 @@ impl qobject::CallBackend {
                 let Some(mut call) = MediaCall::of(slot) else {
                     gone(&qt);
                     return;
+                };
+                // Your avatar, chosen since the click: never your camera.
+                let device = if ost_vfx::avatar::active() {
+                    camera_device()
+                } else {
+                    device
                 };
                 // As Teams does, the camera line sends only while the
                 // camera is on: turning it on is offered first (it starts
