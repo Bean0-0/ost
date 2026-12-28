@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 import com.ost.desktop
+import "draft_keys.mjs" as DraftKeys
 // Teams' Attach for a compose box: the Attach popover, the cloud file
 // picker, the files picked for the next message (each read for its card
 // first) and their cards' Link settings. Used by a conversation's compose
@@ -56,10 +57,28 @@ Item {
         pending = []
         return had
     }
-    /// `chat`'s and its threads' kept cards gone ("" for all chats').
+    /// `chat`'s, its window's and its threads' kept cards gone ("" for all
+    /// chats').
     function forget(chat) {
         const k = {}
-        for (const key in kept) if (chat && key !== chat && !key.startsWith(chat + ";messageid=")) k[key] = kept[key]
+        for (const key in kept) if (chat && !DraftKeys.isOf(key, chat)) k[key] = kept[key]
+        kept = k
+    }
+    /// `chat`'s kept cards taken out, for the chat's box in another window
+    /// (its `keepFor`, TASK-1112).
+    function give(chat) {
+        const mine = kept[chat] || []
+        const k = Object.assign({}, kept); delete k[chat]; kept = k
+        return mine
+    }
+    /// Cards from the chat's box in another window, kept for `chat` here.
+    /// The answers those wait for go to that window: one still being read
+    /// is read again in this box (`again`, arrive), and one whose link
+    /// settings were being changed has the ones it had, said there.
+    function keepFor(chat, cards) {
+        if (!cards.length) return
+        const k = Object.assign({}, kept)
+        k[chat] = cards.map(c => c.loading ? Object.assign({}, c, { again: true }) : c.linking ? Object.assign({}, c, { linking: false, linkFailed: true }) : c)
         kept = k
     }
     /// Back in `chat`: its cards in the box again; one that couldn't be
@@ -68,9 +87,10 @@ Item {
         const mine = kept[chat] || []
         if (!mine.length) return
         const k = Object.assign({}, kept); delete k[chat]; kept = k
-        pending = pending.concat(mine.filter(c => !c.failed && !pending.some(x => x.key === c.key)).map(c => c.linkFailed ? Object.assign({}, c, { linkFailed: false }) : c))
+        pending = pending.concat(mine.filter(c => !c.failed && !c.again && !pending.some(x => x.key === c.key)).map(c => c.linkFailed ? Object.assign({}, c, { linkFailed: false }) : c))
         if (mine.some(c => c.failed)) ca.failed(qsTr("Couldn't attach the file. Please try again."))
         else if (mine.some(c => c.linkFailed)) ca.failed(qsTr("Couldn't update the link settings. Please try again."))
+        ca.attach(mine.filter(c => c.again).map(c => Object.assign({ name: c.name, web_url: c.key, kind: c.kind }, c.from)))
     }
     /// Where the card `key` (numbered `seq` in its `field`, "seq" or
     /// "linkSeq", if given) is: "" in the box, else the chat it's kept for;
@@ -99,7 +119,7 @@ Item {
             // (Its number: a late answer for an earlier card of the same
             // file, say in another chat, is told apart.)
             const seq = ++ca.seq
-            pending = pending.concat([{ key: key, name: f.name, kind: f.kind || "", loading: true, seq: seq }])
+            pending = pending.concat([{ key: key, name: f.name, kind: f.kind || "", loading: true, seq: seq, from: { drive_id: f.drive_id || "", id: f.id || "" } }])
             Backends.files.driveAction(tag + seq + "|" + encodeURIComponent(key) + ":attach_prepare",
                 JSON.stringify({ name: f.name, web_url: f.web_url, drive_id: f.drive_id || "", id: f.id || "", kind: f.kind || "" }),
                 JSON.stringify({ check_chat: checkChat || "" }))
