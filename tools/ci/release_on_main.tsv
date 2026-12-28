@@ -48,3 +48,26 @@ test	a_sender_report_reports_on_the_peer_once_it_sent_something	c062f510f	TASK-0
 test	jitter_falls_back_when_the_difference_is_below_the_estimate	c062f510f	TASK-0925 moved jitter into recv_report.rs: audio_jitter_follows_a_late_packet_and_falls_back
 test	jitter_follows_the_rfc_formula_and_ignores_timestamp_wrap	c062f510f	TASK-0925: recv_report_tests (a_timestamp_jump_of_seconds_leaves_the_jitter, video_jitter_moves_only_with_a_new_timestamp)
 test	test_update_jitter	c062f510f	TASK-0925: update_jitter gone from rtcp.rs; recv_report.rs jitter() and its tests
+commit	91316a409	replaced	fd1da53dbd (#1139): the same consent on main, compared function by function
+commit	c0e81a9c5	replaced	e18db842b8 (#1139): kept by call tag, no longer by age; compared function by function
+commit	68d6ccfa1	replaced	7589352c45 (#1139): the call a change is for is found by its tag; compared function by function
+commit	1851e09f2	replaced	5d63f5c7d5 (#1139): the same helpers; the tests that go with them are main's, a call without a tag takes none of another call's
+commit	f602b55a6	replaced	38bbcb98c1 (TASK-1075): the same rule for an edit, and a message of files alone still counts as waiting
+commit	f54df1c73	replaced	29564522e + 6ba4808cf (TASK-0978): the same, and a draft that held the options is right about them
+commit	1960af3a9	replaced	cf277c0df (TASK-1165): the same with Backends.chat; the button is also off while offline
+test	High contrast overlays through hc() use Teams' 40% / 50% black	4334d5b7b	TASK-0859: Theme has Teams' scrim for each theme, and nothing else names one so
+test	no dialog overlay hides the window with an opaque black	4334d5b7b	TASK-0859: every dialog's scrim is the theme's, or listed; no scrim hides the window (the files it leaves out)
+test	the opaque-black check catches each spelling	4334d5b7b	TASK-0859: a scrim is found in each spelling, and one that ignores the theme isn't the theme's
+test	record on and off, and the organization's default sends nothing	576c6827e	TASK-1094: each recording pick is the option's value, ...: On is now Record and transcribe with the same value; Off and the default as before
+test	test_privateTeam	e7c11dcaa	TASK-0797: a private team's code opens Teams' join dialog; test_a_private_team_is_shown_before_anything_is_asked and those after it
+test	the_admission_tells_the_mute_the_lobby_switch_left	900dcd6b46	TASK-1320: renamed: the_admission_tells_the_mute_as_it_is; an unmuted mic is told whatever changed it, not only after the switch
+test	test_a_schedule_files_or_a_window_cant_take_is_refused_and_kept	830b8fe002	TASK-1075: files and a chat window are scheduled now, no longer refused: test_files_and_a_window_go_at_their_time
+test	test_a_scheduled_reply_with_files_is_refused_and_kept	830b8fe002	TASK-1075: test_a_scheduled_reply_takes_its_files
+test	test_every_path_carries_a_set_schedule_or_refuses_it	830b8fe002	TASK-1075: renamed, nothing is refused any more: test_every_path_carries_a_set_schedule
+test	test_files_and_a_time_come_back_together_and_send_refuses_them	830b8fe002	TASK-1075: test_files_and_a_time_come_back_together_and_go_at_it
+test	test_files_dont_go_without_a_posts_fields_unannounced	799a3925f4	TASK-1030: a post goes with its fields and its files: test_files_go_with_a_posts_fields
+test	test_files_with_a_threads_subject_are_refused_and_kept	799a3925f4	TASK-1030: test_files_go_with_a_threads_subject, test_a_threads_subject_goes_with_files_and_comes_back
+test	a_group_chats_upload_keeps_the_files_own_address_when_no_one_can_be_shared_with	e2cee0440b	TASK-1373: a file is shared at Send; without the members nothing goes: a_file_whose_chats_members_cant_be_read_isnt_shared_and_says_so
+test	clearing_history_sets_the_clear_time_it_returns	2f23cb1b8f	TASK-1179: the time is taken at the press: clearing_history_sets_the_clear_time_it_is_given
+test	group_chat_ids_are_the_thread_v2_chats	0e3b681eb0	TASK-1352: group chats made in Skype count too: group_chat_ids_are_the_group_chats
+test	a_chats_members_still_list_when_profiles_fail	706d00db98	TASK-1350: members without a name are listed too: a_chats_members_all_list_when_profiles_are_refused
