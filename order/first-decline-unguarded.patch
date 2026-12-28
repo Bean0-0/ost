@@ -1,0 +1,11 @@
+--- a/desktop/src/backend_calling.rs
++++ b/desktop/src/backend_calling.rs
+@@ -4809,7 +4809,7 @@
+         let qt = self.qt_thread();
+         let declining = call_teardown::running();
+         runtime().spawn(async move {
+-            let _declining = declining;
++            drop(declining);
+             let its = |c: &IncomingCall| declined.as_ref() == Some(&call_waiting::waiting_key(c));
+             let Some(call) = call_slot().lock().await.take_rung(its) else {
+                 return;

@@ -1,0 +1,7 @@
+g1: waiting-decline-unguarded.patch only-the-waiting-one.patch
+#   tests: the_moments_without_a_call_hold_the_exits_guard decline_on_the_waiting_toast_takes_its_call_waiting_or_ringing an_exit_waits_for_both_calls_declined_at_once
+g2: handed-to-the-window.patch decline-not-waited.patch
+#   tests: the_moments_without_a_call_hold_the_exits_guard an_exit_waits_for_both_calls_declined_at_once
+g3: first-decline-unguarded.patch
+#   tests: the_moments_without_a_call_hold_the_exits_guard
+# drill-group: 5 drills in 3 rebuilds

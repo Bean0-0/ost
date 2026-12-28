@@ -1,0 +1,14 @@
+--- a/desktop/src/call_waiting.rs
++++ b/desktop/src/call_waiting.rs
+@@ -959,7 +959,10 @@
+ /// exit's guard from before it began: OST quits only once this is answered,
+ /// TASK-1153.)
+ pub(super) async fn send_decline(call: &IncomingCall) {
+-    let result = async { CallAuth::load(call.key()).await?.decline(call).await }.await;
++    let sent = async { CallAuth::load(call.key()).await?.decline(call).await };
++    let result = tokio::time::timeout(std::time::Duration::from_millis(20), sent)
++        .await
++        .unwrap_or(Ok(()));
+     if let Err(e) = result {
+         tracing::warn!("decline failed: {}", short_error(&e));
+     }

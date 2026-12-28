@@ -1,0 +1,12 @@
+--- a/desktop/src/call_waiting.rs
++++ b/desktop/src/call_waiting.rs
+@@ -2110,7 +2110,8 @@
+                 call
+             };
+             tracing::info!("call waiting: declined the second call");
+-            send_decline(&call).await;
++            drop(call);
++            let _ = qt.queue(|this| this.decline_call());
+         });
+     }
+ 

@@ -1,0 +1,15 @@
+--- a/desktop/src/call_waiting.rs
++++ b/desktop/src/call_waiting.rs
+@@ -946,11 +946,7 @@
+ /// window shows it, and closes).
+ pub(super) fn take_clicked(slot: &mut CallSlot, clicked: &str) -> Option<(IncomingCall, bool)> {
+     let rings = clicked_rings(slot, clicked);
+-    let call = if rings {
+-        slot.ringing.take()
+-    } else {
+-        slot.waiting.take()
+-    }?;
++    let call = slot.waiting.take()?;
+     slot.leave_rung(&call);
+     Some((call, rings))
+ }

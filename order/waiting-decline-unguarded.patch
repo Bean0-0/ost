@@ -1,0 +1,11 @@
+--- a/desktop/src/call_waiting.rs
++++ b/desktop/src/call_waiting.rs
+@@ -2098,7 +2098,7 @@
+         let qt = self.qt_thread();
+         let declining = call_teardown::running();
+         runtime().spawn(async move {
+-            let _declining = declining;
++            drop(declining);
+             let call = {
+                 let mut slot = call_slot().lock().await;
+                 let Some((call, rings)) = take_clicked(&mut slot, &clicked) else {
