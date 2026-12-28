@@ -230,6 +230,19 @@ pub mod qobject {
         /// The pre-join's CAPTCHA (TASK-0625): {loading, error, dataUrl,
         /// kind ("Visual" / "Audio")}, "" when none was asked for.
         #[qproperty(QString, prejoin_captcha_json)]
+        /// The pre-join's meeting needs our agreement to being recorded and
+        /// it wasn't given there: its mic and camera are off, and turning
+        /// one on asks first (TASK-1258).
+        #[qproperty(bool, prejoin_recording_asks)]
+        /// We agreed in the pre-join with the mic on, and the mic waits for
+        /// the meeting to show it, or is about to open: the call is muted
+        /// meanwhile, and the lobby's switch and a headset have the mic as
+        /// chosen (TASK-1258).
+        #[qproperty(bool, agreed_mic_waits)]
+        /// We agreed in the pre-join, and the call waits for the meeting to
+        /// show it (with or without the mic): the lobby's switches stay as
+        /// they were chosen (TASK-1258).
+        #[qproperty(bool, agreed_waits)]
         /// The meeting's notes link the call shares (its
         /// collabResources.notes meeting state), "" until someone made them.
         #[qproperty(QString, call_notes_url)]
@@ -1004,6 +1017,28 @@ pub mod qobject {
             captcha_solution: &QString,
             consent: bool,
         );
+        /// The person's press on Yes (`agree`) or No to "Do you agree to
+        /// the use of your audio and video?" in the pre-join open for
+        /// `join_url` (TASK-1258): kept with that pre-join and sent with
+        /// its join; prejoin_recording_asks says what holds after it.
+        #[qinvokable]
+        fn answer_prejoin_recording(self: Pin<&mut CallBackend>, join_url: &QString, agree: bool);
+        /// The waiting call's mic as the lobby's switch shows it: as last
+        /// asked there (the call follows a moment later), else the call's.
+        /// One chosen in the pre-join that waits for the meeting to show our
+        /// agreement is on (TASK-1258).
+        #[qinvokable]
+        fn lobby_mic_on(self: &CallBackend) -> bool;
+        /// The lobby's switch for the meeting `join_url` is turned on while
+        /// the waiting call needs our agreement to being recorded: true when
+        /// that is this call's lobby, whose screen asks then. The answer
+        /// (recording_consent) is for that call only (TASK-1258).
+        #[qinvokable]
+        fn lobby_asks_recording(self: Pin<&mut CallBackend>, join_url: &QString) -> bool;
+        /// Joined with the pre-join's camera on: it goes on now, or, while
+        /// it waits for the agreement given there to show, with that.
+        #[qinvokable]
+        fn camera_as_joined(self: Pin<&mut CallBackend>);
         /// The pre-join window's Join now: the preheated call is joined
         /// for real (with the mic as chosen; `with_audio` false: Don't use
         /// audio or Phone audio), else the meeting is joined as before.
@@ -2600,6 +2635,18 @@ pub(crate) fn call_recording_consent_required() -> bool {
 pub(crate) fn set_call_recording_consent_required(v: bool) {
     CALL.with(|o| o.set_call_recording_consent_required(v));
 }
+pub(crate) fn set_prejoin_recording_asks(v: bool) {
+    CALL.with(|o| o.set_prejoin_recording_asks(v));
+}
+pub(crate) fn agreed_mic_waits() -> bool {
+    CALL.with(|o| *o.agreed_mic_waits()).unwrap_or_default()
+}
+pub(crate) fn set_agreed_mic_waits(v: bool) {
+    CALL.with(|o| o.set_agreed_mic_waits(v));
+}
+pub(crate) fn set_agreed_waits(v: bool) {
+    CALL.with(|o| o.set_agreed_waits(v));
+}
 pub(crate) fn call_recording_consent_enabled() -> bool {
     CALL.with(|o| *o.call_recording_consent_enabled())
         .unwrap_or_default()
@@ -3086,6 +3133,9 @@ pub struct CallRust {
     prejoin_event_json: QString,
     prejoin_info_json: QString,
     prejoin_captcha_json: QString,
+    prejoin_recording_asks: bool,
+    agreed_mic_waits: bool,
+    agreed_waits: bool,
     other_device_call_json: QString,
     call_notes_url: QString,
     call_end_reason: QString,
@@ -3267,6 +3317,9 @@ pub struct CallRust {
     /// The call the consent question was put in: the answer goes to that
     /// call only (`consent_answer_call`).
     pub(super) consent_question: Option<WindowCall>,
+    /// Joined with our agreement given in the pre-join: what waits until
+    /// the meeting shows it (TASK-1258).
+    pub(super) agreed_join: Option<prejoin_consent::AgreedJoin>,
     /// How wide each person's tile is drawn ({mri: px}), for the size of
     /// video to ask for.
     pub(super) video_widths: std::collections::HashMap<String, f64>,
@@ -6313,15 +6366,26 @@ impl qobject::CallBackend {
         calling::set_call_breakout_rooms_json(QString::default());
         // Its mute from its first frame, reachable from now: a move's is the
         // window's (kept), any other join's the pre-join's (muteOnJoin).
+        // (Muted too, whatever was chosen, when the pre-join's meeting needs
+        // our agreement to being recorded: TASK-1258. Only the pre-join's
+        // own join goes by that, not Preview as Attendee.)
+        let agreement = if prejoin_join != 0 && !JOIN_AS_ATTENDEE.load(Ordering::SeqCst) {
+            prejoin_agreement(join_url)
+        } else {
+            Default::default()
+        };
+        let mic_chosen = !JOIN_MUTED.load(Ordering::SeqCst);
         let start_muted = if moving_audio.is_some() {
             calling::call_muted()
         } else {
-            JOIN_MUTED.load(Ordering::SeqCst)
+            !mic_chosen || agreement.needed
         };
         self.as_mut()
             .reset_meeting_view(&link, join_url, title, moving_audio.is_some());
         calling::set_call_muted(start_muted);
         let mute = begin_mute(start_muted);
+        self.as_mut()
+            .begin_agreed_join(agreement, mic_chosen, &mute);
         calling::set_call_state(QString::from("connecting"));
         tracing::info!(start_muted, "join meeting");
         let qt = self.qt_thread();
@@ -6365,6 +6429,7 @@ impl qobject::CallBackend {
             );
             // (A pre-join's answers to the meeting's checks, if it had any.)
             let answers = if undo.is_none() { take_prejoin_answers() } else { None };
+            let answers = agreement.with(answers);
             let how = outgoing::JoinHow {
                 meeting_data_wait: moving.then_some(std::time::Duration::from_secs(2)),
                 kept: kept.as_ref(),
@@ -6507,6 +6572,7 @@ call.mute_flag().as_ref(),
 );
                     show_started_mute(&qt, shown);
                     window_shows_audio(call.audio_on());
+                    let asks = call.recording_consent_required();
                     slot.outgoing = Some(call);
                     // Moving between meetings: leave the last one now.
                     let moved_from = slot.moved_from.take();
@@ -6533,7 +6599,10 @@ call.mute_flag().as_ref(),
                         // Answered (a move's, or any join): the meeting is
                         // told our mute; unmuted if the window is (with
                         // toggle_mute's checks).
-                        this.as_mut().unmute_as_shown(shown_id, true);
+                        this.as_mut().unmute_as_shown(shown_id.clone(), true);
+                        // What was chosen in the pre-join, once our
+                        // agreement from there counts (TASK-1258).
+                        this.as_mut().agreed_join_is(shown_id, asks);
                     });
                 }
                 Err(e) => {
@@ -7280,7 +7349,7 @@ call.mute_flag().as_ref(),
             // update not yet shown). This mute is the newest turn, so an
             // older unmute's task does nothing, and one that already ran
             // is shut again (TASK-1157).
-            self.as_mut().mute_to(true);
+            self.as_mut().mute_to(true, false);
             // The lobby's switch asks from the mute its last ask left: the
             // consent's mute is the call's now, so a later "on" is an unmute
             // with its checks, not the old ask's AsIs (TASK-1157).
@@ -7291,6 +7360,207 @@ call.mute_flag().as_ref(),
             }
         }
         self.as_mut().refresh_recording_notice();
+        self.as_mut().open_as_agreed();
+    }
+
+    /// A join from the pre-join begins with `mute` (TASK-1258). When its
+    /// meeting needs our agreement to being recorded, nothing unmutes it
+    /// until its call is there. With the agreement given in the pre-join,
+    /// the mic chosen there (`mic`) waits until the meeting shows it.
+    fn begin_agreed_join(
+        self: Pin<&mut Self>,
+        agreement: prejoin_consent::AtJoin,
+        mic: bool,
+        mute: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) {
+        if agreement.needed {
+            tracing::info!(
+                answer = ?agreement.answer,
+                "recording consent needed before joining: joined with the mic and camera off"
+            );
+            start_asks(mute);
+        }
+        self.wait_as_agreed(
+            agreement
+                .agreed()
+                .then(|| prejoin_consent::AgreedJoin::new(agreement.needed, mic)),
+        );
+    }
+
+    fn wait_as_agreed(mut self: Pin<&mut Self>, join: Option<prejoin_consent::AgreedJoin>) {
+        calling::set_agreed_waits(join.is_some());
+        calling::set_agreed_mic_waits(join.as_ref().is_some_and(|j| j.mic()));
+        self.as_mut().rust_mut().agreed_join = join;
+    }
+
+    /// Nothing opens by itself any more: the person pressed the mic or the
+    /// camera, put the call on hold or locked the screen, or the call is
+    /// over.
+    pub(super) fn end_agreed_join(self: Pin<&mut Self>) {
+        // (The mic's own wait lasts until it's open: agreed_mic_tried.)
+        if self.rust().agreed_join.is_some() || calling::agreed_mic_waits() {
+            self.wait_as_agreed(None);
+        }
+    }
+
+    /// The call goes on without the computer's audio: its mic doesn't open
+    /// by itself any more. A camera chosen in the pre-join still does.
+    fn agreed_mic_over(mut self: Pin<&mut Self>) {
+        calling::set_agreed_mic_waits(false);
+        if let Some(join) = self.as_mut().rust_mut().agreed_join.as_mut() {
+            join.without_mic();
+        }
+    }
+
+    /// The join from the pre-join is there as call `id`, whose meeting needs
+    /// our agreement now (`asks`) or not.
+    fn agreed_join_is(mut self: Pin<&mut Self>, id: String, asks: bool) {
+        let step = self
+            .as_mut()
+            .rust_mut()
+            .agreed_join
+            .as_mut()
+            .and_then(|join| join.joined(id, asks));
+        match step {
+            Some(step) => self.agreed_join_step(step),
+            None => self.open_as_agreed(),
+        }
+    }
+
+    /// What was chosen in the pre-join opens once the meeting shows the
+    /// agreement given there as ours, as a press in the meeting opens it,
+    /// with all its checks (TASK-1258).
+    pub(super) fn open_as_agreed(mut self: Pin<&mut Self>) {
+        let shown = shown_call_id(self.rust());
+        let consent = self.rust().recording_consent.1;
+        let connected = calling::call_state().to_string() == "connected";
+        let step = self
+            .as_mut()
+            .rust_mut()
+            .agreed_join
+            .as_mut()
+            .map(|join| join.step(shown.as_deref(), consent, connected));
+        if let Some(step) = step {
+            self.agreed_join_step(step);
+        }
+    }
+
+    fn agreed_join_step(mut self: Pin<&mut Self>, step: prejoin_consent::Step) {
+        use prejoin_consent::Step;
+        match step {
+            Step::Wait => {}
+            Step::StartClock(number) => {
+                let qt = self.qt_thread();
+                runtime().spawn(async move {
+                    tokio::time::sleep(prejoin_consent::SHOWN_WITHIN).await;
+                    let _ = qt.queue(move |mut this| {
+                        let waits = this.rust().agreed_join.as_ref();
+                        if waits.is_some_and(|join| join.is(number)) {
+                            tracing::info!("our agreement from the pre-join isn't shown: the mic and camera stay off");
+                            this.as_mut().end_agreed_join();
+                        }
+                    });
+                });
+            }
+            Step::Open { mic, camera } => {
+                tracing::info!(mic, camera, "our agreement from the pre-join counts");
+                // The mic's wait lasts until it's open or held back: a
+                // headset that heard "muted" for that moment would have its
+                // gain set to zero and back at once.
+                let opens =
+                    mic && calling::call_muted() && !calling::call_recording_consent_required();
+                self.as_mut().rust_mut().agreed_join = None;
+                calling::set_agreed_waits(false);
+                calling::set_agreed_mic_waits(opens);
+                if opens {
+                    // (The lobby's switch stays on meanwhile, and a press
+                    // there is a mute.)
+                    if calling::call_state().to_string() == "lobby" {
+                        set_lobby_mic_asked(false);
+                    }
+                    self.as_mut().mute_to(false, false);
+                }
+                if camera && !calling::call_camera_on() {
+                    self.as_mut().toggle_camera();
+                }
+            }
+            Step::Over => self.end_agreed_join(),
+        }
+    }
+
+    /// The mic agreed to in the pre-join is open, or was held back (by
+    /// `turn` of mute_to): its wait is over.
+    fn agreed_mic_tried(self: Pin<&mut Self>, turn: u64) {
+        // Another join's wait by now.
+        if self.rust().agreed_join.is_some() {
+            return;
+        }
+        // Held back: the lobby's switch goes off with it. (A press since
+        // then says itself what it shows.)
+        if calling::call_muted()
+            && calling::call_state().to_string() == "lobby"
+            && mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst))
+        {
+            set_lobby_mic_asked(true);
+        }
+        calling::set_agreed_mic_waits(false);
+    }
+
+    pub fn lobby_mic_on(&self) -> bool {
+        self.mic_shown_on("lobby")
+    }
+
+    /// Whether a headset is told that the call in `state` is muted.
+    fn headset_hears_muted(&self, state: &str) -> bool {
+        calling_logic::headset_hears_muted(self.mic_shown_on(state), calling::agreed_mic_waits())
+    }
+
+    /// Whether the call's screen shows its mic on, in `state`.
+    fn mic_shown_on(&self, state: &str) -> bool {
+        let (_, asked) = lobby_join();
+        calling_logic::mic_shown_on(
+            state,
+            calling::call_muted(),
+            asked,
+            calling::agreed_mic_waits(),
+        )
+    }
+
+    pub fn lobby_asks_recording(mut self: Pin<&mut Self>, join_url: &QString) -> bool {
+        let asks = calling::call_state().to_string() == "lobby"
+            && calling::call_recording_consent_required()
+            && self.is_lobby_join(join_url);
+        if asks {
+            tracing::info!("recording consent asked in the lobby");
+            let question = WindowCall::shown(self.rust());
+            self.as_mut().rust_mut().consent_question = Some(question);
+        }
+        asks
+    }
+
+    pub fn camera_as_joined(mut self: Pin<&mut Self>) {
+        if calling::call_camera_on() {
+            return;
+        }
+        let waits = match self.as_mut().rust_mut().agreed_join.as_mut() {
+            Some(join) => {
+                join.with_camera();
+                true
+            }
+            None => false,
+        };
+        if waits {
+            self.open_as_agreed();
+        } else {
+            self.toggle_camera();
+        }
+    }
+
+    pub fn answer_prejoin_recording(self: Pin<&mut Self>, join_url: &QString, agree: bool) {
+        let meeting = calling_logic::lobby_key(&join_url.to_string());
+        let asks = prejoin_consent::answer(&meeting, &user_mri_any_thread(), agree);
+        tracing::info!(agree, asks, "pre-join: recording consent answered");
+        calling::set_prejoin_recording_asks(asks);
     }
 
     /// The recording consent prompt, asked for `action` (what Yes then
@@ -7305,6 +7575,7 @@ call.mute_flag().as_ref(),
     pub(super) fn reset_recording_consent(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().recording_consent = Default::default();
         self.as_mut().rust_mut().consent_question = None;
+        self.as_mut().end_agreed_join();
         self.as_mut().rust_mut().recording_names_asked.clear();
         calling::set_call_recording_consent_required(false);
         calling::set_call_recording_consent_enabled(false);
@@ -7318,6 +7589,7 @@ call.mute_flag().as_ref(),
         // to that call only, and what was asked for follows only there
         // (Codex on #1139).
         let question = self.as_mut().rust_mut().consent_question.take();
+        self.as_mut().end_agreed_join();
         let Some(asked) = consent_answer_call(question, WindowCall::shown(self.rust())) else {
             tracing::info!("recording consent: the call it was asked in isn't shown; not sent");
             return;
@@ -7362,7 +7634,7 @@ call.mute_flag().as_ref(),
                     return;
                 }
                 match action.as_str() {
-                    "mic" if calling::call_muted() => this.as_mut().toggle_mute(),
+                    "mic" if calling::call_muted() => this.as_mut().mute_as_asked(false),
                     "camera" if !calling::call_camera_on() => this.as_mut().toggle_camera(),
                     a => {
                         if let Some(kind) = a.strip_prefix("share:") {
@@ -8477,6 +8749,7 @@ call.mute_flag().as_ref(),
         set_prejoin_answers(Some(teams_cli::calling::join_checks::JoinAnswers {
             captcha,
             consent,
+            recording: None,
         }));
     }
 
@@ -8484,6 +8757,8 @@ call.mute_flag().as_ref(),
         let url = join_url.to_string();
         let request = PrejoinRequest::new();
         clear_prejoin_answers();
+        prejoin_consent::open(request.id(), &calling_logic::lobby_key(&url));
+        calling::set_prejoin_recording_asks(false);
         calling::set_prejoin_phone_json(QString::from(r#"{"checked":false,"available":false}"#));
         calling::set_prejoin_event_json(QString::default());
         calling::set_prejoin_info_json(QString::default());
@@ -8753,11 +9028,18 @@ call.mute_flag().as_ref(),
         // The pre-join's mic, set on the preheated call's own mute now (it's
         // still held), the window so: a click while the join is on its way
         // reaches it and stays (TASK-1131).
-        let muted = !mic_on || !with_audio;
+        // (Muted too, whatever was chosen, when the meeting needs our
+        // agreement to being recorded: TASK-1258.)
+        let mut agreement = prejoin_agreement(join_url);
+        agreement.needed |= call.recording_consent_required();
+        let mic_chosen = mic_on && with_audio;
+        let muted = !mic_chosen || agreement.needed;
         let mute = match call.mute_flag() {
             Some(flag) => begin_mute_of(flag, muted),
             None => begin_mute(muted),
         };
+        self.as_mut()
+            .begin_agreed_join(agreement, mic_chosen, &mute);
         calling::set_call_muted(muted);
         calling::set_call_state(QString::from("connecting"));
         tracing::info!(mic_on, with_audio, "join meeting (preheated)");
@@ -8768,7 +9050,7 @@ call.mute_flag().as_ref(),
         runtime().spawn(async move {
             let _joining = joining;
             // (The pre-join's answers to the meeting's checks, if any.)
-            let answers = take_prejoin_answers();
+            let answers = agreement.with(take_prejoin_answers());
             let joined = call
                 .join_preheated_as_set(with_audio, answers.as_ref())
                 .await;
@@ -8816,6 +9098,7 @@ call.mute_flag().as_ref(),
                     );
                     show_started_mute(&qt, shown);
                     window_shows_audio(call.audio_on());
+                    let asks = call.recording_consent_required();
                     slot.outgoing = Some(call);
                     drop(slot);
                     spawn_call_stats_logger(qt.clone());
@@ -8830,7 +9113,10 @@ call.mute_flag().as_ref(),
                         }
                         this.as_mut().show_joined(view, in_lobby);
                         // A mute while the join was on its way: told.
-                        this.as_mut().unmute_as_shown(id, true);
+                        this.as_mut().unmute_as_shown(id.clone(), true);
+                        // What was chosen in the pre-join, once our
+                        // agreement from there counts (TASK-1258).
+                        this.as_mut().agreed_join_is(id, asks);
                     });
                 }
                 Err(e) => {
@@ -8864,6 +9150,7 @@ call.mute_flag().as_ref(),
         }
         // Abandoned: its answers (a consent, a CAPTCHA) go with it.
         clear_prejoin_answers();
+        calling::set_prejoin_recording_asks(false);
         runtime().spawn(async {
             let mut slot = call_slot().lock().await;
             // Join now is waiting for it: the window closing is the join.
@@ -8916,6 +9203,7 @@ call.mute_flag().as_ref(),
     }
 
     pub fn toggle_camera(mut self: Pin<&mut Self>) {
+        self.as_mut().end_agreed_join();
         let on = !calling::call_camera_on();
         // Your meeting policy turned video off (Teams' isVideoAllowedByPolicy,
         // TASK-0642): no camera starts, whatever asks (a video call or
@@ -9164,15 +9452,50 @@ call.mute_flag().as_ref(),
     }
 
     pub fn toggle_mute(self: Pin<&mut Self>) {
-        let muted = !calling::call_muted();
-        self.mute_to(muted);
+        // What the screen shows turns over: with the pre-join's switch still
+        // on for a mic that waits, that's a mute (TASK-1258).
+        let muted = self.mic_shown_on(&calling::call_state().to_string());
+        self.mute_as_asked(muted);
+    }
+
+    /// The person's own mute or unmute, whichever button it came from. After
+    /// a mute the mic agreed to in the pre-join doesn't open by itself any
+    /// more, also with the call muted already; a camera chosen there still
+    /// waits (TASK-1258).
+    pub(super) fn mute_as_asked(mut self: Pin<&mut Self>, muted: bool) {
+        // In the lobby (a Yes there, a headset) the switch's next press goes
+        // by this one, unless it only asks for our agreement.
+        if calling::call_state().to_string() == "lobby"
+            && (muted || !calling::call_recording_consent_required())
+        {
+            set_lobby_mic_asked(muted);
+        }
+        if muted {
+            self.as_mut().agreed_mic_over();
+        } else {
+            self.as_mut().end_agreed_join();
+        }
+        self.mute_to(muted, true);
+    }
+
+    /// The meeting has us muted: whoever did it, the mic agreed to in the
+    /// pre-join stays off until it's pressed (TASK-1258).
+    fn muted_by_meeting(self: Pin<&mut Self>) {
+        if !calling::agreed_mic_waits() {
+            return;
+        }
+        if calling::call_state().to_string() == "lobby" {
+            set_lobby_mic_asked(true);
+        }
+        self.agreed_mic_over();
     }
 
     /// A mute click's work (the window's, or the lobby's switch): the
     /// call mutes or unmutes with every check a click in the window has
     /// (recording consent, the meeting's say, "Don't use audio" keeping
-    /// the mic shut).
-    fn mute_to(mut self: Pin<&mut Self>, muted: bool) {
+    /// the mic shut). Only one that was `pressed` asks the meeting to lift
+    /// its mute; a mic that opens by itself leaves that be (TASK-1258).
+    fn mute_to(mut self: Pin<&mut Self>, muted: bool, pressed: bool) {
         if !muted && calling::call_recording_consent_required() {
             self.as_mut().ask_recording_consent("mic");
             return;
@@ -9184,6 +9507,11 @@ call.mute_flag().as_ref(),
         let clicked = WindowCall::shown(self.rust());
         self.as_mut().rust_mut().unmute_pending = None;
         let turn = MUTE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
+        // (Let go with every way out of the work below.)
+        let opens = (!muted && !pressed).then(|| AgreedMicOpens {
+            qt: qt.clone(),
+            turn,
+        });
         runtime().spawn(async move {
             let slot = call_slot().lock().await;
             // Each click's task waits for the slot, and the runtime may hand
@@ -9213,6 +9541,14 @@ call.mute_flag().as_ref(),
                 });
                 return;
             }
+            // A join on its way to a meeting that needs our agreement: its
+            // call isn't there to say that it counts (TASK-1258).
+            if !muted && starting_asks() {
+                tracing::info!("unmute held back: the meeting being joined asks for consent");
+                window_shows_muted(true);
+                let _ = qt.queue(|_| calling::set_call_muted_shown(true));
+                return;
+            }
             // So with a consult's own; the window asks once it's the call.
             if !muted && consult_blocks(&slot) {
                 tracing::info!("unmute held back: the consult's recording asks for consent");
@@ -9231,6 +9567,14 @@ call.mute_flag().as_ref(),
                 slot.moved_from.as_ref().map(|c| c.is_server_muted()),
             );
             let ask = route.ask;
+            if ask && !pressed {
+                tracing::info!(
+                    "the meeting has us muted: the mic agreed to before joining stays off"
+                );
+                window_shows_muted(true);
+                let _ = qt.queue(|_| calling::set_call_muted_shown(true));
+                return;
+            }
             // The call the ask is for, read under the same lock: the placed
             // call, else the answered one (none without its callback tag).
             let asked = asked_on(slot.outgoing.as_ref().map(|c| (c.call_tag(), c.call_id())))
@@ -9313,6 +9657,7 @@ call.mute_flag().as_ref(),
                     calling::set_call_muted_shown(muted);
                 }
             });
+            drop(opens);
             drop(slot);
             let mut ask_failed = false;
             if let Some(publish) = publish
@@ -9338,7 +9683,8 @@ call.mute_flag().as_ref(),
         });
     }
 
-    pub fn toggle_hold(self: Pin<&mut Self>) {
+    pub fn toggle_hold(mut self: Pin<&mut Self>) {
+        self.as_mut().end_agreed_join();
         let held = !calling::call_held();
         calling::set_call_held(held);
         // Resumed: a transfer that failed is behind it.
@@ -9661,7 +10007,7 @@ call.mute_flag().as_ref(),
             teams_cli::calling::hid_telephony::AppState {
                 hooked,
                 ringing: state == "ringing",
-                muted: !hooked && calling::call_muted(),
+                muted: !hooked && self.headset_hears_muted(&state),
                 in_prejoin: prejoin,
                 prejoin_muted,
                 held: !hooked && calling::call_held(),
@@ -9686,7 +10032,7 @@ call.mute_flag().as_ref(),
             state.as_str(),
             "calling" | "connecting" | "connected" | "lobby"
         );
-        let muted = in_call && calling::call_muted();
+        let muted = in_call && self.headset_hears_muted(&state);
         teams_cli::calling::hfp::sync_app_mute(in_call, muted);
     }
 
@@ -10598,6 +10944,7 @@ call.mute_flag().as_ref(),
     pub(super) fn end_call_ui(mut self: Pin<&mut Self>) {
         // An unmute still asked of the call that ended is over with it.
         self.as_mut().rust_mut().unmute_pending = None;
+        self.as_mut().end_agreed_join();
         teams_cli::calling::meeting_media::clear_control_role();
         // The call's meeting capability and compliance recorders end with
         // it (a compliance bot still recording when we left included).
@@ -11237,8 +11584,8 @@ call.mute_flag().as_ref(),
     pub fn room_remote_set_muted(self: Pin<&mut Self>, mute: bool) {
         if !mute && !calling::call_has_audio() {
             self.turn_audio_on();
-        } else if calling::call_muted() != mute {
-            self.toggle_mute();
+        } else if calling_logic::device_mute_counts(mute, !calling::call_muted()) {
+            self.mute_as_asked(mute);
         }
     }
 
@@ -11475,7 +11822,7 @@ call.mute_flag().as_ref(),
         JOIN_MUTED.store(muted, Ordering::SeqCst);
     }
 
-    pub fn lobby_mic(self: Pin<&mut Self>, join_url: &QString, muted: bool) -> QString {
+    pub fn lobby_mic(mut self: Pin<&mut Self>, join_url: &QString, muted: bool) -> QString {
         // The call started with the join's mic (TASK-1131): a change of the
         // lobby's switch is the call's own now, not something to wait for
         // its admission, which no longer looked (Codex on #979; 0.6.5 set it
@@ -11497,6 +11844,15 @@ call.mute_flag().as_ref(),
             calling::call_recording_consent_required(),
         );
         tracing::info!(?step, "lobby mic");
+        if step != calling_logic::LobbyMic::NotThisCall {
+            // (Off is the mic's alone: a camera chosen in the pre-join still
+            // waits for the agreement given there.)
+            if muted {
+                self.as_mut().agreed_mic_over();
+            } else {
+                self.as_mut().end_agreed_join();
+            }
+        }
         QString::from(match step {
             calling_logic::LobbyMic::NotThisCall => "",
             calling_logic::LobbyMic::AsIs => "taken",
@@ -11504,7 +11860,7 @@ call.mute_flag().as_ref(),
             calling_logic::LobbyMic::Held => "held",
             calling_logic::LobbyMic::Set(m) => {
                 set_lobby_mic_asked(m);
-                self.mute_to(m);
+                self.mute_to(m, true);
                 "taken"
             }
         })
@@ -11519,7 +11875,8 @@ call.mute_flag().as_ref(),
         )
     }
 
-    pub fn use_no_audio(self: Pin<&mut Self>) {
+    pub fn use_no_audio(mut self: Pin<&mut Self>) {
+        self.as_mut().agreed_mic_over();
         calling::set_call_has_audio(false);
         // Media only: nothing sent or played, the call stays as it is. Its
         // own state, not a hold: a resume (a call waiting, a breakout room)
@@ -11539,7 +11896,7 @@ call.mute_flag().as_ref(),
         // Teams' toggleMuteAudio from the escalation dialog unmutes the
         // mic as it turns the speaker on.
         if calling::call_muted() {
-            self.as_mut().toggle_mute();
+            self.as_mut().mute_as_asked(false);
         }
     }
 
@@ -11565,8 +11922,8 @@ call.mute_flag().as_ref(),
                     // audio comes back only from the call window.
                     if !muted && !calling::call_has_audio() {
                         tracing::info!("headset: unmute ignored in a call without audio");
-                    } else if calling::call_muted() != muted {
-                        self.toggle_mute();
+                    } else if calling_logic::device_mute_counts(muted, self.mic_shown_on(&state)) {
+                        self.mute_as_asked(muted);
                     }
                 } else {
                     self.as_mut().headset_prejoin_mute(muted);
@@ -13361,6 +13718,22 @@ pub(crate) async fn own_server_mute(
     refresh_cannot_unmute_self(qt).await;
 }
 
+/// The mic agreed to in the pre-join on its way open (`turn` of mute_to).
+/// However that ends, its wait is over then, behind what the window is told
+/// of the mic: in between nothing hears of a mute that nobody asked for
+/// (TASK-1258).
+struct AgreedMicOpens {
+    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    turn: u64,
+}
+
+impl Drop for AgreedMicOpens {
+    fn drop(&mut self) {
+        let turn = self.turn;
+        let _ = self.qt.queue(move |this| this.agreed_mic_tried(turn));
+    }
+}
+
 /// The window and the call shown follow the meeting's mute: muted when it
 /// mutes us, the mic open again when it lets an unmute we asked for
 /// through: only on the call that roster is (`key`), the one the unmute
@@ -13381,6 +13754,9 @@ fn show_meeting_mute(
         }
         if calling::call_muted_by_meeting() != server_muted {
             calling::set_call_muted_by_meeting(server_muted);
+        }
+        if server_muted {
+            this.as_mut().muted_by_meeting();
         }
         if alerts_muted_remotely(
             server_muted,
@@ -14471,6 +14847,13 @@ fn set_audio_choice(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>, audi
 /// click's work ends on the runtime). A join starts without an ask.
 static LOBBY_JOIN: std::sync::Mutex<(String, Option<bool>)> =
     std::sync::Mutex::new((String::new(), None));
+
+/// What the pre-join open for `join_url` takes along into its join of our
+/// agreement to being recorded (TASK-1258).
+fn prejoin_agreement(join_url: &QString) -> prejoin_consent::AtJoin {
+    let meeting = calling_logic::lobby_key(&join_url.to_string());
+    prejoin_consent::at_join(&meeting, &user_mri_any_thread())
+}
 
 fn lobby_join() -> (String, Option<bool>) {
     LOBBY_JOIN.lock().unwrap_or_else(|e| e.into_inner()).clone()
