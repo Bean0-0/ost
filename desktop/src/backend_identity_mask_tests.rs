@@ -1361,6 +1361,8 @@ const NO_PEOPLE: &[&str] = &[
     "message_action_usage_json",
     "messages_error",
     "mic_device",
+    // Posts' and channels' ids (TASK-1335).
+    "missed_channels_json",
     "my_note_json",
     "my_presence_json",
     "my_status_ends",
