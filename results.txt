@@ -1,0 +1,120 @@
+HEAD 9b8cdc2a071de2da223e7c7d78a2cd5e86cab852 parent 15f5a53197bece3508a59349a037d532baf67ba1 cores 4 rustc 1.93.1 (01f6ddf75 2026-02-11) (built from a source tarball) qt 6.10.2
+== 13:08:40 packages
+install-exit 0
+dbus-run-session: /usr/bin/dbus-run-session; python3: /usr/bin/python3; fc-list: /usr/bin/fc-list;  PIL: 12.1.1; fonts with Arabic: DejaVu Sans,DejaVu Sans Mono
+== 13:08:45 fetch
+fetch-exit 0
+== 13:08:50 fmt
+fmt-exit 0
+== 13:08:58 build new
+build-new-exit 0
+binary new c69558a69d7bba6b
+== 13:23:19 build old
+build-old-exit 0
+binary old 884ea0071343c3ea
+i18n.cpp put back: 0 file(s) differ
+made-up texts 6709 fingerprint ca2d608d5d0973b6
+== 13:31:09 the right-to-left test
+RTLTEST new en_US exit 0 ok 33 fail 0 RTLTEXT input direction: left to right
+RTLTEST new ar_SA exit 0 ok 33 fail 0 RTLTEXT input direction: right to left
+RTLTEST old en_US exit 1 ok 14 fail 19 RTLTEXT input direction: left to right
+RTLTEST old ar_SA exit 1 ok 9 fail 24 RTLTEXT input direction: right to left
+== 13:31:14 pictures
+dbus-daemon[29046]: [session uid=0 pid=29046 pidfd=5] org.freedesktop.DBus.Error.AccessDenied: Failed to set fd limit to 65536: Operation not permitted
+LOOK ar-sa en_US OST ended with 0
+LOOKDIR left to right
+LOOK ar-sa en_US pictures 37
+dbus-daemon[29786]: [session uid=0 pid=29786 pidfd=5] org.freedesktop.DBus.Error.AccessDenied: Failed to set fd limit to 65536: Operation not permitted
+LOOK ar-sa ar_SA OST ended with 0
+LOOKDIR right to left
+LOOK ar-sa ar_SA pictures 37
+dbus-daemon[30524]: [session uid=0 pid=30524 pidfd=5] org.freedesktop.DBus.Error.AccessDenied: Failed to set fd limit to 65536: Operation not permitted
+LOOK ar-sa en_US OST ended with 0
+LOOKDIR left to right
+LOOK ar-sa en_US pictures 37
+dbus-daemon[31266]: [session uid=0 pid=31266 pidfd=5] org.freedesktop.DBus.Error.AccessDenied: Failed to set fd limit to 65536: Operation not permitted
+LOOK ar-sa ar_SA OST ended with 0
+LOOKDIR right to left
+LOOK ar-sa ar_SA pictures 37
+dbus-daemon[32005]: [session uid=0 pid=32005 pidfd=5] org.freedesktop.DBus.Error.AccessDenied: Failed to set fd limit to 65536: Operation not permitted
+LOOK en-us en_US OST ended with 0
+LOOKDIR left to right
+LOOK en-us en_US pictures 37
+dbus-daemon[32767]: [session uid=0 pid=32767 pidfd=5] org.freedesktop.DBus.Error.AccessDenied: Failed to set fd limit to 65536: Operation not permitted
+LOOK en-us en_US OST ended with 0
+LOOKDIR left to right
+LOOK en-us en_US pictures 37
+SAME box-0-hint.png
+SAME box-1-arabic.png
+SAME box-2-latin.png
+SAME box-3-both.png
+SAME channel-0-hint.png
+SAME channel-1-arabic.png
+SAME channel-2-latin.png
+SAME channel-3-both.png
+SAME dialpad.png
+SAME meet-0-hint.png
+SAME meet-1-arabic.png
+SAME meet-2-latin.png
+SAME meet-3-both.png
+SAME newchat-0-hint.png
+SAME newchat-1-arabic.png
+SAME newchat-2-latin.png
+SAME newchat-3-both.png
+SAME people-0-hint.png
+SAME people-1-arabic.png
+SAME people-2-latin.png
+SAME people-3-both.png
+SAME report-0-hint.png
+SAME report-1-arabic.png
+SAME report-2-latin.png
+SAME report-3-both.png
+SAME search-0-hint.png
+SAME search-1-arabic.png
+SAME search-2-latin.png
+SAME search-3-both.png
+SAME settings-0-hint.png
+SAME settings-1-arabic.png
+SAME settings-2-latin.png
+SAME settings-3-both.png
+SAME tag-0-hint.png
+SAME tag-1-arabic.png
+SAME tag-2-latin.png
+SAME tag-3-both.png
+pics.tgz 1852013 bytes 3f215504a7e09d8c
+== 13:40:40 what a start costs
+COST ar-sa new n=12 start median 1956 (1922-1974) ms processor median 1045 (1010-1070) ms rest 3 s median 60 (50-70) ms
+COST ar-sa old n=12 start median 1939 (1922-1987) ms processor median 1030 (1000-1090) ms rest 3 s median 60 (50-70) ms
+COST en-us new n=12 start median 1866 (1851-1879) ms processor median 930 (900-950) ms rest 3 s median 0 (0-10) ms
+COST en-us old n=12 start median 1864 (1827-1886) ms processor median 935 (890-960) ms rest 3 s median 0 (0-10) ms
+== 13:45:17 clippy workspace
+clippy-workspace-exit 0; error lines 0
+== 13:53:57 clippy harness
+clippy-harness-exit 0; error lines 0
+== 14:01:27 the desktop's tests
+tests-exit 0
+ran: 1841, failed: 0
+test result: ok. 1841 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 63.47s
+== 14:10:11 QML lint, as CI
+qml-lint-exit 0
+Ran 10 tests in 0.006s
+
+OK
+qml_checked_assign: 0 bound checked/on assignments, none above the baseline
+== 14:12:14 QML tests
+qml-tests-exit 0
+Totals: 114 passed, 0 failed, 0 skipped, 0 blacklisted, 2059ms
+Totals: 4 passed, 0 failed, 0 skipped, 0 blacklisted, 46ms
+Totals: 12 passed, 0 failed, 0 skipped, 0 blacklisted, 161ms
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 278ms
+Totals: 9 passed, 0 failed, 0 skipped, 0 blacklisted, 34ms
+Totals: 10 passed, 0 failed, 0 skipped, 0 blacklisted, 273ms
+Totals: 4 passed, 0 failed, 0 skipped, 0 blacklisted, 79ms
+Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 9ms
+Totals: 24 passed, 0 failed, 0 skipped, 0 blacklisted, 487ms
+all 9 QML test files passed
+== 14:12:22 end
+end
+set-up start 13:05:41 end 13:08:31 (2026-12-28 UTC) exit 0
+git rev-parse HEAD: 9b8cdc2a071de2da223e7c7d78a2cd5e86cab852
+git status --porcelain -- src desktop tools | wc -l: 0
