@@ -35,6 +35,8 @@ import com.ost.desktop
 // conversation with the terms marked.
 Rectangle {
     id: pane
+    /// Popups declared in an item of their own (close_popups.mjs).
+    readonly property var morePopups: [modeMenu]
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     property string chatId: ""

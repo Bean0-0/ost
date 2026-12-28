@@ -1471,6 +1471,9 @@ const NO_PEOPLE_SIGNALS: &[&str] = &[
     "call_notes_reply",
     "call_switched",
     "camera_off_for_call_limit",
+    // A chat's new name you typed, or that its people changed, or why not:
+    // its id, no person.
+    "chat_changed_here",
     "chat_left",
     "chat_opened",
     "chat_removed",
@@ -5184,7 +5187,11 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
         &["dlg.allowed", "dlg.domains"],
         NotMeeting("a channel's email settings"),
     ),
-    ("ChannelFiles.qml", &["trail"], NotMeeting("a folder trail")),
+    (
+        "ChannelFiles.qml",
+        &["trail", "uploadNames"],
+        NotMeeting("a folder trail, and the folders uploaded to"),
+    ),
     (
         "ChannelMeetingsPane.qml",
         &["pane.roster", "pane.organizer", "marked"],
@@ -5239,6 +5246,16 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
         "ChatList.qml",
         &["channelMenu.teamName"],
         NotMeeting("a team"),
+    ),
+    (
+        "ChatSharedTab.qml",
+        &["by"],
+        NotMeeting("your own id as a file dialog opens"),
+    ),
+    (
+        "ChatWindow.qml",
+        &["win.chatName"],
+        NotMeeting("the new name you gave the chat in its window"),
     ),
     (
         "ClipEffectPanels.qml",
@@ -5651,8 +5668,8 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
     ),
     (
         "PersonalFilesTab.qml",
-        &["conflictDialog.name"],
-        NotMeeting("a file"),
+        &["by", "conflictDialog.name"],
+        NotMeeting("your own id as a file dialog opens, and a file"),
     ),
     (
         "PersonalPeopleView.qml",

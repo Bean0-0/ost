@@ -16,6 +16,7 @@ import "audio_dropin.mjs" as AudioDropIn
 import "returned_files.mjs" as ReturnedFiles
 import "box_card.mjs" as BoxCard
 import "chat_session.mjs" as ChatSession
+import "close_popups.mjs" as ClosePopups
 
 // The open chat: header with tabs and actions, message list, compose box.
 Rectangle {
@@ -993,6 +994,9 @@ Rectangle {
         windowMeeting = null; windowMembers = []; namesAsked = 0
         if (!popout) return
         if (isMeetingChat) Backends.core.eventsRequest("chatMeeting", "convmeeting:" + chatId, JSON.stringify({ thread: chatId }))
+        loadWindowMembers()
+    }
+    function loadWindowMembers() {
         if (chatId.indexOf("19:") === 0 && !isChannel) askWindowMembers()
     }
     Connections {
@@ -1005,6 +1009,20 @@ Rectangle {
             if (v && v.error) { console.warn(meeting ? "meeting unavailable:" : "chat members unavailable:", v.error); return }
             if (meeting) root.windowMeeting = v
             else root.windowMembers = Array.isArray(v) ? v : []
+        }
+    }
+    /// The group's new name, once it has it, for its own window's title.
+    signal renamedHere(string name)
+    // A chat's own window follows what was changed in its chat (the main
+    // window's roster and status line are the open chat's): its people once
+    // they changed, or why they, or its name, couldn't be changed.
+    Connections {
+        target: root.popout ? Backends.chat : null
+        function onChatChangedHere(id, change, value, error) {
+            if (id !== root.chatId) return
+            if (error) compose.showBanner(error, true, 8000)
+            else if (change === "people") root.loadWindowMembers()
+            else if (change === "name") root.renamedHere(value)
         }
     }
     // Teams' Attendance card shows to the meeting's organizer and
@@ -1699,7 +1717,9 @@ Rectangle {
         parentItem: root
         component: Component {
             LeaveChatDialog {
-                onConfirmed: removeHistory => { const id = root.chatId; Backends.chat.leaveChat(id); if (removeHistory) Backends.chat.removeChatHistory(id) }
+                property string chat: ""
+                onAboutToShow: chat = root.chatId
+                onConfirmed: removeHistory => { Backends.chat.leaveChat(chat); if (removeHistory) Backends.chat.removeChatHistory(chat) }
             }
         }
     }
@@ -1734,13 +1754,16 @@ Rectangle {
     ConfirmDialog {
         id: groupCallConfirm
         property bool video: false
+        property string chat: ""
+        onAboutToShow: chat = root.chatId
         dialogWidth: 600
         bodyless: true
         body: ""
         title: qsTr("Are you sure you want to call everyone in the group?", "calling:k2mjfalip")
         cancelText: qsTr("Cancel", "calling:k9przwwus")
         confirmText: qsTr("Confirm", "calling:k2w4a4b0a")
-        onConfirmed: groupCallConfirm.video ? root.videoCall() : root.call()
+        // (The call is the open chat's.)
+        onConfirmed: if (chat === root.chatId) { if (video) root.videoCall(); else root.call() }
     }
     ConfirmDialog {
         id: removeHistoryAsk
@@ -1748,7 +1771,9 @@ Rectangle {
         title: qsTr("Remove chat history?")
         body: qsTr("This will remove the chat from your list and search. It affects you only.")
         confirmText: qsTr("Remove")
-        onConfirmed: Backends.chat.removeChatHistory(root.chatId)
+        property string chat: ""
+        onAboutToShow: chat = root.chatId
+        onConfirmed: Backends.chat.removeChatHistory(chat)
     }
     // Teams' compose slash commands for this conversation (Teams web
     // 2026-12-09, OST Test 3): every box has the status, /code, /gif,
@@ -2189,7 +2214,16 @@ Rectangle {
     function sendForTest() { root.sendCompose() }
     function chatAppsForTest() { return chatApps }
     function insertTextForTest(t) { compose.insertText(t) }
+    /// What has popups here besides those declared right in this item
+    /// (close_popups.mjs): the header's, and the parts with their own.
+    readonly property var morePopups: [groupPictureDialog, renamePopup, tabOverflowMenu, addTabMenu, tabDropdownMenu, callMenu, liveRosterPopover, ringOthersDialog, groupCallMenu,
+        audiencePop, channelMeetMenu, chatMenu, pinMenu, compose, cloudAttach, msgHost, channelMenu, cardActions, chatApps,
+        channelFilesLoader.item, sharedPane.item, personalFilesLoader.item]
     onChatIdChanged: {
+        // (Before anything of the last chat is put away: what was open over
+        // it was opened for it. What asks to change a chat keeps the chat it
+        // was opened for besides: `chat` of each.)
+        ClosePopups.closePopups(root)
         if (focusLatestPending && focusLatestChat !== chatId) focusLatestPending = false
         msgHost.deleteFailedIds = ({})
         safeZone.end()
@@ -2985,7 +3019,10 @@ Rectangle {
                 // whose box sent the rename, showing that chat, answers
                 // (a pop-out shows another; Codex on #908).
                 property string sentFor: ""
-                function send() { sentFor = root.chatId; Backends.chat.renameChat(nameField.text); close() }
+                // (The chat it was opened over.)
+                property string chat: ""
+                onAboutToShow: chat = root.chatId
+                function send() { sentFor = chat; Backends.chat.renameChat(chat, nameField.text); close() }
                 property string failedText: ""
                 property string failedWhy: ""
                 property string openedText: ""
@@ -3952,7 +3989,7 @@ Rectangle {
                     else if (k === "meetingDetails") root.openMeetingDetails(root.meeting.join_url, root.meeting.ical_uid, root.meeting.start || "")
                     else if (k === "mute") Backends.chat.setChatMuted(root.chatId, !root.chatMuted)
                     else if (k === "meeting") root.scheduleMeeting()
-                    else if (k === "link") Backends.chat.copyChatLink()
+                    else if (k === "link") Backends.chat.copyLinkOfChat(root.chatId, root.chatName)
                     else if (k === "unread") { const m = root.messages.filter(m => m.kind === "message").pop(); if (m) Backends.chat.markMessageUnread(m.id, m.client_message_id || ""); header.Accessible.announce(qsTr("Chat marked as unread", "chatList:k1kdnps48")) }
                     else if (k === "window") root.openInNewWindow()
                     else if (k === "share") root.shareScreen()
@@ -7912,12 +7949,14 @@ Rectangle {
         Accessible.name: qsTr("Leave")
     }
     function openAddPeople() {
+        addPeople.chat = root.chatId
         addPeople.members = participants.rosterMembers().map(m => m.mri)
         addPeople.start()
     }
     AddPeopleDialog {
         id: addPeople
-        onAccepted: (people, days) => Backends.chat.addChatMembers(JSON.stringify(people.map(p => p.mri)), days)
+        property string chat: ""
+        onAccepted: (people, days) => Backends.chat.addChatMembers(chat, JSON.stringify(people.map(p => p.mri)), days)
     }
     function addPeopleForTest() { return addPeople }
     // Teams' remove-user-dialog: 600 wide, radius 8; the title 20/28
@@ -7930,10 +7969,11 @@ Rectangle {
         anchors.centerIn: Overlay.overlay
         closePolicy: Popup.CloseOnEscape
         property var member: null
+        property string chat: ""
         // Leaving (yourself): Teams' "Leave the conversation?".
         property bool leaving: false
-        function start(m) { member = m; leaving = false; open() }
-        function startLeave(m) { member = m; leaving = true; open() }
+        function start(m) { chat = root.chatId; member = m; leaving = false; open() }
+        function startLeave(m) { chat = root.chatId; member = m; leaving = true; open() }
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         Overlay.modal: Rectangle { color: root.th.dialogScrim }
         Text {
@@ -7973,7 +8013,7 @@ Rectangle {
         function confirm() {
             const m = member
             close()
-            if (m) Backends.chat.removeChatMember(m.mri)
+            if (m) Backends.chat.removeChatMember(chat, m.mri)
         }
     }
     function memberRemoveDialogForTest() { return memberRemoveDialog }
@@ -8073,6 +8113,7 @@ Rectangle {
             root.uploaded = k.uploaded || ({})
             root.pendingFiles = k.files
             root.nextConflict()
+            if (k.unchecked) root.checkFileConflicts(k.unchecked)
         }
         if (waits) root.heldBehind(waits)
         // The files of a message to it that didn't go while no box showed
@@ -8190,7 +8231,7 @@ Rectangle {
         channel: root.isChannel
         teamName: root.teamName
         teamId: root.teamId
-        onUploadRequested: filePicker.open()
+        onUploadRequested: filePicker.start()
         onFailed: text => compose.showBanner(text, false, 3000)
         // (A linked card that failed or went is a link that can come again.)
         onPendingChanged: {
@@ -8402,6 +8443,19 @@ Rectangle {
     function cloudPickerForTest() { return cloudAttach.cloudPickerNow() }
     function cloudForTest() { return cloudAttach.stateForTest() }
     function cloudAttachForTest() { return cloudAttach }
+    /// Files picked for the box of `box` by `account`: in it, or kept for
+    /// it while another chat is open here (they upload for `chat`, its
+    /// own, as addFiles' do). Another person's now: nowhere.
+    function addFilesTo(box, account, chat, urls) {
+        if (!box || account !== keptBoxes.account) { compose.showBanner(qsTr("Couldn't attach the file. Please try again."), false, 3000); return }
+        if (box === String(root.draftChat)) { root.addFiles(urls); return }
+        const k = Object.assign({ chat: chat, files: [], conflicts: ({}), reshared: ({}), keptCopies: ({}), uploaded: ({}), card: null, options: null }, keptBoxes.take(box) || {})
+        const added = urls.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))).filter(p => k.files.indexOf(p) < 0)
+        k.files = k.files.concat(added)
+        k.unchecked = (k.unchecked || []).concat(added)
+        if (!root.personal) for (const p of added) root.chats.startAttachUpload(chat, p)
+        keptBoxes.keep(box, k)
+    }
     function addFiles(urls) {
         const paths = urls.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, "")))
         const added = paths.filter(p => pendingFiles.indexOf(p) < 0)
@@ -8586,9 +8640,15 @@ Rectangle {
     }
     FileDialog {
         id: filePicker
+        // The box it was opened for, and who was signed in: the system's
+        // dialog may still be open when another chat opens here.
+        property string box: ""
+        property string account: ""
+        property string chat: ""
+        function start() { box = String(root.draftChat); account = keptBoxes.account; chat = root.filesChat || root.chatId; open() }
         title: qsTr("Upload from this device")
         fileMode: FileDialog.OpenFiles
-        onAccepted: root.addFiles(selectedFiles)
+        onAccepted: root.addFilesTo(box, account, chat, selectedFiles)
     }
 
     // Teams' empty chat header (its "lobby-chat-new-chat" kind, measured
