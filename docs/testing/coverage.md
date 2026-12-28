@@ -105,11 +105,10 @@ line figure.
 **The branch floor.** The branch-coverage job fails when branch coverage
 (with the files below left out) is below `COVERAGE_BRANCH_FLOOR` in the
 workflow: a measured figure at least 0.2 lower, rounded down to the 0.1
-step, so an unrelated change doesn't fail it by noise (79.3%, from 79.58%
-on PR #1057's Coverage run 51956244825 with `desktop/src/hfp_calls.rs`
-counted). TASK-0657's owner raises it, by the same rule, after a nightly
-that reads 0.3 or more above it; as with the line floor, never lower it
-to make a run pass.
+step, so an unrelated change doesn't fail it by noise (81.9%, from 82.12%
+on main's nightly run 52202369011, 2026-12-28). TASK-0657's owner raises
+it, by the same rule, after a nightly that reads 0.3 or more above it; as
+with the line floor, never lower it to make a run pass.
 
 First measured on 2026-12-10, with test code counted (the Coverage run
 48456006372 of PR #366, on main 860e977): **72.02%** of branches with the files below left out (7,104
