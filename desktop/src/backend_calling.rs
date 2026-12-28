@@ -4604,6 +4604,7 @@ impl qobject::CallBackend {
                     let can_share = active.can_share();
                     let e2ee = active.is_e2ee();
                     let e2ee_numbers = active.e2ee_numbers().join(" ");
+                    let queue = active.queue().clone();
                     // Stored, with the window's mute, camera and consent
                     // decided under the slot's lock (TASK-1200: an event's
                     // consent change is either before it, kept and taken
@@ -4727,16 +4728,27 @@ impl qobject::CallBackend {
                         this.as_mut().rust_mut().content.others.clear();
                         this.as_mut().content_from_roster();
                     });
+                    // The camera as the call has it by now: a recording that
+                    // began asking since the call was stored has stopped it
+                    // (Codex on #1139). Queued while the slot is held, so a
+                    // later change is shown after it.
+                    let slot = call_slot().lock().await;
+                    let camera_now = slot
+                        .active
+                        .as_ref()
+                        .filter(|c| c.queue().same(&queue))
+                        .map_or(camera, |c| c.camera_on());
                     let _ = qt.queue(move |mut this| {
                         calling::set_call_has_audio_shown(has_audio);
                         calling::set_call_can_video(can_video);
                         calling::set_call_can_dtmf(can_dtmf);
                         calling::set_call_can_share(can_share);
-                        this.as_mut().show_call_camera(camera);
+                        this.as_mut().show_answered_camera(camera, camera_now);
                         calling::set_call_e2ee(e2ee);
                         calling::set_call_e2ee_numbers(QString::from(e2ee_numbers.as_str()));
                         calling::set_call_state(QString::from("connected"));
                     });
+                    drop(slot);
                 }
                 Err(e) => {
                     end_start(&mute);
@@ -5313,9 +5325,11 @@ impl qobject::CallBackend {
                     );
                     show_started_mute(&qt, shown);
                     window_shows_audio(call.audio_on());
+                    // (The kept consent stops the camera if it asks.)
+                    let camera = camera && call.camera_on();
                     slot.outgoing = Some(call);
-                    drop(slot);
-                    spawn_call_stats_logger(qt.clone());
+                    // Queued while the slot is held: a change of the call's
+                    // consent or camera from here on is shown after it.
                     let _ = qt.queue(move |mut this| {
                         // Muted while it rang: the other side is told.
                         this.as_mut().unmute_as_shown(id, true);
@@ -5331,6 +5345,8 @@ impl qobject::CallBackend {
                         this.as_mut().show_call_camera(camera);
                         calling::set_call_state(QString::from("connected"));
                     });
+                    drop(slot);
+                    spawn_call_stats_logger(qt.clone());
                 }
                 Err(e) => {
                     drop(slot);
@@ -9002,11 +9018,9 @@ call.mute_flag().as_ref(),
                     // Recording consent may have become required meanwhile:
                     // the camera that just started stops again.
                     Ok(()) => {
-                        if on && undo_unconsented(&queue, true, false).await {
-                            Ok(Some(false))
-                        } else {
-                            Ok(Some(on))
-                        }
+                        let runs =
+                            on && undo_unconsented(&queue, true, false).await == Started::Runs;
+                        Ok(Some(runs))
                     }
                     Err(e) => {
                         if on
@@ -9057,6 +9071,15 @@ call.mute_flag().as_ref(),
     /// camera failed" goes.
     pub(super) fn show_call_camera(mut self: Pin<&mut Self>, on: bool) {
         calling::set_call_camera_on(on);
+        // A recording began asking for our agreement before the window heard
+        // of this start: the call has stopped its camera already
+        // (apply_recording_consent). It's told, and the window shows it off.
+        if on && calling::call_recording_consent_required() {
+            tracing::info!("camera: recording consent needed, off again");
+            self.as_mut().toggle_camera();
+            calling::set_call_camera_on(false);
+            return;
+        }
         // The policy as it is now, not as it was when the camera was asked
         // for (it may have loaded or changed meanwhile).
         if on && video_policy_off() {
@@ -9069,6 +9092,29 @@ call.mute_flag().as_ref(),
             self.as_mut()
                 .set_call_camera_busy(note_camera_start(call_generation(), false));
             self.clear_camera_failed();
+        }
+    }
+
+    /// The camera a call was answered with (`started`), as the window first
+    /// shows it: `now` is what the call has by then. Stopped in between, the
+    /// call is told so, as when you turn it off.
+    pub(super) fn show_answered_camera(mut self: Pin<&mut Self>, started: bool, now: bool) {
+        self.as_mut().show_call_camera(started);
+        if started && !now && calling::call_camera_on() {
+            self.as_mut().toggle_camera();
+            calling::set_call_camera_on(false);
+        }
+    }
+
+    /// Our sharing as it now is. As for the camera: a start the window
+    /// hears of after a recording began asking for our agreement is told to
+    /// the call as stopped, and never shown.
+    pub(super) fn show_call_sharing(mut self: Pin<&mut Self>, on: bool) {
+        calling::set_call_sharing(on);
+        if on && calling::call_recording_consent_required() {
+            tracing::info!("share: recording consent needed, off again");
+            self.as_mut().toggle_share();
+            calling::set_call_sharing(false);
         }
     }
 
@@ -9411,9 +9457,9 @@ call.mute_flag().as_ref(),
         runtime().spawn(async move {
             match offer_camera_content(camera, expected).await {
                 Ok(true) => {
-                    let _ = qt.queue(move |_| {
+                    let _ = qt.queue(move |mut this| {
                         if shown() {
-                            calling::set_call_sharing(true);
+                            this.as_mut().show_call_sharing(true);
                         }
                     });
                     spawn_share_watch(qt.clone());
@@ -9511,9 +9557,9 @@ call.mute_flag().as_ref(),
                 // Sharing in a meeting: it started at once. The policy is
                 // checked again now it shows as sharing: it may have
                 // changed while the meeting was being told (TASK-0642).
-                let _ = qt.queue(move |_| {
+                let _ = qt.queue(move |mut this| {
                     if shown() {
-                        calling::set_call_sharing(true);
+                        this.as_mut().show_call_sharing(true);
                         enforce_media_policy();
                     }
                 });
@@ -13438,10 +13484,7 @@ async fn replay_early_rosters(qt: cxx_qt::CxxQtThread<calling::qobject::CallBack
         // the call took them as it was stored, under the lock, before any
         // live update (Codex on #1139). The window is told the consent the
         // call has now, after the join shows; a later update queues after.
-        if std::mem::take(&mut slot.early_consent_adopted)
-            && let Some(state) = slot.outgoing.as_ref().map(|c| c.recording_consent())
-        {
-            tracing::info!(?state, "recording consent changed while joining");
+        if let Some(state) = consent_once_shown(&mut slot) {
             let _ = qt.queue(move |mut this| this.as_mut().show_recording_consent(state));
         }
         (std::mem::take(&mut slot.early_rosters), tag)
@@ -13680,7 +13723,7 @@ pub(crate) async fn reoffer_reply(
                     this.as_mut().show_call_camera(c);
                 }
                 if let Some(s) = sharing {
-                    calling::set_call_sharing(s);
+                    this.as_mut().show_call_sharing(s);
                     // (Checked again now it shows as sharing: TASK-0642.)
                     if s {
                         enforce_media_policy();
@@ -13793,7 +13836,7 @@ fn reoffer_came_to_nothing(
                     this.as_mut().show_call_camera(c);
                 }
                 if let Some(s) = sharing {
-                    calling::set_call_sharing(s);
+                    this.as_mut().show_call_sharing(s);
                 }
             });
         }
