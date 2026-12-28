@@ -262,6 +262,7 @@ fn main() {
         "qml/TabAboutDialog.qml",
         "qml/MeetingTabDialog.qml",
         "qml/FocusRing.qml",
+        "qml/KeyStop.qml",
         "qml/TabConfigDialog.qml",
         "qml/TaskModuleDialog.qml",
         "qml/ShareToOutlookDialog.qml",

@@ -7,8 +7,8 @@
 // `node --test desktop/tests/`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
-import { mismatches, popupIds, popupTypes, dialogs, nextPr, notDialogs, pressedElsewhere } from "./meeting_form_dialogs.mjs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { mismatches, popupIds, popupTypes, dialogs, ownFile, nextPr, notDialogs, pressedElsewhere } from "./meeting_form_dialogs.mjs";
 
 const form = readFileSync(new URL("../qml/MeetingForm.qml", import.meta.url), "utf8");
 
@@ -19,7 +19,7 @@ test("every popup of the meeting form is in one list", () => {
 });
 
 test("no popup is in two lists", () => {
-    const all = dialogs.concat(Object.keys(nextPr), Object.keys(notDialogs));
+    const all = dialogs.concat(Object.keys(ownFile), Object.keys(nextPr), Object.keys(notDialogs));
     assert.deepEqual(all.filter((id, i) => all.indexOf(id) !== i), []);
 });
 
@@ -42,6 +42,10 @@ test("every test named in pressedElsewhere exists", () => {
         return !src.includes(`function ${fn}(`);
     });
     assert.deepEqual(missing.map(e => e.test), []);
+});
+
+test("every file named in ownFile exists", () => {
+    assert.deepEqual(Object.values(ownFile).filter(f => !existsSync(new URL(f, import.meta.url))), []);
 });
 
 // The files of desktop/qml whose root object is a popup, directly or
