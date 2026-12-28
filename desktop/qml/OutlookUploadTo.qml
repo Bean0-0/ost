@@ -66,26 +66,30 @@ Popup {
     }
     function changeLocation() { const keys = changeStop.activeFocus; browsing = true; trail = []; browseByKey({ id: "root", name: qsTr("Files") }, keys) }
     /// The keyboard goes on in the folder just opened: on its first folder,
-    /// or on Create new folder when it has none (once they have come).
+    /// or on Create new folder when it has none. It waits for them on the
+    /// list; if it was moved on meanwhile, it stays where it went.
     property bool toFirst: false
     function browseByKey(folder, keys) {
         browse(folder)
         toFirst = keys
+        if (keys) folderList.forceActiveFocus(Qt.TabFocusReason)
         settle()
     }
     function settle() {
         if (!toFirst || loadingFolders || !here || !folders[here.id]) return
-        toFirst = false
         folderList.currentIndex = 0
-        if (folderList.count > 0) folderList.forceActiveFocus(Qt.TabFocusReason)
-        else newFolder.forceActiveFocus(Qt.TabFocusReason)
+        land(folderList.count > 0 ? folderList : newFolder)
+    }
+    function land(on: Item) {
+        if (toFirst && folderList.activeFocus) on.forceActiveFocus(Qt.TabFocusReason)
+        toFirst = false
     }
     function answer(op, r, error) {
         if (op === "driveFolders") {
             loadingFolders = false
-            if (error) { if (toFirst) { toFirst = false; newFolder.forceActiveFocus(Qt.TabFocusReason) } return }
+            if (error) { land(newFolder); return }
             const f = Object.assign({}, folders); f[r.folderId] = r.folders || []; folders = f
-            Qt.callLater(dlg.settle)
+            settle()
         } else if (op === "createFolder") {
             if (error) { nameError = /in use/.test(error) ? qsTr("This folder name is already in use.") : qsTr("We weren't able to create a new folder. Please try again."); return }
             const keys = nameInput.activeFocus
@@ -191,6 +195,9 @@ Popup {
             // End go over the folders, Enter or Space opens one, and the
             // keyboard is on the first folder of the one opened
             activeFocusOnTab: folderList.count > 0 || folderList.activeFocus
+            // (Heard while the folders load.)
+            Accessible.role: Accessible.List
+            Accessible.name: dlg.here ? dlg.here.name : ""
             Keys.onPressed: e => {
                 if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
                 if (e.key !== Qt.Key_Home && e.key !== Qt.Key_End) return

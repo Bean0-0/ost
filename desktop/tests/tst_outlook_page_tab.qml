@@ -85,19 +85,48 @@ Item {
 
         // Each stop is one Qt's own Tab reaches too (else it would pass it
         // by), and has a name; the bar's is its focused button's.
-        function test_every_stop_is_qts_and_has_a_name_data() { return [{ tag: "own" }, { tag: "invitation" }] }
+        // (With the formatting options, and "This and following"'s Open
+        // series, each in its state.)
+        function test_every_stop_is_qts_and_has_a_name_data() {
+            return [{ tag: "own", more: 15 }, { tag: "own, formatting options", more: 30 }, { tag: "own, this and following", more: 10 }, { tag: "invitation", more: 5 }]
+        }
         function test_every_stop_is_qts_and_has_a_name(d) {
-            const form = open(d.tag)
-            if (d.tag === "own") {
+            const form = open(d.tag.split(",")[0])
+            if (d.tag === "own, formatting options") form.formatOpen = true
+            if (d.tag === "own, this and following") {
+                form.event = Object.assign({}, form.event, { event_type: "occurrence", series_master_id: "AAMkSeries=" })
+                form.scope = "following"
+                tryVerify(() => form.attendeesLocked)
+            } else if (d.tag !== "invitation") {
                 form.recurrence = form.repeatTo("week", 1, [1], new Date(form.startAt), null)
                 form.timeOpen = true
                 form.showOptional = true
             }
             wait(50)
             const chain = form.tabChain()
-            verify(chain.length > (d.tag === "own" ? 15 : 5), chain.length + " stops")
+            verify(chain.length > d.more, chain.length + " stops")
             compare(chain.filter(it => !it.activeFocusOnTab).map(it => String(it.Accessible.name)), [])
             compare(chain.filter(it => !it.Accessible.name && it.homeEnd === undefined).map(String), [])
+            // Qt's own way round, backwards (Tab types in the body): each once.
+            const inside = (it, o) => { for (let p = it; p; p = p.parent) if (p === o) return true; return false }
+            chain[0].forceActiveFocus(Qt.TabFocusReason)
+            const seen = []
+            for (let i = 0; i < chain.length; i++) { keyClick(Qt.Key_Tab, Qt.ShiftModifier); seen.push(chain.findIndex(c => inside(focused(), c))) }
+            compare(seen, chain.map((c, i) => chain.length - 1 - i))
+        }
+
+        // And what doesn't show now: a stop of the form's own order is Qt's
+        // too on this page, whatever its state brings up. (tabbable: false is
+        // Teams' form's Send and Close, never here.)
+        function test_no_stop_is_the_forms_alone() {
+            const form = open("own")
+            const alone = []
+            const go = it => {
+                if (it.tabStop === true && it.tabbable !== false && !it.activeFocusOnTab) alone.push(String(it.Accessible.name) || String(it))
+                for (let i = 0; i < it.children.length; i++) go(it.children[i])
+            }
+            go(form)
+            compare(alone, [])
         }
 
         // Every stop once each way, and round.
@@ -140,7 +169,6 @@ Item {
             compare(walk(d.mods, 1), [d.first])
         }
 
-        // Ctrl+Tab isn't the page's: what lies around it gets the key.
         // The page turns to reading while the body has the keyboard: once the
         // focus moves on, the body is no stop any more.
         function test_the_body_is_no_stop_once_the_page_is_read() {
@@ -156,6 +184,96 @@ Item {
             compare(body.activeFocusOnTab, false)
         }
 
+        // What had the keyboard is hidden: it goes on to what shows.
+        function hiddenThenOn(was) {
+            tryVerify(() => focused() && focused().visible && focused() !== was, 1000, "the keyboard went on, now on " + name())
+            return name()
+        }
+        function test_the_title_hidden_by_reading_hands_the_keyboard_on() {
+            const form = open("own")
+            tryVerify(() => name() === "Add title", 3000)
+            const title = focused()
+            form.mode = "view"
+            hiddenThenOn(title)
+            verify(form.tabChain().indexOf(focused()) >= 0, "a stop of the page: " + name())
+        }
+        function test_the_closed_pane_hands_the_keyboard_to_tracking() {
+            const form = open("own")
+            tryVerify(() => name() === "Add title", 3000)
+            for (let i = 0; i < 20 && name() !== "Tracking, Visible"; i++) keyClick(Qt.Key_Tab, Qt.ShiftModifier)
+            const close = focused()
+            keyClick(Qt.Key_Return)
+            compare(hiddenThenOn(close), "Tracking", "the button that opens it again")
+            keyClick(Qt.Key_Return)
+            tryCompare(close, "visible", true, 1000, "and does")
+            compare(name(), "Tracking", "the keyboard stays")
+        }
+        function test_the_folded_bar_keeps_the_keyboard() {
+            const form = open("own")
+            tryVerify(() => name() === "Add title", 3000)
+            keyClick(Qt.Key_F6, Qt.ControlModifier)
+            compare(name(), "Event")
+            for (let i = 0; i < 20 && name() !== "Print"; i++) keyClick(Qt.Key_Right)
+            compare(name(), "Print")
+            const print = focused()
+            root.cal.width = 700
+            compare(hiddenThenOn(print), "Event", "the bar's first")
+            keyClick(Qt.Key_Right)
+            verify(name() !== "Event", "and the arrows go on from there")
+            verify(form.outlookPage)
+        }
+        // A page that closes with the keyboard in it gets nothing back.
+        function test_a_hidden_page_takes_nothing() {
+            const form = open("own")
+            tryVerify(() => name() === "Add title", 3000)
+            const title = focused()
+            around.visible = false
+            wait(50)
+            compare(focused(), title)
+            around.visible = true
+        }
+
+        // From the bar back to the page: where Ctrl+F6 came from, and with
+        // the bar entered by Tab the first stop after it that shows.
+        function test_ctrl_f6_out_of_a_bar_entered_by_tab() {
+            const form = open("invitation")
+            tryVerify(() => focused() === form, 3000)
+            walk(Qt.NoModifier, 3)
+            compare(name(), "Accept", "the bar, by Tab")
+            const c = form.tabChain(), bar = c.findIndex(it => it.homeEnd !== undefined)
+            keyClick(Qt.Key_F6, Qt.ControlModifier)
+            verify(focused().visible, "on something that shows: " + name())
+            compare(focused(), c[bar + 1])
+        }
+        function test_ctrl_f6_forgets_an_older_visit() {
+            open("own")
+            tryVerify(() => name() === "Add title", 3000)
+            walk(Qt.NoModifier, 1)
+            compare(name(), "Invite required attendees")
+            keyClick(Qt.Key_F6, Qt.ControlModifier)
+            keyClick(Qt.Key_F6, Qt.ControlModifier)
+            compare(name(), "Invite required attendees", "back to where it came from")
+            walk(Qt.ShiftModifier, 2)
+            compare(name(), "Event", "into the bar by Shift+Tab")
+            keyClick(Qt.Key_F6, Qt.ControlModifier)
+            compare(name(), "Add title", "the first after the bar, not the older place")
+        }
+
+        // Tab in Response options' menu closes it and goes on from its button.
+        function test_tab_leaves_a_switch_menu_data() {
+            return [{ tag: "Tab", mods: Qt.NoModifier, to: "Scheduler" }, { tag: "Shift+Tab", mods: Qt.ShiftModifier, to: "Tracking" }]
+        }
+        function test_tab_leaves_a_switch_menu(d) {
+            open("own")
+            tryVerify(() => name() === "Add title", 3000)
+            for (let i = 0; i < 20 && name() !== "Response options"; i++) keyClick(Qt.Key_Tab)
+            keyClick(Qt.Key_Return)
+            tryVerify(() => name() === "Request responses", 1000, "the menu's first row, now " + name())
+            keyClick(Qt.Key_Tab, d.mods)
+            tryVerify(() => name() === d.to, 1000, "now " + name())
+        }
+
+        // Ctrl+Tab isn't the page's: what lies around it gets the key.
         function test_the_page_passes_ctrl_tab_on() {
             open("own")
             tryVerify(() => name() === "Add title", 3000)

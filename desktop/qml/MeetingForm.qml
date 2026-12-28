@@ -1342,8 +1342,9 @@ Item {
     Keys.onEscapePressed: e => { if (!discardDialog.visible) { root.requestClose(); e.accepted = true } }
     // Ctrl+F6 and Ctrl+Shift+F6 on Outlook's page: from the page to its
     // command bar's first button, as in Teams (desktop 26334, 2026-12-27),
-    // and back to where they came from (OST's own: what Teams does then
-    // wasn't read). F6 is the window's (TASK-0857.02).
+    // and back to where they came from, or with the bar entered by Tab to
+    // the first stop after it (OST's own: what Teams does then wasn't
+    // read). F6 is the window's (TASK-0857.02).
     property Item barFrom: null
     function barKey(e) {
         return outlookPage && e.key === Qt.Key_F6 && (e.modifiers & Qt.ControlModifier) && !(e.modifiers & Qt.AltModifier)
@@ -1355,7 +1356,7 @@ Item {
         const f = root.Window.activeFocusItem
         if (!SectionCycle.within(f, obBar)) { barFrom = f; obBar.current = null; obBar.lastIndex = -1; obBar.forceActiveFocus(Qt.TabFocusReason) }
         else if (barFrom && barFrom.visible && barFrom.enabled && SectionCycle.within(barFrom, root)) barFrom.forceActiveFocus(Qt.BacktabFocusReason)
-        else titleInput.forceActiveFocus(Qt.TabFocusReason)
+        else root.tabStep(1)
         e.accepted = true
     }
     // ── the keyboard's Tab order (TASK-1095) ─────────────────────────
@@ -1423,8 +1424,8 @@ Item {
     }
     /// Tab (1) or Shift+Tab (-1) from where the keyboard is: the next
     /// stop of tabChain(), round; from anywhere else in the form the
-    /// title, or with another tab open that tab. False when the form has
-    /// no chain (Outlook's page).
+    /// title, or with another tab open that tab. False from outside the
+    /// form, or when nothing in it is a stop.
     function tabStep(by) {
         const f = root.Window.activeFocusItem
         // (Not from outside the form: a dialog's menu, its opener in the
@@ -1519,7 +1520,34 @@ Item {
     /// Whether the keyboard was in the form before one of the two got it.
     property bool focusWasInside: false
     readonly property Item focusItem: root.Window.activeFocusItem
-    onFocusItemChanged: if (focusItem !== outerStart && focusItem !== outerEnd) focusWasInside = root.treeInside(focusItem, root)
+    onFocusItemChanged: {
+        if (focusItem === outerStart || focusItem === outerEnd) return
+        focusWasInside = root.treeInside(focusItem, root)
+        // (Ctrl+F6 goes back only from the visit it began.)
+        if (focusWasInside && !root.treeInside(focusItem, obBar)) barFrom = null
+    }
+    // Outlook's page hides what has the keyboard (its pane closed, the bar
+    // folded narrower, the page turned to reading): Qt leaves it there, on
+    // nothing that shows. It goes on (TASK-0857.02).
+    Connections {
+        target: root.outlookPage && root.treeInside(root.focusItem, root) ? root.focusItem : null
+        function onVisibleChanged() { Qt.callLater(root.leaveHidden) }
+    }
+    /// From an item just hidden: out of the pane to the page's Tracking
+    /// button, which opens it again; in the bar to its first button; else
+    /// to the next stop of the page, or the last when none follows.
+    function leaveHidden() {
+        const f = focusItem
+        if (!outlookPage || !f || f.visible || !treeInside(f, root)) return
+        const c = tabChain()
+        // (None when the page itself is hidden.)
+        if (!c.length) return
+        const n = treeInside(f, optionsPane) && trackButton.visible ? trackButton
+            : treeInside(f, obBar) && obBar.visible ? obBar
+            : c.find(x => treeBefore(f, x)) || c[c.length - 1]
+        n.forceActiveFocus(Qt.TabFocusReason)
+        showStop(n)
+    }
     /// Where the chain starts from outside it: the title, else the open
     /// tab's own stop, else its first.
     function chainStart(c) {
@@ -1844,6 +1872,7 @@ Item {
                         onTapped: (ev) => tabItem.contextMenu(ev.position.x, ev.position.y)
                     }
                     property bool tabStop: true
+                    activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                     Accessible.focusable: true
                     Keys.onReturnPressed: e => { if (KeyPress.acts(e)) tabItem.press() }
                     Keys.onEnterPressed: e => { if (KeyPress.acts(e)) tabItem.press() }
@@ -1865,6 +1894,7 @@ Item {
                 HoverHandler { id: tabMoreHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: tabMoreMenu.open() }
                 property bool tabStop: true
+                activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                 Accessible.focusable: true
                 Keys.onPressed: e => root.pressKey(e, () => tabMoreMenu.open())
                 FocusRing { th: root.th }
@@ -1901,6 +1931,7 @@ Item {
                 HoverHandler { id: addTabHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.addTabRequested(root.tabHome) }
                 property bool tabStop: true
+                activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                 Accessible.focusable: true
                 Keys.onPressed: e => root.pressKey(e, () => root.addTabRequested(root.tabHome))
                 FocusRing { th: root.th }
@@ -2763,6 +2794,7 @@ Item {
                         HoverHandler { id: noticeX; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.noticeClosed = true }
                         property bool tabStop: true
+                        activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                         Accessible.focusable: true
                         Keys.onPressed: e => root.pressKey(e, () => { root.noticeClosed = true; root.tabStep(1) })
                         FocusRing { th: root.th }
@@ -2848,6 +2880,7 @@ Item {
                     HoverHandler { id: cpH; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: calPickMenu.open() }
                     property bool tabStop: true
+                    activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                     Accessible.focusable: true
                     Keys.onPressed: e => { if (e.key === Qt.Key_Down && (e.modifiers & Qt.AltModifier)) { calPickMenu.open(); e.accepted = true } else root.pressKey(e, () => calPickMenu.open()) }
                     FocusRing { th: root.th }
@@ -2913,6 +2946,7 @@ Item {
                                 TextInput {
                                     id: guestInput
                                     property bool tabStop: true
+                                    activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                                     Accessible.focusable: true
                                     Accessible.role: Accessible.EditableText
                                     x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
@@ -2944,6 +2978,7 @@ Item {
                         HoverHandler { id: addGuestHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.guests = root.guests.concat([{ name: "", email: "" }]) }
                         property bool tabStop: true
+                        activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                         Accessible.focusable: true
                         Keys.onPressed: e => root.pressKey(e, () => { root.guests = root.guests.concat([{ name: "", email: "" }]) })
                         FocusRing { th: root.th }
@@ -2988,6 +3023,7 @@ Item {
                             TextInput {
                                 id: peopleInput
                                 property bool tabStop: true
+                                activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                                 Accessible.focusable: true
                                 Accessible.role: Accessible.EditableText
                                 visible: !root.readOnly && !root.attendeesLocked
@@ -3059,6 +3095,7 @@ Item {
                             TextInput {
                                 id: optionalInput
                                 property bool tabStop: true
+                                activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                                 Accessible.focusable: true
                                 Accessible.role: Accessible.EditableText
                                 visible: !root.readOnly && !root.attendeesLocked
@@ -3131,6 +3168,7 @@ Item {
                         DatePickerField {
                             id: startDate
                             property bool tabStop: true
+                            activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                             Accessible.focusable: true
                             Accessible.role: Accessible.ComboBox
                             width: 134; height: 32
@@ -3154,6 +3192,7 @@ Item {
                         DatePickerField {
                             id: endDate
                             property bool tabStop: true
+                            activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                             Accessible.focusable: true
                             Accessible.role: Accessible.ComboBox
                             width: 134; height: 32
@@ -3207,6 +3246,7 @@ Item {
                             function take() { root.startAt = sugg.s; root.endAt = sugg.e; root.markDirty() }
                             TapHandler { onTapped: sugg.take() }
                             property bool tabStop: true
+                            activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                             Accessible.focusable: true
                             Keys.onReturnPressed: e => { if (KeyPress.acts(e)) sugg.take() }
                             Keys.onEnterPressed: e => { if (KeyPress.acts(e)) sugg.take() }
@@ -3239,6 +3279,7 @@ Item {
                     HoverHandler { id: repeatHover; enabled: root.repeatEditable; cursorShape: Qt.PointingHandCursor }
                     TapHandler { enabled: root.repeatEditable; onTapped: repeatMenu.open() }
                     property bool tabStop: root.repeatEditable
+                    activeFocusOnTab: root.outlookPage && (root.repeatEditable || repeatBox.activeFocus)
                     Accessible.focusable: root.repeatEditable
                     Keys.onPressed: e => { if (e.key === Qt.Key_Down && (e.modifiers & Qt.AltModifier)) { repeatMenu.open(); e.accepted = true } else root.pressKey(e, () => repeatMenu.open()) }
                     FocusRing { th: root.th }
@@ -3283,6 +3324,7 @@ Item {
                     TextInput {
                         id: channelInput
                         property bool tabStop: true
+                        activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                         Accessible.focusable: true
                         Accessible.role: Accessible.EditableText
                         visible: !root.channel
@@ -3311,6 +3353,7 @@ Item {
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { root.channel = null; root.markDirty() } }
                         property bool tabStop: true
+                        activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                         Accessible.focusable: true
                         Keys.onPressed: e => root.pressKey(e, () => { root.channel = null; root.markDirty(); channelInput.forceActiveFocus(Qt.TabFocusReason) })
                         FocusRing { th: root.th }
@@ -3404,6 +3447,7 @@ Item {
                                 function removeIt(byKey) { root.removePlaceAt(locChip.index, byKey) }
                                 TapHandler { onTapped: locRemove.removeIt(false) }
                                 property bool tabStop: true
+                                activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                                 Accessible.focusable: true
                                 Keys.onReturnPressed: e => { if (KeyPress.acts(e)) locRemove.removeIt(true) }
                                 Keys.onEnterPressed: e => { if (KeyPress.acts(e)) locRemove.removeIt(true) }
@@ -3486,6 +3530,7 @@ Item {
                         HoverHandler { id: poHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.openPersonalOptions() }
                         property bool tabStop: true
+                        activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                         Accessible.focusable: true
                         Keys.onPressed: e => root.pressKey(e, () => root.openPersonalOptions())
                         FocusRing { th: root.th }
@@ -3535,6 +3580,7 @@ Item {
                             HoverHandler { id: styleHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: styleMenu.open() }
                             property bool tabStop: true
+                            activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                             Accessible.focusable: true
                             Keys.onPressed: e => { if (e.key === Qt.Key_Down && (e.modifiers & Qt.AltModifier)) { styleMenu.open(); e.accepted = true } else root.pressKey(e, () => styleMenu.open()) }
                             FocusRing { th: root.th }
@@ -3655,6 +3701,7 @@ Item {
                     HoverHandler { id: agendaHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.addAgenda() }
                     property bool tabStop: true
+                    activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                     Accessible.focusable: true
                     Keys.onPressed: e => root.pressKey(e, () => root.addAgenda())
                     FocusRing { th: root.th }
@@ -3927,6 +3974,7 @@ Item {
                             LinkButton { label: qsTr("Open series"); onClicked: root.setScope("series") }
                         }
                         OutlookFieldButton {
+                            id: trackButton
                             x: oAttRow.trackX; y: root.attendeesLocked ? 4.33 : 4.33
                             icon: "people-list-20"; label: qsTr("Tracking")
                             onClicked: root.togglePane()
@@ -3939,6 +3987,7 @@ Item {
                             onClicked: respMenu2.open()
                             OutlookSwitchMenu {
                                 id: respMenu2
+                                tabOut: by => root.tabStep(by)
                                 y: respOpts.height + 1
                                 // (Sent with Send, as Outlook's form does:
                                 // CalendarIsResponseRequested,
@@ -4130,6 +4179,7 @@ Item {
                             onClicked: locMenu.open()
                             OutlookSwitchMenu {
                                 id: locMenu
+                                tabOut: by => root.tabStep(by)
                                 y: locSettings.height + 1
                                 rows: [{ label: qsTr("Rebook declined rooms"), on: root.rebookRooms, info: qsTr("Copilot will rebook a similar room if there are room declines or the meeting is rescheduled") }]
                                 onToggled: i => root.rebookRooms = !root.rebookRooms
@@ -4264,7 +4314,7 @@ Item {
                                     Accessible.name: qsTr("More actions")
                                     MenuPopup {
                                         id: achipMenu
-                                        // (No tabOut: Outlook's page has no chain.)
+                                        tabOut: by => root.tabStep(by)
                                         x: -60; y: achipMore.height + 6
                                         items: [{ label: qsTr("Preview"), icon: "eye-20" }, { label: qsTr("Download"), icon: "arrow-download-20" }, { label: qsTr("Remove attachment"), icon: "dismiss-20" }]
                                         onPicked: i => {
@@ -7084,13 +7134,22 @@ Item {
         property string tail: ""
         signal toggled(int index)
         signal tailPicked()
+        /// Tab in it closes it and goes on from the button that opened it,
+        /// as in MenuPopup (its tabOut).
+        property var tabOut: null
+        function leaveByTab(by) {
+            osm.close()
+            if (osm.parent) osm.parent.forceActiveFocus(Qt.TabFocusReason)
+            if (typeof osm.tabOut === "function") osm.tabOut(by)
+        }
         padding: 4
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         // (By keyboard, TASK-0857.02: a menu of switch rows, as Fluent's
         // menus are. It opens with the focus on the first row; Up and Down
         // go round the rows, Home and End to the ends, and Space, Enter or
         // Return switches a row once (the tail row picks). Esc closes it
-        // and the focus goes back to the button that opened it. Each opening
+        // and the focus goes back to the button that opened it; Tab closes
+        // it and goes on from there. Each opening
         // starts on the first row: the group forgets the row it was left on.)
         focus: true
         onOpened: {
@@ -7106,6 +7165,8 @@ Item {
             spacing: 2
             wrap: true
             items: [osmRep, osmTail]
+            Keys.onTabPressed: e => osm.leaveByTab(e.modifiers & Qt.ShiftModifier ? -1 : 1)
+            Keys.onBacktabPressed: osm.leaveByTab(-1)
             Repeater {
                 id: osmRep
                 // (By count, not the array: the page's rows are a binding on
@@ -7717,6 +7778,7 @@ Item {
         HoverHandler { id: bbHover; enabled: bb.enabledState; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: bb.enabledState; onTapped: bb.clicked() }
         property bool tabStop: bb.enabledState
+        activeFocusOnTab: root.outlookPage && (bb.enabledState || bb.activeFocus)
         Accessible.focusable: bb.enabledState
         Keys.onReturnPressed: e => { if (KeyPress.acts(e, bb.enabledState)) bb.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e, bb.enabledState)) bb.clicked() }
@@ -7857,6 +7919,7 @@ Item {
         HoverHandler { id: lbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: lb.clicked() }
         property bool tabStop: true
+        activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
         Accessible.focusable: true
         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) lb.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) lb.clicked() }
@@ -7886,6 +7949,7 @@ Item {
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: sw.toggled() }
         property bool tabStop: true
+        activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
         Accessible.focusable: true
         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) sw.toggled() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) sw.toggled() }
@@ -7926,6 +7990,7 @@ Item {
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: fpc.remove(false) }
                 property bool tabStop: true
+                activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                 Accessible.focusable: true
                 Keys.onReturnPressed: e => { if (KeyPress.acts(e)) fpc.remove(true) }
                 Keys.onEnterPressed: e => { if (KeyPress.acts(e)) fpc.remove(true) }
@@ -7972,6 +8037,7 @@ Item {
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: pc.remove(false) }
             property bool tabStop: true
+            activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
             Accessible.focusable: true
             Keys.onReturnPressed: e => { if (KeyPress.acts(e)) pc.remove(true) }
             Keys.onEnterPressed: e => { if (KeyPress.acts(e)) pc.remove(true) }
@@ -7996,6 +8062,7 @@ Item {
         TextInput {
             id: tbInput
             property bool tabStop: true
+            activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
             Accessible.focusable: true
             // (Its list on Alt+Down, as a combobox's.)
             Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted) tb.openList(true) }
@@ -8030,6 +8097,7 @@ Item {
         HoverHandler { id: fbtHover; enabled: fbt.enabledState; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: fbt.enabledState; onTapped: fbt.clicked() }
         property bool tabStop: fbt.enabledState
+        activeFocusOnTab: root.outlookPage && (fbt.enabledState || fbt.activeFocus)
         Accessible.focusable: fbt.enabledState
         Keys.onReturnPressed: e => { if (KeyPress.acts(e, fbt.enabledState)) fbt.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e, fbt.enabledState)) fbt.clicked() }
@@ -8094,6 +8162,7 @@ Item {
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pdMenu.open() }
         property bool tabStop: true
+        activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
         Accessible.focusable: true
         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) pdMenu.open() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) pdMenu.open() }
