@@ -7,6 +7,48 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+## [0.6.13] - 2026-12-28
+
+A bug-fix release with a privacy fix: if an avatar stood in for your camera
+in a call, "Turn off Avatars" could turn your real camera on while OST showed
+it as off. If you use avatars in calls, please update. In the calendar, a
+dialog left open or a file still uploading could land on a meeting opened
+afterwards; that's fixed too.
+
+- **"Turn off Avatars" could turn your real camera on.** In a call with an
+  avatar as your video, the button turned your video off and made your real
+  camera the call's camera again. That second step could start the camera
+  while OST showed it as off. This could happen since 0.2.0. Now the button
+  only turns your video off, and your camera starts when you turn it on
+  yourself. Picking another camera during a call also starts it only if your
+  video is really on, and while an avatar is your video, the avatar stays
+  (TASK-1367).
+- **When a recording asks for your agreement, your camera and screen share
+  stop together with the question.** Before, they were stopped right after
+  it, and only if OST's window already showed them as on. In a call you had
+  just started or answered with your camera on, the camera could therefore
+  stay on although you hadn't agreed. This could happen since 0.5.0, and
+  since 0.6.9 in calls you answered; before that, an answered call didn't
+  ask at all (TASK-1200).
+- **A dialog in the calendar acts only on the meeting it was opened for.**
+  Cancel meeting, Forward, an answer with a note, Edit series, Meeting
+  options, Discard or a file dialog could stay open while the form went on
+  to another meeting, and then acted on that one: it was cancelled,
+  forwarded, changed or closed. They close now when another meeting opens
+  in the form. A file still being uploaded, or a save that ends late,
+  counts only for the meeting it was started in (TASK-1358).
+- Calendar: a meeting being written is no longer lost to the keyboard. With
+  an event or a new meeting open, Enter or another key no longer reaches the
+  calendar behind it, which could put a new event in its place. Opening
+  another meeting over one with changes, for example from a chat or with
+  Alt+N, asks "Discard event" first (TASK-1347).
+- **A cloud file picked in a chat's Shared tab is sent.** The first one you
+  picked never was. A file that can't be read is said now (TASK-1351).
+- **Your own message with a recorded video clip can be edited again.** Since
+  0.6.7 the edit box showed an empty frame for the clip, and the edit
+  couldn't be saved until you deleted that frame. The clip stays in the
+  message, where it was (TASK-1362).
+
 ## [0.6.12] - 2026-12-27
 
 A bug-fix release. In a chat opened in its own window, adding or removing
