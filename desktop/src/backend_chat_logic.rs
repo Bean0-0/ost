@@ -604,6 +604,7 @@ mod tests {
             post: post.into(),
             edit,
             channels: vec!["19:a@thread.tacv2".into(), "19:b@thread.tacv2".into()],
+            taken_out: vec![],
             can_retry: !edit,
             retrying,
         };

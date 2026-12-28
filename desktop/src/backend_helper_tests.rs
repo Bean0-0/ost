@@ -2616,6 +2616,7 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
         post: "1".into(),
         edit: false,
         channels: vec!["19:other-0967@thread.tacv2".into()],
+        taken_out: vec![],
         can_retry: true,
         retrying: false,
     };
