@@ -94,6 +94,10 @@ pub mod qobject {
         /// their own (thread windows and channel pop-outs), as
         /// scheduled_json (TASK-0424).
         #[qproperty(QString, window_scheduled_json)]
+        /// Your posts for several channels that didn't reach each of them:
+        /// [{id (the cross-post's), channel, post, edit, channels,
+        /// can_retry}]; none that is being asked for again (TASK-1335).
+        #[qproperty(QString, missed_channels_json)]
         /// Teams' Write with Copilot in compose: {"allowed": a Microsoft 365
         /// Copilot licence and Teams' compose Copilot settings,
         /// "proofread": Proofread offered}.
@@ -1179,6 +1183,13 @@ pub mod qobject {
         /// or "engage_community".
         #[qinvokable]
         fn mark_all_read(self: Pin<&mut ChatBackend>, app_type: &QString);
+        /// Retry a post (or its edit) in the channels it didn't reach: by
+        /// its cross-post's id (missed_channels_json).
+        #[qinvokable]
+        fn retry_missed_channels(self: Pin<&mut ChatBackend>, id: &QString);
+        /// Cancel instead: the post no longer says it.
+        #[qinvokable]
+        fn dismiss_missed_channels(self: Pin<&mut ChatBackend>, id: &QString);
         /// Load the team list again (after creating or joining a team).
         #[qinvokable]
         fn reload_teams(self: Pin<&mut ChatBackend>);
@@ -1932,6 +1943,7 @@ pub struct ChatRust {
     pub(super) shared_to: String,
     scheduled_json: QString,
     window_scheduled_json: QString,
+    missed_channels_json: QString,
     scheduled_loads: chat_logic::ScheduledLoads,
     /// The chat whose scheduled messages scheduledJson shows (TASK-1178):
     /// kept while that chat's list is read again, emptied for another.
@@ -8790,6 +8802,38 @@ impl qobject::ChatBackend {
                 self.as_mut().reload_where(&chat_id);
             }
         }
+    }
+
+    /// What the page shows of the posts some channels didn't get.
+    pub(super) fn show_missed_channels(self: Pin<&mut Self>) {
+        let json = chat_logic::missed_channels(&api::cross_post::all());
+        if self.rust().missed_channels_json.to_string() != json {
+            // identity_mask: ids only
+            self.set_missed_channels_json(QString::from(json.as_str()));
+        }
+    }
+
+    pub fn retry_missed_channels(self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        let Some(missed) = api::cross_post::all().remove(&id) else {
+            return;
+        };
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let tried = match TeamsClient::new().await {
+                Ok(client) => api::cross_post::retry(&client, &id).await,
+                Err(e) => Err(e),
+            };
+            if let Err(e) = tried {
+                tracing::warn!(error = %short_error(&e), "the missed channels weren't reached");
+            } else if missed.edit {
+                let _ = qt.queue(move |mut this| this.as_mut().reload_where(&missed.channel));
+            }
+        });
+    }
+
+    pub fn dismiss_missed_channels(self: Pin<&mut Self>, id: &QString) {
+        api::cross_post::dismiss(&id.to_string());
     }
 
     /// Undo a delete made in this session (Teams' Undo on the tombstone).

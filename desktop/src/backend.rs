@@ -10453,6 +10453,8 @@ const ACCOUNT_STEM: &str = "account";
 pub(crate) const CANCELS_STEM: &str = "scheduled-cancels";
 /// The drafts sent or cleared here whose delete isn't answered (TASK-1381).
 const DRAFT_DELETES_STEM: &str = "draft-deletes";
+/// Your posts for several channels that didn't reach each of them (TASK-1335).
+const MISSED_CHANNELS_STEM: &str = "missed-channels";
 /// The sign-in's own account (its token's identity, lowercased as my_mri
 /// is), or None while none is known (TASK-1178). Not my_mri: that copy
 /// may lag behind an account change.
@@ -10490,6 +10492,7 @@ const PROFILE_STATE_STEMS: &[&str] = &[
     ACCOUNT_STEM,
     CANCELS_STEM,
     DRAFT_DELETES_STEM,
+    MISSED_CHANNELS_STEM,
 ];
 
 /// The chat requests you answered here, by chat id ("Accepted" or
@@ -12681,6 +12684,8 @@ fn forget_what_is_held(outbox: &api::outbox::Outbox) -> Vec<crate::user_actions:
     let ended = crate::user_actions::forget();
     // (Its drafts still to be deleted: nor those, TASK-1381.)
     crate::draft_deletes::clear();
+    // (Which channels its posts didn't reach, TASK-1335.)
+    api::cross_post::clear();
     if let Ok(mut m) = answered_requests().lock() {
         m.clear();
     }

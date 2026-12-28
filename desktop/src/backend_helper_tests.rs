@@ -2610,6 +2610,17 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
         ..Default::default()
     });
     edit_drafts::keep(chat, "1", edit_drafts::EditBack::default());
+    let missed = dir.join("missed-channels.json");
+    let kept = api::cross_post::Missed {
+        channel: chat.into(),
+        post: "1".into(),
+        edit: false,
+        channels: vec!["19:other-0967@thread.tacv2".into()],
+        can_retry: true,
+        retrying: false,
+    };
+    std::fs::write(&missed, json!({ "cp0967": kept }).to_string()).unwrap();
+    api::cross_post::open(Some(missed.clone()));
     answered_requests()
         .lock()
         .unwrap()
@@ -2667,6 +2678,11 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
             ("a draft to delete", !draft_deletes::kept().is_empty()),
             ("its file", deletes.exists()),
             ("an unsaved edit", edit_drafts::draft(chat, "1").is_some()),
+            (
+                "the channels a post missed",
+                api::cross_post::all().contains_key("cp0967"),
+            ),
+            ("their file", missed.exists()),
             ("an answered request", request_listed(chat, true)),
             (
                 "a chat read back",
@@ -2700,7 +2716,35 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
         }
         v
     };
-    assert_eq!(held().len(), 22, "all of it to begin with: {:?}", held());
+    // (By name, not a count: two branches that each add one can't agree on a
+    // wrong number.)
+    let all = [
+        "a queued send",
+        "the queue's file",
+        "a cancel on its way",
+        "the cancels' file",
+        "an action waiting out a hold",
+        "the waiting actions' file",
+        "a draft to delete",
+        "its file",
+        "an unsaved edit",
+        "the channels a post missed",
+        "their file",
+        "an answered request",
+        "a chat read back",
+        "a call's tag",
+        "the organization's backgrounds",
+        "a timeline",
+        "listing d",
+        "listing d on disk",
+        "listing c",
+        "listing c on disk",
+        "listing p",
+        "listing p on disk",
+        "listing s",
+        "listing s on disk",
+    ];
+    assert_eq!(held(), all, "all of it to begin with");
     let ended = forget_what_is_held(&outbox);
     let ended: Vec<_> = ended.iter().map(|w| w.message.as_str()).collect();
     assert_eq!(ended, ["1"], "what was waiting is handed back, to say so");
