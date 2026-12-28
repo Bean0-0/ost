@@ -87,6 +87,8 @@ pub mod phone_lines;
 pub mod pixfmt;
 #[cfg(feature = "audio")]
 pub mod playout;
+/// The connection to the desktop's portal.
+pub mod portal_bus;
 pub mod presenter_mode;
 #[cfg(all(feature = "audio", target_os = "linux"))]
 pub mod pw_defaults;

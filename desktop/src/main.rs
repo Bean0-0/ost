@@ -56,6 +56,7 @@ mod log_lint_tests;
 mod loopback_ws;
 mod meeting_palette;
 mod mem_trim;
+mod message_bus;
 #[cfg(feature = "test-harness")]
 mod net_guard_test;
 mod net_state;
@@ -2187,10 +2188,10 @@ fn main() {
     tracing::info!(target: "ost_tls", "TLS: {}", teams_cli::tls::summary());
     backend::apply_policy_at_start();
     // Unsandboxed, OST names itself to xdg-desktop-portal before any portal
-    // request (once, as the registry allows; each portal path waits for it):
-    // KDE's camera portal cancels an app it can't name (TASK-0819).
+    // request (each waits for it): KDE's camera portal cancels an app it
+    // can't name (TASK-0819).
     if !check_web {
-        backend::runtime().spawn(teams_cli::calling::global_shortcuts::register_host_app());
+        backend::runtime().spawn(teams_cli::calling::portal_bus::connection());
     }
 
     // Qt's and QML's messages lose credentials as OST's logs do.
