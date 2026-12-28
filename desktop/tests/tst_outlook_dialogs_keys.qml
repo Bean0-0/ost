@@ -210,6 +210,15 @@ Item {
             press(Qt.Key_Return)
             compare(d.here.id, "root")
             tryVerify(() => name() === "OST-TEST folder A", 1000, "up again, on its first folder, now " + name())
+            // Moved on while a folder loads: the answer doesn't pull it back.
+            press(Qt.Key_Return)
+            compare(d.here.id, "A")
+            compare(name(), "OST-TEST folder A", "it waits on the list, which has the folder's name")
+            compare(focused().Accessible.role, Accessible.List)
+            tabTo("Cancel")
+            folders(d, "A", ["D"])
+            wait(50)
+            compare(name(), "Cancel", "the folders have come: it stays")
         }
 
         // An answer with an error doesn't leave the keyboard nowhere.
@@ -222,6 +231,12 @@ Item {
             press(Qt.Key_Return)
             d.answer("driveFolders", {}, "no")
             compare(name(), "Create new folder")
+            // Nor does it come back for the error once it was moved on.
+            d.browseByKey({ id: "E", name: "OST-TEST folder E" }, true)
+            tabTo("Cancel")
+            d.answer("driveFolders", {}, "no")
+            wait(50)
+            compare(name(), "Cancel")
         }
     }
 }

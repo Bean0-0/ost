@@ -11,8 +11,9 @@ import "meeting_form_dialogs.mjs" as Table
 // counts against MeetingForm.qml's popups): each dialog opens; Tab and
 // Shift+Tab go round every visible, enabled button and stay inside it;
 // Enter and Space press each button once; a danger button ("Cancel
-// meeting", "Discard") doesn't get the first focus. Offscreen
-// (tools/ci/qml-tests.sh).
+// meeting", "Discard") doesn't get the first focus. It finds the controls
+// by their role: one for the mouse only without a role isn't seen here, but
+// by tools/lint/qml_keyboard.py. Offscreen (tools/ci/qml-tests.sh).
 Item {
     id: root
     width: 1200
