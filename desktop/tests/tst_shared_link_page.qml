@@ -21,6 +21,8 @@ Item {
     Component.onCompleted: { Backends.core = backend; Backends.files = filesBackend }
 
     Ost.OneDriveShare { id: dlg }
+    Ost.OneDriveShare { id: other }
+    SignalSpy { id: heard; target: dlg; signalName: "announced" }
 
     TestCase {
         name: "SharedLinkPage"
@@ -39,9 +41,22 @@ Item {
                 links: [link("secret", { kind: 6, edit: true, role: 2, expiration: ends, requires_password: true, password_by: "OST Test 1" }),
                     link("people", { kind: 6, scope: 2 }), link("company", { kind: 2, scope: 1 }), link("noload", { kind: 6, role: 7, expiration: ends })] }
         }
-        function done(op, value, error) { filesBackend.shareDone(op, value === undefined ? "" : JSON.stringify(value), error || "") }
+        /// The core's answer: to `op` of the opening that shows, or to an op as it was sent.
+        function done(op, value, error) { filesBackend.shareDone(op.startsWith(dlg.tag) ? op : dlg.tag + dlg.opening + ":" + op, value === undefined ? "" : JSON.stringify(value), error || "") }
+        /// The last `op` asked for, as it was sent.
+        function asked(op) { return filesBackend.mockCalls.filter(c => c[0] === "shareAction" && c[1].endsWith(":" + op)).pop()[1] }
+        /// Closed, and opened on the file `name`, whose own people and links are read.
+        function openNext(name) {
+            dlg.close()
+            tryVerify(() => !dlg.visible)
+            dlg.openManage({ site: "s", list: "l", item: name }, name + ".pdf", "pdf")
+            tryVerify(() => dlg.opened)
+        }
         /// What was asked of the service, but for reading the file's sharing.
-        function sent() { return filesBackend.mockCalls.filter(c => c[0] === "shareAction" && c[1] !== "info").map(c => [c[1], JSON.parse(c[3])]) }
+        function sent() { return filesBackend.mockCalls.filter(c => c[0] === "shareAction" && !c[1].endsWith(":info")).map(c => [c[1].split(":").pop(), JSON.parse(c[3])]) }
+        function readings() { return filesBackend.mockCalls.filter(c => c[0] === "shareAction" && c[1].endsWith(":info")).length }
+        /// The last change sent, by the name its answer comes back with.
+        function change() { return filesBackend.mockCalls.filter(c => c[0] === "shareAction" && /relink$/.test(c[1])).pop()[1] }
 
         function walk(item, pred, out) {
             for (const c of item.children || []) { if (pred(c)) out.push(c); walk(c, pred, out) }
@@ -129,10 +144,11 @@ Item {
             press(part("link-apply"))
             compare(dlg.ask, null, "no second question")
             compare(sent().length, 1, "once, while it is on its way")
+            const op = change()
             filesBackend.mockCalls = []
-            done("relink")
+            done(op)
             compare(dlg.view, "manage")
-            compare(filesBackend.mockCalls.filter(c => c[1] === "info").length, 1, "the links are read again")
+            compare(readings(), 1, "the links are read again")
         }
 
         function test_a_link_that_cant_be_downloaded_stays_so() {
@@ -174,13 +190,223 @@ Item {
             press(part("link-expiration-clear"))
             press(part("link-apply"))
             answer("Change")
-            done("relink", undefined, "Links must end within 30 days.")
+            done(change(), undefined, "Links must end within 30 days.")
             compare(dlg.view, "link")
             compare(part("link-error").text, "Links must end within 30 days.")
             press(part("link-apply"))
             answer("Change")
             compare(sent().length, 2, "it can be tried again")
             verify(!shows("link-error"))
+        }
+
+        // Back and another link's gear while a change is on its way: its answer isn't that page's.
+        function test_a_late_answer_leaves_another_links_page_data() { return [{ tag: "done", error: "" }, { tag: "refused", error: "Links must end within 30 days." }] }
+        function test_a_late_answer_leaves_another_links_page(data) {
+            gear(0)
+            press(part("link-expiration-clear"))
+            press(part("link-apply"))
+            answer("Change")
+            const first = change()
+            press(part("link-back"))
+            compare([dlg.view, dlg.ask], ["manage", null])
+            const page = pageOf(3)
+            press(part("link-expiration-clear"))
+            filesBackend.mockCalls = []
+            done(first, undefined, data.error)
+            compare([dlg.view, page.link.share_id, page.expiration, page.busy], ["link", "noload", "", false], "still open, with what was chosen")
+            verify(!shows("link-error"), "nothing was said against this one")
+            compare(readings(), data.error ? 0 : 1, "the links are read again")
+            press(part("link-apply"))
+            answer("Change")
+            compare(sent()[0][1].share_id, "noload")
+            done(change())
+            compare(dlg.view, "manage", "its own answer closes it")
+        }
+
+        // The late refusal shows (and is heard) once Manage Access does.
+        function test_a_late_refusal_is_said_on_the_way_back() {
+            gear(0)
+            press(part("link-expiration-clear"))
+            press(part("link-apply"))
+            answer("Change")
+            const first = change()
+            press(part("link-back"))
+            gear(3)
+            heard.clear()
+            done(first, undefined, "Links must end sooner")
+            compare(heard.count, 0)
+            press(part("link-back"))
+            compare([dlg.view, part("manage-error").text, heard.count], ["manage", "Links must end sooner", 1])
+        }
+
+        // What SharePoint refuses in Manage Access is said on the page that is
+        // open, over what it is about, and heard; the next action ends it.
+        function refused(op, name) {
+            compare(sent().length, 1)
+            compare(sent()[0][0], op)
+            heard.clear()
+            done(op, undefined, "The owner doesn't allow this")
+            compare(part(name).text, "The owner doesn't allow this")
+            compare([part(name).Accessible.role, part(name).Accessible.name], [Accessible.AlertMessage, "The owner doesn't allow this"])
+            compare([heard.count, heard.count ? heard.signalArguments[0][0] : ""], [1, "The owner doesn't allow this"])
+            verify(!shows(name === "manage-error" ? "access-error" : "manage-error"))
+        }
+        function test_a_refused_link_removal_is_said() {
+            press(named("Remove link")[2])
+            answer("Remove")
+            const before = named("Remove link")[0].mapToItem(top, 0, 0).y
+            refused("unlink", "manage-error")
+            const said = part("manage-error")
+            waitForRendering(top)
+            const under = said.mapToItem(top, 0, said.height).y
+            verify(named("Stop sharing")[0].mapToItem(top, 0, 0).y >= under, "nothing lies under it")
+            fuzzyCompare(named("Remove link")[0].mapToItem(top, 0, 0).y - before, said.height + 12, 0.5)
+            press(named("Remove link")[2])
+            answer("Remove")
+            verify(!shows("manage-error"), "gone with the next try")
+            done("unlink")
+            verify(!shows("manage-error"))
+        }
+        function test_a_refused_stop_sharing_is_said() {
+            press(named("Stop sharing")[0])
+            answer("Stop sharing")
+            refused("stop", "manage-error")
+            press(named("Grant Access")[0])
+            compare([dlg.view, dlg.error], ["main", ""], "the share form starts without it")
+            dlg.view = "manage"
+            press(named("Stop sharing")[0])
+            answer("Stop sharing")
+            done("stop", undefined, "Not now")
+            compare(part("manage-error").text, "Not now")
+            dlg.close()
+            tryVerify(() => !dlg.visible)
+            dlg.openManage({ site: "s", list: "l", item: "j" }, "other.pdf", "pdf")
+            tryVerify(() => dlg.opened)
+            verify(!shows("manage-error"), "another file starts without it")
+        }
+        function test_sharing_that_cant_be_read_is_said_on_both_pages() {
+            dlg.close()
+            tryVerify(() => !dlg.visible)
+            dlg.openManage({ site: "s", list: "l", item: "j" }, "other.pdf", "pdf")
+            tryVerify(() => dlg.opened)
+            done("info", undefined, "Not found")
+            compare(part("manage-error").text, "Not found")
+            press(named("Back")[0])
+            compare([dlg.view, dlg.error], ["main", "Not found"])
+        }
+        function roleRow(name) { return walk(dlg.contentItem, c => c.visible && c.Accessible.role === Accessible.RadioButton && c.Accessible.name === name, [])[0] }
+        /// Bob's Access summary, with a role of his own, and "Can edit" chosen.
+        function bobCanEdit() {
+            const v = info()
+            v.links = []
+            v.people[1].direct = true
+            done("info", v)
+            dlg.showForTest("access")
+            waitForRendering(top)
+            press(named("Direct Access")[0])
+            press(roleRow("Can edit"))
+            press(named("Apply")[0])
+            compare(sent(), [["role", { login: "bob", role: 2 }]])
+            compare([dlg.person.role, named("Apply")[0].enabled2, named("Cancel")[0].enabled2], [1, false, false], "not so yet, and on its way once")
+        }
+        function test_a_refused_role_is_said() {
+            bobCanEdit()
+            refused("role", "access-error")
+            compare([dlg.view, dlg.person.role, dlg.personRole], ["access", 1, 2], "he still can view, with the choice kept")
+            press(named("Apply")[0])
+            verify(!shows("access-error"), "gone with the next try")
+            compare(sent().length, 2)
+            done("role")
+            compare([dlg.person.role, dlg.person.direct, dlg.roleSent, named("Apply")[0].enabled2], [2, true, null, false])
+            verify(!shows("access-error"))
+        }
+        // Taking a person's access away goes back to the list: it is said there.
+        function test_a_refused_removal_of_a_person_is_said_in_the_list() {
+            bobCanEdit()
+            done("role")
+            press(roleRow("No direct access"))
+            filesBackend.mockCalls = []
+            press(named("Apply")[0])
+            answer("Remove")
+            compare(dlg.view, "manage")
+            refused("role", "manage-error")
+        }
+
+        // An answer for the file shown before (TASK-1339).
+        function test_a_late_reading_is_not_the_next_files() {
+            dlg.load()
+            const late = asked("info")
+            openNext("b")
+            const own = asked("info")
+            done(late, info())
+            compare(dlg.info, null, "still nothing read of this one")
+            done(own, Object.assign(info(), { people: [{ name: "Ann", login: "ann", role: 1, direct: true }], links: [] }))
+            compare(dlg.info.people.map(p => p.name), ["Ann"], "its own answer")
+            done(late, info())
+            compare(dlg.info.people.map(p => p.name), ["Ann"], "a late one afterwards")
+        }
+        function test_a_late_change_is_not_the_next_files_data() {
+            return [{ tag: "role", error: "" }, { tag: "role", error: "No" }, { tag: "unlink", error: "No" }, { tag: "stop", error: "No" }, { tag: "send", error: "No" }, { tag: "send", error: "" }, { tag: "link", error: "" }]
+                .map(r => ({ tag: r.tag + (r.error ? " refused" : " done"), op: r.tag, error: r.error }))
+        }
+        function test_a_late_change_is_not_the_next_files(data) {
+            dlg.change(data.op, {})
+            const late = asked(data.op)
+            openNext("b")
+            done("info", info())
+            filesBackend.mockCalls = []; backend.mockCalls = []
+            heard.clear()
+            done(late, data.op === "link" ? { url: "https://files.example.test/late" } : undefined, data.error)
+            compare([dlg.view, dlg.error, heard.count, dlg.copied], ["manage", "", 0, ""], "nothing said, nothing opened")
+            compare([readings(), backend.mockCalls.filter(c => c[0] === "copyText").length], [0, 0], "nothing read or copied")
+        }
+        function test_a_late_refusal_of_a_link_is_not_the_next_files() {
+            gear(0)
+            press(part("link-expiration-clear"))
+            press(part("link-apply"))
+            answer("Change")
+            const late = change()
+            openNext("b")
+            done("info", info())
+            dlg.tab = "links"
+            const page = pageOf(0)
+            press(part("link-expiration-clear"))
+            done(late, undefined, "Links must end sooner")
+            compare([dlg.view, dlg.error, page.error, page.expiration], ["link", "", "", ""], "its page stays as it was")
+        }
+        // Another of these dialogs asks as this one does: its answers aren't for this.
+        function test_another_dialogs_answer() {
+            openNext("b")
+            // (Opened as often as this one: only its name tells them apart.)
+            other.opening = dlg.opening
+            other.load()
+            const its = asked("info")
+            verify(!its.startsWith(dlg.tag) && its.endsWith(":" + dlg.opening + ":info"), its)
+            filesBackend.shareDone(its, JSON.stringify(info()), "")
+            compare(dlg.info, null)
+        }
+        // On the same file, a change that went through late is read again.
+        function test_a_late_change_to_the_same_file_is_read() {
+            dlg.change("role", { login: "bob", role: 2 })
+            const late = asked("role")
+            openNext("i")
+            done("info", info())
+            filesBackend.mockCalls = []
+            done(late)
+            compare([readings(), dlg.error, dlg.view], [1, "", "manage"])
+        }
+
+        function test_the_same_link_again_while_its_change_is_on_its_way() {
+            gear(0)
+            press(part("link-expiration-clear"))
+            press(part("link-apply"))
+            answer("Change")
+            press(part("link-back"))
+            const page = pageOf(0)
+            compare([page.busy, page.expiration], [true, ""], "as it was left, not the link from before the change")
+            verify(!part("link-apply").on)
+            done(change())
+            compare(dlg.view, "manage")
         }
 
         function test_back_asks_before_a_change_is_lost() {
