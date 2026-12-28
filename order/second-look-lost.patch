@@ -1,0 +1,16 @@
+diff --git a/desktop/src/call_waiting.rs b/desktop/src/call_waiting.rs
+index e7793f2c6c..babacbb844 100644
+--- a/desktop/src/call_waiting.rs
++++ b/desktop/src/call_waiting.rs
+@@ -1908,11 +1908,6 @@ impl calling::qobject::CallBackend {
+                 .take_if(|c| accepted.as_ref() == Some(&waiting_key(c)))
+             else {
+                 undo_hold(&slot);
+-                // (It rings now: the call it rang beside went meanwhile.)
+-                if clicked_rings(&slot, &clicked) {
+-                    let _ = qt.queue(move |this| this.accept_call(with_video));
+-                    return;
+-                }
+                 tracing::info!("call waiting: the accepted call isn't waiting any more");
+                 return;
+             };

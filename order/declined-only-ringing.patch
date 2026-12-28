@@ -1,0 +1,15 @@
+diff --git a/desktop/src/call_waiting_logic.rs b/desktop/src/call_waiting_logic.rs
+index 12b2723425..f63914eb9e 100644
+--- a/desktop/src/call_waiting_logic.rs
++++ b/desktop/src/call_waiting_logic.rs
+@@ -159,9 +159,7 @@ pub(super) fn take_declined(
+     if let Some(call) = slot.take_rung(its) {
+         return Some((call, false));
+     }
+-    let call = slot.waiting.take_if(|c| its(c))?;
+-    slot.leave_rung(&call);
+-    Some((call, true))
++    None
+ }
+ 
+ /// Left while it was answered: that answer is no longer out (its task hangs

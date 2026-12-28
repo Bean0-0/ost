@@ -1,0 +1,12 @@
+diff --git a/desktop/src/call_waiting_logic.rs b/desktop/src/call_waiting_logic.rs
+index 12b2723425..098e4becb5 100644
+--- a/desktop/src/call_waiting_logic.rs
++++ b/desktop/src/call_waiting_logic.rs
+@@ -60,7 +60,6 @@ pub(super) fn switch_blocked(slot: &CallSlot) -> Option<&'static str> {
+ /// with no window). A waiting call rings on.
+ pub(super) fn accept_blocked(slot: &CallSlot, transferring: bool) -> Option<&'static str> {
+     switch_blocked(slot)
+-        .or_else(|| slot.answering.is_some().then_some("a call being answered"))
+         .or_else(|| merge_pending(slot).then_some("a merge"))
+         .or_else(|| transferring.then_some("a transfer"))
+ }

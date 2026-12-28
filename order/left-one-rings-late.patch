@@ -1,0 +1,14 @@
+diff --git a/desktop/src/backend_calling.rs b/desktop/src/backend_calling.rs
+index 9034fc61a0..d41ba952e4 100644
+--- a/desktop/src/backend_calling.rs
++++ b/desktop/src/backend_calling.rs
+@@ -6773,9 +6773,6 @@ call.mute_flag().as_ref(),
+                 tracing::info!("outgoing call cancelled");
+                 // One that rang beside a call left while it was answered
+                 // rings on now, not once that answer is through.
+-                call_waiting::answer_left(&mut slot, cancel_placing().is_some());
+-                drop(slot);
+-                call_waiting::rings_on(qt).await;
+                 return;
+             }
+             // Leaving a call answered over another (call waiting): the

@@ -1,0 +1,14 @@
+diff --git a/desktop/src/call_waiting_logic.rs b/desktop/src/call_waiting_logic.rs
+index 12b2723425..e6778a8601 100644
+--- a/desktop/src/call_waiting_logic.rs
++++ b/desktop/src/call_waiting_logic.rs
+@@ -168,7 +168,8 @@ pub(super) fn take_declined(
+ /// the call up, should it still come on), and what still comes of the call
+ /// is its own. Not once another is being answered (`placing`).
+ pub(crate) fn answer_left(slot: &mut CallSlot, placing: bool) {
+-    if !placing && let Some(id) = slot.answering.take() {
++    let _ = placing;
++    if let Some(id) = slot.answering.take() {
+         slot.leave_rung_id(&id);
+     }
+ }

@@ -1,0 +1,17 @@
+diff --git a/desktop/src/backend.rs b/desktop/src/backend.rs
+index 22b1ccbc6c..f5d382ff24 100644
+--- a/desktop/src/backend.rs
++++ b/desktop/src/backend.rs
+@@ -17084,9 +17084,11 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+         }
+         if shown.end_window {
+             tracing::info!(was_ringing, was_active, "call ended by the other side");
+-            call_waiting::end_window(qt, &slot);
+         }
+         drop(slot);
++        if shown.end_window {
++            let _ = qt.queue(|mut this| this.as_mut().end_call_ui());
++        }
+         if shown.missed {
+             teams_cli::calling::hid_telephony::push_notification(
+                 teams_cli::calling::hid_telephony::AspEvent::MissedCall,

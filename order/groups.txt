@@ -1,0 +1,7 @@
+g1: only-a-ringing-one.patch rung-out-slot-first.patch declined-only-ringing.patch second-look-lost.patch connecting-not-kept.patch any-answer-through.patch
+#   tests: a_withdrawn_answer_leaves_another_calls_window_alone a_calls_end_is_queued_while_the_slot_is_held a_declined_call_goes_though_it_waits_by_then a_click_on_the_waiting_toast_is_never_lost a_click_is_kept_while_the_first_call_connects an_answers_end_leaves_another_calls_answer_out
+g2: not-one-thats-on.patch ended-slot-first.patch answer-out-not-seen.patch leave-takes-any-answer.patch
+#   tests: a_withdrawn_answer_leaves_another_calls_window_alone a_calls_end_is_queued_while_the_slot_is_held a_click_is_kept_while_the_first_call_connects leave_takes_only_the_answer_it_was_for
+g3: a-waiting-one-too.patch left-one-rings-late.patch
+#   tests: a_withdrawn_answer_leaves_another_calls_window_alone a_calls_end_is_queued_while_the_slot_is_held
+# drill-group: 12 drills in 3 rebuilds

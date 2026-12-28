@@ -1,0 +1,14 @@
+diff --git a/desktop/src/call_waiting.rs b/desktop/src/call_waiting.rs
+index e7793f2c6c..45fcb8f749 100644
+--- a/desktop/src/call_waiting.rs
++++ b/desktop/src/call_waiting.rs
+@@ -900,8 +900,8 @@ pub(super) async fn ring_out(
+         }
+         Some(RangOut::Ringing) => {
+             tracing::info!("call missed");
+-            end_window(&qt, &slot);
+             drop(slot);
++            let _ = qt.queue(|mut this| this.as_mut().end_call_ui());
+             teams_cli::calling::hid_telephony::push_notification(
+                 teams_cli::calling::hid_telephony::AspEvent::MissedCall,
+             );

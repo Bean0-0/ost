@@ -1,0 +1,12 @@
+diff --git a/desktop/src/call_waiting_logic.rs b/desktop/src/call_waiting_logic.rs
+index 12b2723425..452fbecefa 100644
+--- a/desktop/src/call_waiting_logic.rs
++++ b/desktop/src/call_waiting_logic.rs
+@@ -180,6 +180,7 @@ pub(crate) fn answer_left(slot: &mut CallSlot, placing: bool) {
+ /// kept). A call that only waits hasn't got it.
+ pub(crate) fn window_is_anothers(slot: &CallSlot, placing: bool) -> bool {
+     placing
++        || slot.waiting.is_some()
+         || slot.ringing.is_some()
+         || slot.answering.is_some()
+         || slot.active.is_some()

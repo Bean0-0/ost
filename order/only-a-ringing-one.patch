@@ -1,0 +1,18 @@
+diff --git a/desktop/src/call_waiting_logic.rs b/desktop/src/call_waiting_logic.rs
+index 12b2723425..46bb287ae3 100644
+--- a/desktop/src/call_waiting_logic.rs
++++ b/desktop/src/call_waiting_logic.rs
+@@ -179,11 +179,8 @@ pub(crate) fn answer_left(slot: &mut CallSlot, placing: bool) {
+ /// answered or is on, or a call was placed since (`placing`: its cancel is
+ /// kept). A call that only waits hasn't got it.
+ pub(crate) fn window_is_anothers(slot: &CallSlot, placing: bool) -> bool {
+-    placing
+-        || slot.ringing.is_some()
+-        || slot.answering.is_some()
+-        || slot.active.is_some()
+-        || slot.outgoing.is_some()
++    let _ = placing;
++    slot.ringing.is_some()
+ }
+ 
+ /// What becomes of a click on the waiting toast's Accept that was kept

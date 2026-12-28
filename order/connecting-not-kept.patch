@@ -1,0 +1,13 @@
+diff --git a/desktop/src/call_waiting_logic.rs b/desktop/src/call_waiting_logic.rs
+index 12b2723425..98df827bed 100644
+--- a/desktop/src/call_waiting_logic.rs
++++ b/desktop/src/call_waiting_logic.rs
+@@ -212,8 +212,6 @@ pub(super) fn kept_click(
+         KeptClick::Rings
+     } else if toasted != clicked {
+         KeptClick::Gone
+-    } else if state == "connecting" {
+-        KeptClick::Keep
+     } else {
+         KeptClick::Waits
+     }

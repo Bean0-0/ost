@@ -1,0 +1,12 @@
+diff --git a/desktop/src/call_waiting_logic.rs b/desktop/src/call_waiting_logic.rs
+index 12b2723425..5ecb3668b2 100644
+--- a/desktop/src/call_waiting_logic.rs
++++ b/desktop/src/call_waiting_logic.rs
+@@ -182,7 +182,6 @@ pub(crate) fn window_is_anothers(slot: &CallSlot, placing: bool) -> bool {
+     placing
+         || slot.ringing.is_some()
+         || slot.answering.is_some()
+-        || slot.active.is_some()
+         || slot.outgoing.is_some()
+ }
+ 
