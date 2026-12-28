@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-27T03:09:00Z'
-updated_date: '2026-12-28T11:09:00Z'
+updated_date: '2026-12-28T12:17:00Z'
 labels:
   - calling
   - feature
@@ -83,4 +83,6 @@ While the mic agreed to waits:
 - The meeting's mute reads the same whoever caused it: the roster has the mute and its version, not who muted. So the mic opens by itself only in a meeting that hasn't muted us, and never asks it to lift its mute; otherwise it takes one press, without a new question. Whether a meeting mutes a joiner whose agreement came with the join is on the list for the live look.
 
 - A headset is told that the mic is on from the join until that mic is open or stays shut, so it hears no mute that nobody asked for. In the meeting its button is a mute meanwhile, while a press in the window, which shows the mic off, is an unmute.
+
+Runs on 2026-12-28 on a cloud machine, before the rebase onto main: ost-desktop 1872 tests, teams-cli 5261 and ost-vfx 156, the audio-only build's call tests, all 336 QML test files and the node tests, none failed. 27 faults put in on purpose in the mutes' and the headset's part, each found by its own tests and no other test red. Criteria 1 and 3 wait for the live look.
 <!-- SECTION:NOTES:END -->
