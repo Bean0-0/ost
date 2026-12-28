@@ -259,6 +259,20 @@ Item {
             compare(name(), "Add title", "the first after the bar, not the older place")
         }
 
+        // Esc closes an open pane first, and leaves the page.
+        function test_esc_closes_the_pane_first() {
+            const form = open("own")
+            tryVerify(() => name() === "Add title", 3000)
+            form.sidePane = "accessibility"
+            verify(form.accessibilityPane.visible)
+            keyClick(Qt.Key_Escape)
+            compare(form.sidePane, "")
+            verify(root.cal.formShownForTest(), "the page is still there")
+            compare(name(), "Add title")
+            keyClick(Qt.Key_Escape)
+            tryVerify(() => !root.cal.formShownForTest(), 1000, "the next Esc closes the page")
+        }
+
         // Tab in Response options' menu closes it and goes on from its button.
         function test_tab_leaves_a_switch_menu_data() {
             return [{ tag: "Tab", mods: Qt.NoModifier, to: "Scheduler" }, { tag: "Shift+Tab", mods: Qt.ShiftModifier, to: "Tracking" }]
