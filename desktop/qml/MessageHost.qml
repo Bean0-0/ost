@@ -88,6 +88,21 @@ Item {
     function deleteFailed(m) { return !!m && root.deleteFailedIds[m.id] === true && !m.deleted }
     /// A new attempt takes the mark off, as another chat does.
     function clearDeleteFailed(id) { if (root.deleteFailedIds[id]) { const o = Object.assign({}, root.deleteFailedIds); delete o[id]; root.deleteFailedIds = o } }
+    /// Your posts for several channels that didn't reach each of them
+    /// (TASK-1335), kept until a retry reaches them or Cancel; the post
+    /// itself says so (MissedChannels, MissedChannelsButtons).
+    readonly property var missedPosts: Backends.chat.missedChannelsJson ? JSON.parse(Backends.chat.missedChannelsJson) : []
+    function missedChannels(m) { return m && !m.deleted && root.missedPosts.find(p => p.post === m.id && p.channel === root.chatId) || null }
+    /// Those channels as Teams names them, by team.
+    function missedChannelNames(missed) {
+        if (!missed) return []
+        const teams = Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []
+        const names = []
+        for (const t of teams) for (const c of t.channels || [])
+            if (missed.channels.indexOf(c.id) >= 0) names.push(qsTr("%1 - %2", "channels:k8odz0ass").arg(t.name).arg(c.general ? qsTr("General") : c.name))
+        while (names.length < missed.channels.length) names.push(qsTr("Unknown Channel", "channels:k27hziv00"))
+        return names
+    }
     /// The deletes asked for in this view: a refusal is read out once, by
     /// the view that asked (Teams' useMessageDelete, chats and channels).
     property var deletesAsked: Object.create(null)

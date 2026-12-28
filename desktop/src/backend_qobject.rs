@@ -1594,10 +1594,20 @@ impl qobject::Backend {
         // replay queued sends at startup and every 10 minutes (Teams'
         // OfflineActionsSyncStrategy); Trouter connects replay too (below).
         if let Some(qt) = CHAT.thread() {
+            let page = qt.clone();
             let mut changes = outbox().changes();
             runtime().spawn(async move {
                 while changes.changed().await.is_ok() {
                     let _ = qt.queue(|mut this| this.as_mut().refresh_lies());
+                }
+            });
+            // Your posts that some of their channels didn't get: those kept
+            // from an earlier run, then each change (TASK-1335).
+            let mut missed = api::cross_post::changes();
+            api::cross_post::open(state_file(MISSED_CHANNELS_STEM));
+            runtime().spawn(async move {
+                while missed.changed().await.is_ok() {
+                    let _ = page.queue(|mut this| this.as_mut().show_missed_channels());
                 }
             });
             runtime().spawn(async {
