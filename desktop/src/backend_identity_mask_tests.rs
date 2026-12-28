@@ -4992,7 +4992,7 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
     ),
     (
         "AudioTestDialog.qml",
-        &["speaker"],
+        &["speaker", "testedSpeakers"],
         NotMeeting("an audio device"),
     ),
     (
