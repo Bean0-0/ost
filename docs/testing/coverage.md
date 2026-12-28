@@ -194,6 +194,13 @@ machine with speakers, read back that they're still muted.
 
 - a camera: SPA's `videotestsrc` as a PipeWire Video/Source node in the
   Camera role, `node.name` `ost-fixture-camera` (`OST_FIXTURE_CAMERA_NODE`);
+- speakers and a microphone: two of SPA's null audio sinks,
+  `ost-fixture-speaker` (the default speaker, `OST_FIXTURE_SPEAKER_NODE`)
+  and `ost-fixture-ringer` (`OST_FIXTURE_RINGER_NODE`), whose monitors a
+  test records with `pw-record` to hear what played on them (the ring and
+  the chime, `src/calling/ringtone_fixture_tests.rs`), and SPA's test tone
+  as `ost-fixture-mic` (the default microphone, `OST_FIXTURE_MIC_NODE`),
+  the defaults WirePlumber's (`src/calling/pw_defaults_fixture_tests.rs`);
 - the desktop portal's Camera interface on that bus
   ([`tools/coverage/mock_portal.py`](../../tools/coverage/mock_portal.py)):
   access granted, and a PipeWire remote to the server above. The Coverage
@@ -394,8 +401,6 @@ summary, and the branch job does the same for branches. Quote both.
 | `src/calling/hfp.rs` | 360 | Bluetooth hands-free audio through PipeWire. |
 | `src/calling/audio.rs` | 835 | Microphone capture and speaker playback through cpal. |
 | `src/calling/audio_test.rs` | 144 | Settings' speaker and microphone test: plays on the speaker, records the microphone. |
-| `src/calling/ringtone.rs` | 81 | Plays the ringtone on the speaker. |
-| `src/calling/pw_defaults.rs` | 223 | PipeWire's default audio devices. |
 | `src/calling/system_sound.rs` | 288 | Capture of the computer's sound through PipeWire (Include computer sound). |
 | `src/calling/screencast.rs` | 505 | Screen capture through the ScreenCast portal and its PipeWire stream. |
 | `src/calling/remote_input.rs` | 179 | Remote control input through the RemoteDesktop portal. |
