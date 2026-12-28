@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -u
+base=${1:-}; here=$(cd "$(dirname "$0")" && pwd)
+[ -z "$base" ] || base=$(git merge-base "$base" HEAD) || { echo "red: no merge base with $1"; exit 1; }
+d=$(mktemp -d); trap 'rm -rf -- "$d"' EXIT
+export PYTHONDONTWRITEBYTECODE=1 d here base
+one() { # script [argument...]
+  [ -f "$1" ] || exit 0
+  n=$(basename "$1" .py)
+  case "${base:+$n}" in qml_text_strings | qml_accumulator | type_theme | harness_modes) set -- "$here/qml-since" "$base" "$@" ;; esac
+  python3 "$@" >"$d/$n" 2>&1 || echo "$? $(grep -vE '^\s*$' "$d/$n" | tail -1 | cut -c1-120)" >"$d/$n.red"
+}
+export -f one
+printf '%s\n' "tools/lint/qml_keyboard.py" "tools/lint/qml_checked_assign.py" "tools/lint/qml_nested_taps.py" "tools/lint/qml_ink.py" \
+  "tools/lint/qml_text_strings.py" "tools/lint/asi_paren.py desktop/qml" "tools/qml/type_theme.py --check" "tools/lint/qml_accumulator.py" \
+  "tools/harness/harness_modes.py check" "tools/lint/qml_hairlines.py" "tools/lint/qml_format_date.py desktop/qml" \
+  "tools/lint/qml_checkable.py desktop/qml" | xargs -P2 -L1 bash -c 'one "$@"' _
+red=
+for f in "$d"/*.red; do
+  [ -e "$f" ] || continue
+  n=$(basename "$f" .red); echo "== $n"; cat "$d/$n"; red="$red $n: $(cut -d' ' -f2- "$f");"
+done
+[ -z "$red" ] || { echo "red:$red"; exit 1; }

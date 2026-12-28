@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+import os
+import subprocess
+import sys
+
+env = dict(os.environ)
+if env.get("QC_QMLLINT_NEW"):
+    env["QMLLINT"] = env["QC_QMLLINT_NEW"]
+r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.realpath(__file__)), "qml-delta.py"), *sys.argv[1:]],
+                   env=env, stdout=subprocess.PIPE, text=True, check=False)
+sys.stdout.write(r.stdout)
+if env.get("QC_DELTA_SAYS"):
+    with open(env["QC_DELTA_SAYS"], "w", encoding="utf-8") as f:
+        f.write((r.stdout.strip().splitlines() or ["nothing"])[-1] + "\n")
+sys.exit(r.returncode if r.returncode >= 0 else 1)

@@ -1,0 +1,15 @@
+#!/bin/bash
+set -u
+words=$(mktemp); trap 'rm -f "$words" "$words.want"' EXIT
+awk '/^sudo apt install/ { on = 1 } on { print; if ($0 !~ /\\$/) exit }' docs/desktop.md \
+  | tr -s ' \\`\n' '\n' | sort -u > "$words"
+[ -s "$words" ] || { echo "docs/desktop.md has no sudo apt install line"; exit 1; }
+{ sed -n '/^Build-Depends:/,/^[A-Z][A-Za-z-]*:/p' desktop/packaging/debian/control \
+    | sed '1s/^Build-Depends://; $d'
+  sed -n '/^Package: ost-desktop$/,/^Description:/p' desktop/packaging/debian/control \
+    | sed -n '/^Depends:/,/^[A-Z][A-Za-z-]*:/p' | sed '1s/^Depends://; $d'
+} | tr ',' '\n' | sed 's/(.*)//; s/[[:space:]]//g' \
+  | grep -v '^debhelper-compat' | grep -v '^\${' | grep . > "$words.want"
+missing=$(while read -r p; do grep -qxF -- "$p" "$words" || echo "$p"; done < "$words.want")
+[ -z "$missing" ] || { echo "docs/desktop.md's apt line misses:" $missing; exit 1; }
+echo "docs/desktop.md's apt line names all $(wc -l < "$words.want") packages"

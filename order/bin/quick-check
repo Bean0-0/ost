@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+set -u
+export NODE_COMPILE_CACHE=${NODE_COMPILE_CACHE:-$HOME/.cache/ost-agents/node-cc}
+base=${1:-origin/main}; dir=${2:-.}
+here=$(cd "$(dirname "$0")/.." && pwd)
+cd "$dir" || exit 2
+git rev-parse -q --verify "$base^{commit}" >/dev/null || { echo "quick-check: no commit $base"; exit 2; }
+[ -n "${QUICK_KEY_OF:-}" ] || [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "quick-check: uncommitted changes; commit first"; exit 2; }
+if [ -n "${TMPDIR:-}" ]; then logroot=$TMPDIR
+else
+  logroot="$HOME/.cache/ost-agents/quick-check-logs"; mkdir -p "$logroot"
+  find "$logroot" -mindepth 1 -maxdepth 1 -type d -name 'quick-check.?*' -mmin +1440 -exec rm -rf -- {} + 2>/dev/null
+fi
+log=$(mktemp -d "$logroot/quick-check.XXXXXX"); red=0; norun=0
+export NO_COLOR=1
+step() { # name, command…
+  local n=$1 rc t=$SECONDS; shift
+  nice -n 19 "$@" >"$log/$n" 2>&1; rc=$?
+  [ -z "${QUICK_TIMES:-}" ] || echo "$n $((SECONDS - t))" >>"$QUICK_TIMES"
+  if [ $rc = 0 ]; then echo "ok       $n"
+  elif [ $rc = 2 ] && grep -q '^NOT JUDGED ' "$log/$n"; then echo "NOT RUN  $n: $(grep '^NOT JUDGED ' "$log/$n" | head -1 | cut -c1-200)"; norun=1
+  elif [ $rc = 127 ] || grep -qE "isn't installed|command not found" "$log/$n"; then echo "NOT RUN  $n: $(grep -E "isn't installed|not found" "$log/$n" | head -1 | cut -c1-120)"; norun=1
+  else echo "RED      $n (exit $rc): $(grep -vE '^\s*$' "$log/$n" | tail -1 | cut -c1-160)"; red=1; fi
+}
+passed_dir=${QUICK_PASSED_DIR:-$HOME/.cache/ost-agents/quick-check-passed}; mkdir -p "$passed_dir"
+of=${QUICK_KEY_OF:-HEAD}
+passkey() { { git ls-tree "$of" | awk -F'\t' '$2 != "backlog"'; git merge-base "$base" "$of"; [ -z "$1" ] || printf '%s\n' "$1"; } | sha256sum | cut -c1-40; }
+qmltool=""; [ -z "$(git diff --name-only "$base...$of" -- '*.qml' | head -n1)" ] || qmltool=$(sha256sum <"$here/bin/qml-delta")
+key=$(passkey "$qmltool"); pass=$passed_dir/$key
+[ -z "${QUICK_KEY_OF:-}" ] || { rm -rf -- "$log"; echo "$key"; exit 0; }
+if [ ! -e "$pass" ] && [ "$qmltool" = "cddf7636b6406898640025c16da7c9e67b916f24637e7ca912f62fe6ed495849  -" ] &&
+  came=$(git diff --name-only --no-renames --diff-filter=AD "$base...HEAD" -- ':(top,glob)desktop/qml/*.qml') && [ -z "$came" ]; then
+  pass=$passed_dir/$(passkey "43416eaf4ca86bc97da642936dcc3a89bab9f4f8ad9c1b352496165910cbbfaf  -")
+fi
+note="task files only"; [ -e "$pass" ] && note="the code passed at $(cat "$pass"), so task files only"
+if [ -z "${QUICK_FULL:-}" ] && [ -z "${QUICK_ONLY:-}" ] && [ -n "$(git diff --name-only "$base...HEAD" | head -n1)" ] &&
+  { [ -e "$pass" ] || [ -z "$(git diff --name-only "$base...HEAD" -- ':(top,exclude)backlog/' | head -n1)" ]; }; then
+  for m in tasks spdx; do step "lint-$m" sh tools/lint/lint.sh "$m"; done
+  step dco sh tools/ci/check-dco.sh "$base" HEAD
+  step private "$here/private-check.sh" "$base..HEAD" .
+  if [ $red = 1 ]; then echo "quick-check: RED ($(git rev-parse --short=9 HEAD)); logs in $log"; exit 1; fi
+  if [ $norun = 1 ]; then echo "quick-check: nothing red, but not everything ran ($(git rev-parse --short=9 HEAD)); logs in $log"; exit 2; fi
+  rm -rf -- "$log"; echo "quick-check: all passed, $note ($(git rev-parse --short=9 HEAD))"; exit 0
+fi
+touches() { [ -n "${QUICK_FULL:-}" ] || [ -n "$(git diff --name-only "$base...HEAD" -- 'tools/lint/' 'tools/ci/' "$@" | head -n1)" ]; }
+part_needed() { # lint part: can this diff change its result?
+  case $1 in
+    sh|curl|apt) touches '*.sh' 'tools/' 'contrib/' '.github/' 'desktop/packaging/' 'Dockerfile*' '*/Dockerfile*' ;;
+    js) touches '*.js' '*.mjs' '*.cjs' 'package*.json' '*/package*.json' ;;
+    py) touches '*.py' 'ruff.toml' 'desktop/i18n/' 'tools/' '*NOTICE*' '*third_party*' '*THIRD-PARTY*' ;;
+    cov) touches '*.rs' '.github/' ;;
+    *) return 0 ;;
+  esac
+}
+if [ "${QUICK_NOLOCK:-}" != 1 ]; then
+  nolock() { echo "quick-check: NOT RUN, no slot on the laptop within ${QUICK_LOCK_WAIT:-7200} s ($(git rev-parse --short=9 HEAD))"; exit 2; }
+  qend=$(( SECONDS + ${QUICK_LOCK_WAIT:-7200} ))
+  gone() { # the short way, if the pass is there now
+    [ -z "${QUICK_FULL:-}${QUICK_ONLY:-}" ] && [ -e "$passed_dir/$key" ] || return 0
+    [ -z "${w:-}" ] || kill "$w" 2>/dev/null
+    rm -rf -- "$log"; exec 7>&- 8>&-; exec "$here/bin/quick-check" "$base" .; }
+  await() { # command...: waits for it, looking for the pass
+    local rc; "$@" & w=$!; trap 'kill $w 2>/dev/null; exit 143' TERM; trap 'kill $w 2>/dev/null; exit 130' INT
+    while kill -0 "$w" 2>/dev/null; do gone; sleep "${QUICK_LOOK:-3}" 7>&- 8>&-; done
+    wait "$w"; rc=$?; w=""; trap - TERM INT; return $rc; }
+  queue=$here/quick-check.queue slots="quick-check.lock quick-check.lock2"
+  [ -n "$qmltool" ] || { queue=$here/quick-check.queue3; slots=quick-check.lock3; }
+  exec 7>>"$queue"
+  inline=$(grep -c -- "-> FLOCK .*:$(stat -c %i "$queue") 0 EOF" /proc/locks)
+  [ "$inline" -le "${QUICK_HINT_OVER:-4}" ] || echo "note     $inline are in line before this one; if all of it may be on GitHub: bin/quick-check-cloud ok <your name> $(git rev-parse HEAD), then it can pass in the cloud"
+  flock -n 7 || await flock -w "${QUICK_LOCK_WAIT:-7200}" 7 || nolock
+  while :; do
+    for slot in $slots; do exec 8>>"$here/$slot"; flock -n 8 && break 2; done
+    [ "$SECONDS" -lt "$qend" ] || nolock
+    gone; sleep 2
+  done
+  gone; await "$here/bin/memguard" "${QUICK_MEM_WAIT:-1800}" 7>&- 8>&- || { echo "quick-check: NOT RUN, no memory free ($(git rev-parse --short=9 HEAD))"; exit 2; }
+  exec 7>&-   # the next in the queue may look for a slot
+  gone
+else
+  "$here/bin/memguard" "${QUICK_MEM_WAIT:-1800}" || { echo "quick-check: NOT RUN, no memory free ($(git rev-parse --short=9 HEAD))"; exit 2; }
+fi
+{ echo 800 >/proc/self/oom_score_adj; } 2>/dev/null
+if touches '*.rs' 'rustfmt.toml' '.rustfmt.toml'; then step fmt cargo fmt --all --check; else echo "skipped  fmt (no Rust file changed)"; fi
+if [ -f tools/lint/lint.sh ]; then
+  made=""
+  if part_needed js && [ -f tools/lint/package-lock.json ] && [ ! -d tools/lint/node_modules ] && command -v npm >/dev/null; then
+    made=1; npm ci --prefix tools/lint --ignore-scripts --no-audit --no-fund >"$log/npm" 2>&1
+  fi
+  exp="" expfail=""
+  expdir="$HOME/.cache/ost-agents/tmp"
+  rmexp() { case ${exp:-} in "$expdir"/qc-export.?*) rm -rf -- "$exp" ;; esac; exp=""; }
+  for m in tasks apt curl js sh py cov spdx changelog; do
+    if [ -n "${QUICK_ONLY:-}" ] && ! grep -qw "$m" <<<"$QUICK_ONLY"; then continue; fi
+    if ! part_needed "$m"; then echo "skipped  lint-$m (nothing it reads changed)"; continue; fi
+    if ! grep -qE "(^|[ |])$m([ |)]|\$)" tools/lint/lint.sh; then echo "skipped  lint-$m (not in this tree)"; continue; fi
+    case $m in
+      js|sh|py|cov|spdx)
+        if [ -z "$exp" ] && [ -z "$expfail" ]; then
+          mkdir -p "$expdir" && exp=$(mktemp -d "$expdir/qc-export.XXXXXX") || exp=""
+          trap rmexp EXIT; trap 'exit 143' TERM; trap 'exit 130' INT
+          if [ -n "$exp" ]; then git archive HEAD | tar -x -C "$exp"; ps=("${PIPESTATUS[@]}"); else ps=(1 1); fi
+          if [ "${ps[0]}" != 0 ] || [ "${ps[1]}" != 0 ] || [ ! -f "$exp/tools/lint/lint.sh" ]; then
+            expfail="no export of HEAD (git archive ${ps[0]}, tar ${ps[1]})"; rmexp
+          elif [ -d tools/lint/node_modules ]; then ln -s "$PWD/tools/lint/node_modules" "$exp/tools/lint/node_modules"; fi
+        fi
+        if [ -n "$expfail" ]; then echo "NOT RUN  lint-$m: $expfail"; norun=1; continue; fi
+        step "lint-$m" sh -c 'cd "$1" && exec sh tools/lint/lint.sh "$2"' lint "$exp" "$m" ;;
+      *) step "lint-$m" sh tools/lint/lint.sh "$m" ;;
+    esac
+  done
+  rmexp
+  [ -n "$made" ] && rm -rf tools/lint/node_modules
+fi
+[ -f tools/ci/check-dco.sh ] && step dco sh tools/ci/check-dco.sh "$base" HEAD
+changed() { [ -n "$(git diff --name-only "$base...HEAD" -- "$@" | head -n1)" ]; }
+if changed '*.rs' 'Cargo.toml' '*/Cargo.toml' 'Cargo.lock' '*/Cargo.lock' '.github/'; then
+  if [ -f tools/ci/fuzz_replay_paths.py ]; then step fuzz-paths python3 tools/ci/fuzz_replay_paths.py --check
+  else echo "skipped  fuzz-paths (no tools/ci/fuzz_replay_paths.py in this tree)"; fi
+fi
+if [ -f fuzz/Cargo.toml ] && changed 'Cargo.toml' '*/Cargo.toml' 'Cargo.lock' '*/Cargo.lock'; then
+  if cargo metadata --locked --offline --format-version 1 --manifest-path fuzz/Cargo.toml >"$log/fuzz-lock" 2>&1; then echo "ok       fuzz-lock"
+  elif grep -q -- '--locked was passed' "$log/fuzz-lock"; then echo "RED      fuzz-lock: fuzz/Cargo.lock needs updating (cargo metadata --manifest-path fuzz/Cargo.toml)"; red=1
+  else echo "NOT RUN  fuzz-lock: $(grep -vE '^\s*$' "$log/fuzz-lock" | tail -1 | cut -c1-120)"; norun=1; fi
+fi
+if [ -f tools/ci/check-cbom.sh ] && [ -f docs/security/cbom.cdx.json ]; then step cbom sh tools/ci/check-cbom.sh docs/security/cbom.cdx.json; fi
+for t in tools/ci/test_no_test_support.sh tools/ci/test_fuzz_run.sh tools/ci/test_test_binaries.sh tools/ci/test_app_steps.sh tools/perf/test_teams_desktop.sh; do
+  [ -f "$t" ] && touches 'tools/' '*.sh' 'Cargo.toml' '*/Cargo.toml' && step "$(basename "$t" .sh)" bash "$t"
+done
+if [ -f docs/desktop.md ] && [ -f desktop/packaging/debian/control ] && changed docs/desktop.md desktop/packaging/debian/control; then
+  step desktop-md-deps "$here/bin/desktop-md-deps"
+fi
+if compgen -G 'desktop/tests/*.test.mjs' >/dev/null; then
+  if [ -n "${QUICK_FULL:-}" ] || [ -n "$(git diff --name-only "$base...HEAD" -- . ':(exclude)*.rs' ':(exclude)*.cpp' ':(exclude)*.h' ':(exclude)*.c' ':(exclude)backlog/' ':(exclude)changelog.d/' ':(exclude)docs/' ':(exclude)*.md' | head -n1)" ]; then
+    step node node --test --test-concurrency=2 desktop/tests/*.test.mjs
+  else
+    mapfile -t nt < <(grep -lE "\.rs['\"\`]|\.cpp['\"\`]|\.h['\"\`]|\.c['\"\`]|\.md['\"\`]|src/|docs/" desktop/tests/*.test.mjs)
+    [ "${#nt[@]}" -gt 0 ] && step "node(${#nt[@]})" node --test --test-concurrency=2 "${nt[@]}"
+  fi
+fi
+if [ -f tools/lint/text_ids.py ] && touches '*.qml' '*.rs' 'desktop/i18n/' 'tools/lint/'; then step text-ids python3 tools/lint/text_ids.py; fi
+if touches '*.qml' 'desktop/qml/*.js' 'desktop/qml/*.mjs'; then step qml-small "$here/bin/qml-small-lints" "$base"
+else echo "skipped  the small QML lints (no QML changed)"; fi
+if [ -f tools/lint/qmllint.py ] && [ -x /usr/lib/qt6/bin/qmllint ]; then step qml-delta python3 "$here/bin/qml-delta" "$base" .
+else echo "skipped  qml-delta (no tools/lint/qmllint.py or qmllint here): qmllint not judged"; fi
+step cpp "$here/bin/cpp-syntax" "$base" .
+step cpp-format "$here/bin/cpp-format" "$base" .
+step private "$here/private-check.sh" "$base..HEAD" .
+readers=$(
+  git diff --name-only --diff-filter=d "$base...HEAD" -- '*.qml' '*.mjs' ':!*/tests/*' | sed 's|.*/||' | sort -u |
+  while IFS= read -r q; do
+    git grep -lF -e "\"$q\"" -e "/$q\"" HEAD -- '*.rs' ':!*build.rs' | sed "s|^HEAD:||;s|\$| $q|"
+  done | sort | awk '{ if ($1 != f) { if (f) print f ": " l; f = $1; l = $2 } else l = l " " $2 } END { if (f) print f ": " l }'
+)
+if [ -n "$readers" ]; then
+  echo "note     Rust tests read these changed files as text; run harness-tests too (ghbuild.sh or wslbuild.sh):"
+  printf '%s\n' "$readers" | cut -c1-200 | sed 's/^/           /'
+fi
+"$here/bin/ci-lints" . 2>&1 | sed -n 's/^ci-lints: \(CI runs\|NOT COMPARED\)/note     \1/p'
+if [ -n "$(git diff --name-only "$base...HEAD" -- src/calling/ | head -n1)" ]; then
+  echo "note     src/calling/ changed: CI also runs the audio-only tests (cargo test --locked --lib --features audio,"
+  echo "           then calling::webrtc_audio calling::datachannel calling::e2ee calling::srtp); #818 failed there"
+fi
+qmltests=$(
+  git diff --name-only --diff-filter=d "$base...HEAD" -- 'desktop/tests/tst_*.qml' | sed 's|.*/||'
+  git diff --name-only --diff-filter=d "$base...HEAD" -- 'desktop/qml/*.qml' 'desktop/qml/*.js' 'desktop/qml/*.mjs' | sed 's|.*/||' |
+  while IFS= read -r q; do
+    n=${q%.*}
+    git grep -lE -e "Ost\\.$n\\b" -e "[\"/]$q\"" HEAD -- 'desktop/tests/tst_*.qml' | sed 's|.*/||'
+  done
+)
+if [ -n "$qmltests" ]; then
+  echo "note     QML tests touched: run them with \`bin/qml-tests-610\` too before the push (CI has Qt 6.10.2; #954 was red"
+  echo "           on a binding loop 6.11 doesn't show; no ghbuild). All $(printf '%s\n' "$qmltests" | sort -u | grep -c .) files (the whole list since 2026-12-28; it was cut before):"
+  printf '%s\n' "$qmltests" | sort -u | sed 's|^|desktop/tests/|' | tr '\n' ' ' | fold -s -w 150 | sed 's/^/           /'; echo
+fi
+if [ -n "$(git diff --name-only "$base...HEAD" -- Cargo.lock '*/Cargo.lock' desktop/third_party_notices.py desktop/assets/NOTICE.md desktop/THIRD-PARTY-NOTICES.md THIRD-PARTY-NOTICES-teams-cli.md desktop/vendor/fluid-loader/THIRD-PARTY-LICENSES.md | head -n1)" ]; then
+  echo "note     Cargo.lock or the notices changed: run \`python3 desktop/third_party_notices.py --check\` (about 2 min)"
+fi
+appadd=$(git diff --numstat "$base...HEAD" -- 'src/*.rs' 'desktop/src/*.rs' 'vfx/*.rs' | awk '$3 !~ /_tests?\.rs$/ && $3 !~ /\/tests\// {n+=$1} END{print n+0}')
+if [ "$appadd" -gt 300 ]; then
+  echo "note     $appadd added lines of app code (over 300): the merge wants a passed Coverage run at the head;"
+  echo "           start it with the push: gh workflow run coverage.yml --ref $(git rev-parse --abbrev-ref HEAD)"
+fi
+if [ $red = 1 ]; then echo "quick-check: RED ($(git rev-parse --short=9 HEAD)); logs in $log"; exit 1; fi
+if [ $norun = 1 ]; then echo "quick-check: nothing red, but not everything ran ($(git rev-parse --short=9 HEAD)); logs in $log"; exit 2; fi
+[ -n "${QUICK_ONLY:-}" ] || echo "$(git rev-parse --short=9 HEAD), $(date -u '+%m-%d %H:%M') UTC" >"$passed_dir/$key"
+rm -rf -- "$log"; echo "quick-check: all passed ($(git rev-parse --short=9 HEAD))"

@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -u
+base=$1; cd "${2:-.}/desktop" 2>/dev/null || exit 0
+changed=$(git diff --name-only --relative --diff-filter=d "$base...HEAD" -- 'src/*.cpp' 'src/*.h')
+[ -n "$changed" ] || { echo "no C++ changed"; exit 0; }
+mods="Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6Network Qt6QuickControls2 Qt6Multimedia"
+flags=$(command -v g++ >/dev/null && pkg-config --cflags $mods 2>/dev/null) || { echo "g++ or Qt 6's headers: command not found here"; exit 127; }
+if grep -q '\.h$' <<<"$changed"; then files=$(git ls-files 'src/*.cpp'); else files=$changed; fi
+bad=0
+for f in $files; do
+  g++ -std=c++17 -fsyntax-only -fPIC $flags -Isrc "$f" || { echo "FAIL $f"; bad=1; }
+  if grep -q OST_TEST_HARNESS "$f"; then
+    g++ -std=c++17 -fsyntax-only -fPIC -DOST_TEST_HARNESS $flags -Isrc "$f" || { echo "FAIL $f (harness build)"; bad=1; }
+  fi
+done
+exit $bad

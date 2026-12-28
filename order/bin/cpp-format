@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -u
+base=$1; cd "${2:-.}" 2>/dev/null || exit 0
+want=${CPP_FORMAT_MAJOR:-21}
+changed=$(git diff --name-only --diff-filter=d "$base...HEAD" -- 'desktop/src/*.cpp' 'desktop/src/*.h')
+[ -n "$changed" ] || { echo "no C++ changed"; exit 0; }
+cf=${CPP_FORMAT_BIN:-$(dirname "$0")/../venvs/clang-format-$want/bin/clang-format}
+[ -x "$cf" ] || { echo "clang-format $want: command not found here ($cf)"; exit 127; }
+ver=$("$cf" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+[ "${ver%%.*}" = "$want" ] || { echo "clang-format at $cf is $ver, not CI's $want: command not found here"; exit 127; }
+echo "clang-format $ver (CI: 21.1.8)"
+"$cf" --dry-run --Werror $changed

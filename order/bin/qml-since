@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+import os
+import re
+import subprocess
+import sys
+
+rev, script, args = sys.argv[1], sys.argv[2], sys.argv[3:]
+name = os.path.basename(script)[:-3]
+if name == "qml_text_strings":
+    args += ["--base", rev]
+QML = "desktop/qml"
+THEME = f"{QML}/Theme.qml"
+
+
+def whole(*files):
+    os.execv(sys.executable, [sys.executable, script, *args, *files])
+
+
+def git(*a):
+    r = subprocess.run(["git", *a], capture_output=True, check=False)
+    return r.stdout.decode(errors="replace") if r.returncode == 0 else None
+
+
+def text(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def run(files):
+    if not files:
+        print(f"{name}: nothing it reads changed")
+        sys.exit(0)
+    whole(*files)
+
+
+diff = git("diff", "--name-only", "--no-renames", "-z", rev, "--", QML, "desktop/tests", os.path.dirname(script))
+changed = None if diff is None else [p for p in diff.split("\0") if p]
+if changed is None or script in changed or "tools/qml/theme-untyped.txt" in changed:
+    whole()
+
+if name == "qml_accumulator":
+    mine = [p for p in changed if os.path.exists(p) and p.endswith((".qml", ".js", ".mjs") if p.startswith(QML + "/") else ".qml")]
+    run([THEME, *(p for p in mine if p != THEME)] if mine and os.path.exists(THEME) else mine)
+
+elif name == "harness_modes":
+    if any(p.startswith(f"{QML}/Harness") for p in changed):
+        whole()
+    run([])
+
+elif name == "type_theme":
+    sys.path.insert(0, os.path.dirname(script))
+    typed = getattr(__import__(name), "is_typed", None)
+    if typed is None:
+        whole()
+    top = [p for p in changed if p.endswith(".qml") and os.path.dirname(p) == QML]
+    moved = [os.path.basename(p)[:-4] for p in top
+             if typed(git("show", f"{rev}:{p}") or "") != (typed(text(p)) if os.path.exists(p) else None)]
+    users = re.compile(rf"\b(?:{'|'.join(moved)})\b") if moved else None
+    run([p for p in sorted(f"{QML}/{f}" for f in os.listdir(QML) if f.endswith(".qml"))
+         if p != THEME and (p in top or users and users.search(text(p)))])
+
+elif name == "qml_text_strings":
+    sys.path.insert(0, os.path.dirname(script))
+    check = __import__(name)
+    plain = getattr(check, "lost", None)
+    if plain is None or not hasattr(check, "main"):
+        whole()
+    names = {os.path.basename(p) for p in changed if p.startswith(QML + "/") and p.endswith((".qml", ".mjs"))}
+
+    def lost(path, src, now, then, *rest):
+        if not any(n in src for n in names):
+            return [], []
+        return plain(path, src, now, lambda n: then(n) if n in names else "", *rest)
+
+    check.lost = lost
+    sys.exit(check.main(args))
+
+else:
+    whole()
