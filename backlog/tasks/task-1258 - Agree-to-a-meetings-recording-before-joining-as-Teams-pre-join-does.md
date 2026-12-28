@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-27T03:09:00Z'
-updated_date: '2026-12-28T10:32:00Z'
+updated_date: '2026-12-28T10:40:00Z'
 labels:
   - calling
   - feature
@@ -73,4 +73,8 @@ Built so far (2026-12-28), not yet looked at live:
 - Lobby: the same question for the waiting call, answered at once; its mic switch follows what was last asked there.
 - Tests: the join's body, the answer's life, the wiring, the pre-join's window with keys and clicks (tst_prejoin_recording_consent.qml) and the lobby's switch (lobby_mic_switch.test.mjs).
 Open: the look at Teams' pre-join and OST's side by side on a meeting that needs agreement (criteria 1 and 3).
+
+Two cases decided:
+- Agreement was needed at Join now, and the recording ends before the meeting shows ours: the mic and camera stay off after the 10 seconds, though nobody needs the agreement any more. In doubt they stay off; the next press opens them without a question.
+- A Yes in the pre-join, then the recording ends and a new one starts before Join now: OST doesn't ask again and sends that Yes with the join, as Teams' code reads (26334: the answer stays with the pre-join's call). Read, not measured: it is on the list for the live look.
 <!-- SECTION:NOTES:END -->
