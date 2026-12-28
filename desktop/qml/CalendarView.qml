@@ -800,7 +800,7 @@ Item {
         }
         else if (op === "outlookEvent") { if (!error && form && form.event && r.id === form.event.id) form.outlookInfo = r }
         else if (personalLayer.visible && personalPage && (op === "personalMeetingOptions" || op === "setPersonalMeetingOptions")) personalPage.actionDone(op, r, error)
-        else if (["findTimes", "attachFile", "deleteAttachment", "attachmentFile", "eventOptions", "setEventOptions", "eventFacilitator",
+        else if (["findTimes", "attachFile", "deleteAttachment", "attachmentFile", "eventOptions", "setEventOptions", "eventFacilitator", "makeMeeting",
                   "personalMeetingOptions", "setPersonalMeetingOptions",
                   "uploadShare", "shareLink", "graphics", "graphicsThemes", "graphicsFile", "emailReminders", "newCategory",
                   "driveFolders", "createFolder", "editorOptions", "setEditorOptions"].indexOf(op) >= 0) {
@@ -3700,6 +3700,7 @@ Item {
     function closeForm() {
         formLayer.visible = false; layerOpen = false
         keepHostedEdits = false
+        if (form) form.dropMoreOptions()
         if (formHost) { closingHosted = true; hostedFormClosed(); closingHosted = false }
     }
     onEventsChanged: {

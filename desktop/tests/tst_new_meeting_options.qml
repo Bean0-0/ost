@@ -113,6 +113,32 @@ Item {
             compare(a.form.subject, "Plan")
         }
 
+        // Every row the two lists show is one of Teams' values, each once,
+        // and is what the meeting gets (TASK-1094).
+        function test_every_row_of_the_lists_is_a_value_teams_has_data() {
+            return [
+                { tag: "lobby", list: "lobbyBypassDropdown", option: "AutoAdmittedUsers",
+                  values: ["OrganizerOnly", "InvitedUsers", "EveryoneInCompanyExcludingGuests", "EveryoneInCompany", "EveryoneInSameAndFederatedCompany", "Everyone"] },
+                { tag: "recording", list: "recordAutoDropdown", option: "AutoRecordAndTranscribeMode",
+                  values: ["AutoRecordingAndTranscription", "AutoTranscriptionOnly", "AutoRecordingOnly", "Off"] }
+            ]
+        }
+        function test_every_row_of_the_lists_is_a_value_teams_has(data) {
+            newForm()
+            const rows = drop(data.list).options.map(o => o[0])
+            compare(rows[0], "Organization default")
+            const sent = []
+            for (let i = 1; i < rows.length; i++) {
+                const form = newForm()
+                drop(data.list).chosen(rows[i])
+                compare(drop(data.list).value, rows[i], "shown as picked")
+                const o = scheduled(form).options
+                compare(Object.keys(o), [data.option])
+                sent.push(o[data.option])
+            }
+            compare(sent, data.values)
+        }
+
         // Both lists open at "Organization default", which claims no value
         // and sends nothing; every real value is a pick and is sent, "Off"
         // too; going back to the default takes the pick away.
@@ -187,9 +213,8 @@ Item {
         // shown in it, in a meeting's form and in a virtual appointment's,
         // changes what Save sends to the schedule with each value it offers;
         // one that wouldn't is hidden (a virtual appointment's Who can present
-        // and Meeting chat, which nothing sets yet; Teams' More options link,
-        // which would open options that don't exist before the meeting is
-        // made). The pane is walked, not listed, so a control added to it
+        // and Meeting chat, which nothing sets yet). More options makes the
+        // meeting and opens its options. The pane is walked, not listed, so a control added to it
         // later is checked too; one the test can't drive (no value list) fails
         // here until the test learns it.
         function paneControls(form) {
@@ -238,6 +263,14 @@ Item {
                 for (let i = 0; i < shown.length; i++) {
                     const c = shown[i]
                     const name = c.item.accessible || c.item.objectName || String(c.item)
+                    if (name === "moreOptionsLink") {
+                        // (tst_new_meeting_more_options.qml goes on from here.)
+                        openKind(kind)
+                        actions.clear()
+                        drop("moreOptionsLink").clicked()
+                        compare(actions.signalArguments.map(a => a[0]), ["makeMeeting"], kind)
+                        continue
+                    }
                     verify(c.drop, kind + ": a control the test can't drive, shown in the pane: " + name)
                     for (const [value] of c.item.options) {
                         if (value === c.item.value) continue
