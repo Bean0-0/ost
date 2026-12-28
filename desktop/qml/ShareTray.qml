@@ -36,6 +36,8 @@ Popup {
     /// The window's theme, typed: read it as tray.th.<token> (TASK-0666).
     readonly property Theme th: theme
     property bool includeSound: false
+    readonly property bool hasPortal: Qt.platform.os === "linux"
+    readonly property string screenLabel: Qt.platform.os === "windows" ? qsTr("All displays") : qsTr("Screen %1").arg(1)
     property bool cameraOn: false
     /// A camera can be used here (one is connected and video is allowed).
     /// Without one Teams' tray (26304, testpc1 with no camera, 2026-12-12)
@@ -137,13 +139,13 @@ Popup {
             }
             Text {
                 id: soundLabel
-                visible: tray.drill === ""
+                visible: tray.hasPortal && tray.drill === ""
                 x: 198.7; y: 29.7; height: 36; verticalAlignment: Text.AlignVCenter
                 text: qsTr("Include sound")
                 font.family: tray.th.font; font.pixelSize: 12; color: tray.th.text
             }
             SettingsParts.Toggle {
-                visible: tray.drill === ""
+                visible: soundLabel.visible
                 x: 293.3; y: 37.7
                 stateLabel: false
                 on: tray.includeSound
@@ -220,12 +222,13 @@ Popup {
                 }
                 Text {
                     x: 191.7; y: 100.3 - tray.presenterGap; height: 20; verticalAlignment: Text.AlignVCenter
+                    visible: tray.hasPortal
                     text: qsTr("Window")
                     font.family: tray.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: tray.th.text
                 }
                 Tile {
                     x: 18.7; y: 124.3 - tray.presenterGap
-                    accessibleName: qsTr("Screen %1").arg(1)
+                    accessibleName: tray.screenLabel
                     off: tray.screensOff; offTip: tray.screensOffTip
                     onPicked: tray.share("screen")
                     Rectangle {
@@ -235,13 +238,14 @@ Popup {
                         Text {
                             anchors.centerIn: parent
                             textFormat: Text.PlainText
-                            text: qsTr("Screen %1").arg(1)
+                            text: tray.screenLabel
                             font.family: tray.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: tray.th.textStrong
                         }
                     }
                 }
                 Tile {
                     x: 186.7; y: 124.3 - tray.presenterGap
+                    visible: tray.hasPortal
                     accessibleName: qsTr("Opens list of active windows")
                     off: tray.windowsOff; offTip: tray.screensOffTip
                     onPicked: tray.share("window")

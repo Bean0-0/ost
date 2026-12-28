@@ -65,6 +65,8 @@ Window {
     property var meeting: null      // null: Just cast
     property var content: null
     property bool includeSound: false
+    readonly property bool hasPortal: Qt.platform.os === "linux"
+    readonly property string screenLabel: Qt.platform.os === "windows" ? qsTr("All displays") : qsTr("Screen %1").arg(1)
     /// Recent PowerPoint files (Office's MRU, as the share tray lists them).
     property var pptFiles: []
     readonly property var steps: meetings.length > 0 ? ["rooms", "meetings", "content"] : ["rooms", "content"]
@@ -316,12 +318,14 @@ Window {
                     // the computer's sound plays in the room, not here).
                     Text {
                         anchors.right: soundSwitch.left; anchors.rightMargin: 13
+                        visible: soundSwitch.visible
                         anchors.verticalCenter: soundSwitch.verticalCenter
                         text: qsTr("Include sound")
                         font.family: win.th.font; font.pixelSize: 12; color: "#FFFFFF"
                     }
                     Rectangle {
                         id: soundSwitch
+                        visible: win.hasPortal
                         x: parent.width - 27 - width; y: 37
                         width: 40; height: 20; radius: 10
                         color: win.includeSound ? "#7F85F5" : "transparent"
@@ -352,8 +356,8 @@ Window {
                         Row {
                             spacing: 24
                             Repeater {
-                                model: [{ kind: "screen", title: qsTr("Screen"), name: qsTr("Screen %1").arg(1) },
-                                        { kind: "window", title: qsTr("Window"), name: qsTr("Opens list of active windows") }]
+                                model: [{ kind: "screen", title: qsTr("Screen"), name: win.screenLabel },
+                                        { kind: "window", title: qsTr("Window"), name: qsTr("Opens list of active windows") }].slice(0, win.hasPortal ? 2 : 1)
                                 Column {
                                     id: tileCol
                                     required property var modelData
@@ -378,7 +382,7 @@ Window {
                                                 visible: tileCol.modelData.kind === "screen"
                                                 anchors.centerIn: parent
                                                 textFormat: Text.PlainText
-                                                text: qsTr("Screen %1").arg(1)
+                                                text: win.screenLabel
                                                 font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "#D6D6D6"
                                             }
                                             Image {

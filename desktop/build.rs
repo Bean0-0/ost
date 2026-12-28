@@ -963,6 +963,14 @@ fn main() {
     let builder = unsafe {
         builder.cc_builder(|cc| {
             if let Some(dir) = std::env::var_os("FFMPEG_INCLUDE_DIR") {
+                // Finder doesn't set up Homebrew library search paths.
+                if cfg!(target_os = "macos")
+                    && let Some(prefix) = std::path::Path::new(&dir).parent()
+                    && prefix.is_absolute()
+                {
+                    let path = format!("{:?}", prefix.join("lib"));
+                    cc.define("OST_FFMPEG_LIBDIR", Some(path.as_str()));
+                }
                 cc.include(dir);
             }
             for p in &ffmpeg_includes {
@@ -971,6 +979,7 @@ fn main() {
         })
     };
     println!("cargo::rerun-if-env-changed=OST_NO_QMLCACHE");
+    println!("cargo::rerun-if-env-changed=FFMPEG_INCLUDE_DIR");
     builder.build();
     // Every .mjs module was compiled into the binary (TASK-0767): with
     // qmlcachegen's unit missing, Qt would compile that module from source

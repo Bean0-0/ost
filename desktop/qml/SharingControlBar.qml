@@ -242,6 +242,7 @@ Window {
             Divider { th: bar.th }
             BarItem {
                 id: giveButton
+                visible: Qt.platform.os === "linux"
                 th: bar.th
                 icon: "scb-give-control"
                 label: bar.someoneControls ? qsTr("Take back") : qsTr("Give control")
@@ -266,6 +267,7 @@ Window {
             BarItem {
                 th: bar.th
                 icon: "scb-share-sound"
+                visible: Qt.platform.os === "linux"
                 label: qsTr("Share sound")
                 toggle: true
                 checked: bar.call ? bar.call.shareIncludeSound : false

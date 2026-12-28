@@ -35,7 +35,12 @@ Item {
         // The call ends (hung up, declined, failed).
         function end() { callState = "ended"; callSharing = false; callState = "" }
     }
-    Ost.CallAndShare { id: share; calls: calls }
+    Ost.CallAndShare {
+        id: share
+        calls: calls
+        // With no desktop portal the UI asks for a source before sharing.
+        onChooseSource: calls.shared = calls.shared.concat([calls.callChat])
+    }
 
     TestCase {
         name: "CallAndShare"
@@ -47,6 +52,7 @@ Item {
             compare(calls.shared, [])
             calls.callState = "connected"
             compare(calls.shared, ["19:me_t1@unq.gbl.spaces"])
+            if (Qt.platform.os !== "linux") verify(!calls.callSharing)
             verify(!share.armed)
         }
         function test_a_refused_start_shares_in_no_later_call() {

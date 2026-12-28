@@ -257,6 +257,10 @@ Window {
     // <you>", then the share once you're in).
     property bool presentAfterJoin: false
     function presentApp(name) {
+        if (Qt.platform.os !== "linux") {
+            window.showToast({ text: qsTr("Sharing a single window is unavailable on this platform."), duration: 8000 })
+            return
+        }
         const inCall = callBackend.callState === "connected"
         presentDialog.inCall = inCall
         presentDialog.title = inCall ? qsTr("Share %1").arg(name) : qsTr("Start a meeting and share %1").arg(name)
@@ -4596,7 +4600,14 @@ Window {
     // A chat's Share screen (Ctrl+Shift+E): call the chat, and share once
     // that call connects (Teams' share picker); a refused call shares in
     // no later one (TASK-0955).
-    CallAndShare { id: callAndShareOnce; calls: callBackend }
+    CallAndShare {
+        id: callAndShareOnce
+        calls: callBackend
+        onChooseSource: Qt.callLater(() => {
+            if (callBackend.callState === "connected" && callBackend.callCanShare && !callBackend.callSharing)
+                window.needCallWindow().openShareTray()
+        })
+    }
     function callAndShare() { callAndShareOnce.start() }
     // (`attendance`: on the meeting chat's Attendance report, a recap
     // window's Attendance.)

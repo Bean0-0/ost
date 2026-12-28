@@ -27,7 +27,11 @@ namespace {
 #ifdef _WIN32
 #define OST_FF_SONAME(name, major) #name "-" OST_FF_STR(major) ".dll"
 #elif defined(__APPLE__)
+#ifdef OST_FFMPEG_LIBDIR
+#define OST_FF_SONAME(name, major) OST_FFMPEG_LIBDIR "/lib" #name "." OST_FF_STR(major) ".dylib"
+#else
 #define OST_FF_SONAME(name, major) "lib" #name "." OST_FF_STR(major) ".dylib"
+#endif
 #else
 #define OST_FF_SONAME(name, major) "lib" #name ".so." OST_FF_STR(major)
 #endif

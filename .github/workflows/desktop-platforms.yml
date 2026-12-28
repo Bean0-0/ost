@@ -5,16 +5,15 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: native-qt-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   desktop:
+    concurrency:
+      group: native-qt-${{ github.ref }}-${{ matrix.os }}
+      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-2025, ubuntu-26.04]
+        os: [macos-latest, macos-26-intel, windows-2025, ubuntu-26.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     env:
@@ -73,3 +72,10 @@ jobs:
       - if: runner.os != 'macOS'
         run: cargo build --locked -p ost-desktop
       - run: ./target/debug/ost-desktop --version
+      - name: Test the call share picker without a Teams account
+        if: runner.os != 'Linux'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: qmltestrunner -input desktop/tests/tst_call_and_share.qml -o -,txt
+      - if: runner.os != 'Linux'
+        run: cargo test --locked -p teams-cli --test portable_media --features audio,screencast

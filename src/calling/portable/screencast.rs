@@ -24,7 +24,7 @@ pub struct ScreenCapture {
 }
 impl ScreenCapture {
     pub async fn start() -> Result<(Self, mpsc::Receiver<YuvFrame>)> {
-        Self::start_kind(Source::Screen).await
+        Self::start_kind(Source::Any).await
     }
     pub async fn start_kind(kind: Source) -> Result<(Self, mpsc::Receiver<YuvFrame>)> {
         anyhow::ensure!(

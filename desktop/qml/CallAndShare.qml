@@ -16,6 +16,7 @@ QtObject {
     id: root
     // callBackend: callState, startCall(), callCanShare, callSharing, toggleShare()
     required property var calls
+    signal chooseSource()
     // The call `start` placed shares when it connects.
     property bool armed: false
 
@@ -35,7 +36,10 @@ QtObject {
             const s = root.calls.callState
             if (s === "connected") {
                 root.armed = false
-                if (root.calls.callCanShare && !root.calls.callSharing) root.calls.toggleShare()
+                if (root.calls.callCanShare && !root.calls.callSharing) {
+                    if (Qt.platform.os === "linux") root.calls.toggleShare()
+                    else root.chooseSource()
+                }
             } else if (s === "ended" || s === "") root.armed = false
         }
     }

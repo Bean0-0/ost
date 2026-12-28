@@ -21,6 +21,7 @@ fn processes_native_call_frames() {
 
 #[tokio::test]
 async fn window_and_unspecified_shares_never_capture_the_desktop() {
+    assert!(ScreenCapture::start().await.is_err());
     assert!(ScreenCapture::start_kind(Source::Window).await.is_err());
     assert!(ScreenCapture::start_kind(Source::Any).await.is_err());
     assert!(!remote_input::available().await);
