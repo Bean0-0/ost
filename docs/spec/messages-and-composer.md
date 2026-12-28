@@ -382,7 +382,8 @@ where `{{otherTargets}}` = "# other" / "# others" and n = targets − 1.
   - An announcement's `properties.cards` is
     `[{appId:"announcement-card", cardClientId:"announcement-card-<32 hex>",
     contentType:"application/vnd.microsoft.teams.messaging-announcementBanner",
-    content:{colorTheme:"0".."11"}}]`.
+    content:{colorTheme:"0".."11"}}]`. It goes after the post's other cards
+    (a Loop component's, an app's), which stay (26334's code, 2026-12-28).
   - A picture banner adds `content.imageData {origImage{src},
     croppedImage{src, imageWidth, imageHeight, imageAltText},
     isTeamsIllustration, colorTheme}`.
