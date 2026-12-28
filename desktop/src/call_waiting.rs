@@ -2307,6 +2307,99 @@ mod tests {
         assert!(slot.early_consent.is_empty());
     }
 
+    // TASK-1200: a camera or share the window hears of only after the
+    // recording began asking (the call has stopped it by then) is told to
+    // the call as stopped and shown off; and what a call starts with is
+    // shown as the call has it, in the order of its changes (Codex on
+    // #1139). (Read in the source: the window is a QObject of a running Qt
+    // application.)
+    #[test]
+    fn a_start_the_window_hears_of_too_late_is_shown_off() {
+        let calling = include_str!("backend_calling.rs");
+        let body = |start: &str| {
+            let from = &calling[calling.find(start).unwrap_or_else(|| panic!("no {start}"))..];
+            &from[..from.find("\n    }\n").unwrap()]
+        };
+        let in_order = |text: &str, steps: &[&str]| {
+            let mut from = 0;
+            for step in steps {
+                let at = text[from..].find(step);
+                from += at.unwrap_or_else(|| panic!("missing, or too early: {step}")) + step.len();
+            }
+        };
+        in_order(
+            body("    pub(super) fn show_call_camera("),
+            &[
+                "calling::set_call_camera_on(on);",
+                "if on && calling::call_recording_consent_required() {",
+                "self.as_mut().toggle_camera();",
+                "calling::set_call_camera_on(false);",
+                "return;",
+            ],
+        );
+        in_order(
+            body("    pub(super) fn show_call_sharing("),
+            &[
+                "calling::set_call_sharing(on);",
+                "if on && calling::call_recording_consent_required() {",
+                "self.as_mut().toggle_share();",
+                "calling::set_call_sharing(false);",
+            ],
+        );
+        // Every share start is shown through it.
+        for shown in [
+            "calling::set_call_sharing(true)",
+            "calling::set_call_sharing(s)",
+        ] {
+            assert!(!calling.contains(shown), "a share shown unchecked: {shown}");
+        }
+        // The answered call: its camera read again under the lock, after
+        // everything it waited for.
+        in_order(
+            body("    pub(super) fn answer_rung("),
+            &[
+                "slot.active = Some(active);",
+                "let slot = call_slot().lock().await;",
+                ".map_or(camera, |c| c.camera_on());",
+                "this.as_mut().show_answered_camera(camera, camera_now);",
+                "drop(slot);",
+            ],
+        );
+        in_order(
+            body("    pub(super) fn show_answered_camera("),
+            &[
+                "self.as_mut().show_call_camera(started);",
+                "if started && !now && calling::call_camera_on() {",
+                "self.as_mut().toggle_camera();",
+                "calling::set_call_camera_on(false);",
+            ],
+        );
+        // The placed call: shown before the slot is let go.
+        in_order(
+            body("    pub(super) fn place_and_show("),
+            &[
+                "adopt_early_consent_placed(&mut slot, &mut call);",
+                "let camera = camera && call.camera_on();",
+                "slot.outgoing = Some(call);",
+                "tell_stored_consent(&qt, &slot);",
+                "this.as_mut().show_call_camera(camera);",
+                "drop(slot);",
+            ],
+        );
+        // A join shows what was read before its call was stored: the consent
+        // it has now is told after that, whether or not a change was kept.
+        let replay = &calling[calling.find("async fn replay_early_rosters(").unwrap()..];
+        in_order(
+            &replay[..replay.find("\n}\n").unwrap()],
+            &[
+                "consent_update(&mut slot, &v)",
+                "\n        }\n",
+                "if tag.is_some() {",
+                "tell_stored_consent(&qt, &slot);",
+            ],
+        );
+    }
+
     // TASK-1200: an answer to the recording question goes to the call it was
     // given in and to no other (Codex on #1139). The placed call A ends
     // while its Yes is out, and the answered call B is in the slot by then:
@@ -2644,7 +2737,49 @@ mod tests {
         );
         let undo = &backend[backend.find("async fn undo_unconsented(").unwrap()..];
         assert!(
-            undo[..undo.find("\n}\n").unwrap()].contains("if !consent_needed_on(slot, queue) {")
+            undo[..undo.find("\n}\n").unwrap()]
+                .contains("stop_unconsented(slot, queue, camera, share)")
+        );
+    }
+
+    // TASK-1200: a camera or share that started while its meeting was being
+    // told is shown as running only if it still does. The consent's change
+    // stops it; agreed to before the meeting's answer came, nothing asks any
+    // more, and the window would show what doesn't run (Codex on #1139).
+    #[test]
+    fn a_start_stopped_while_the_meeting_is_told_isnt_shown_running() {
+        use super::super::{Started, stop_unconsented};
+        let _server = teams_cli::test_support::MockServer::start();
+        let mut slot = CallSlot::default();
+        // (The test's call has no media: nothing of ours runs in it.)
+        let call = teams_cli::calling::outgoing::test_call::call();
+        let queue = call.queue().clone();
+        slot.outgoing = Some(call);
+        assert_eq!(
+            stop_unconsented(&mut slot, &queue, false, false),
+            Started::Runs
+        );
+        for (camera, share) in [(true, false), (false, true)] {
+            assert_eq!(
+                stop_unconsented(&mut slot, &queue, camera, share),
+                Started::Stopped,
+                "camera {camera}, share {share}: shown though it doesn't run"
+            );
+        }
+        let placed = slot.outgoing.as_mut().unwrap();
+        placed.apply_recording_consent(&recording_asks());
+        for (camera, share) in [(true, false), (false, true)] {
+            assert_eq!(
+                stop_unconsented(&mut slot, &queue, camera, share),
+                Started::Asks,
+                "camera {camera}, share {share}"
+            );
+        }
+        // Its call is gone: what comes after is for the call shown then.
+        slot.outgoing = None;
+        assert_eq!(
+            stop_unconsented(&mut slot, &queue, true, false),
+            Started::Runs
         );
     }
 
