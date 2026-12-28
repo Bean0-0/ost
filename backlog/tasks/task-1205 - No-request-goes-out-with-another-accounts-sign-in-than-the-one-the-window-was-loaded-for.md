@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-26T08:34:00Z'
-updated_date: '2026-12-27T18:08:00Z'
+updated_date: '2026-12-28T13:30:00Z'
 labels:
   - security
   - accounts
@@ -61,4 +61,6 @@ Paths that read the stored sign-in without TeamsClient::new() (main da5220d81), 
 | desktop/src/backend_app_host.rs (~520, ~1037, ~1984) | app host | to check |
 | src/api/calendar.rs (~357), event_form.rs (~1150, ~1276) | tenant and anchor | to check (likely a flag only) |
 | src/api/presence.rs (~221, ~672), ecs.rs (~270) | personal or not, licenses | to check (likely a flag only) |
+
+Built so far (#1278): plan step 1, criteria #1, #2 and #4 with their tests. The account of the window is kept once per process (src/auth/pin.rs). A client, a minted token, a token from the broker and a refresh each refuse a stored sign-in that is surely another account's, before any request, and OST restarts for the new account as a load that finds one does, with no message of its own. The command line tool keeps none. Still to do: step 2, the places that read the stored sign-in themselves (#3, the rest of #5).
 <!-- SECTION:NOTES:END -->
