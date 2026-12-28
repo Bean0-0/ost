@@ -1,15 +1,15 @@
 ---
 id: TASK-1399
 title: Run OST on Windows, macOS and Linux
-status: In Progress
+status: Done
 assignee:
   - '@codex'
 created_date: '2026-12-28T17:07:47Z'
-updated_date: '2026-12-28T17:30:06Z'
+updated_date: '2026-12-28T18:53:03Z'
 field_updated_at:
-  status: '2026-12-28T17:07:57.292Z'
+  status: '2026-12-28T18:53:03.531Z'
   assignee: '2026-12-28T17:07:57.292Z'
-  content: '2026-12-28T17:30:06.835Z'
+  content: '2026-12-28T18:52:38.055Z'
 labels: []
 dependencies: []
 workflow_history:
@@ -20,6 +20,11 @@ workflow_history:
     status: In Progress
   - at: '2026-12-28T17:30:06Z'
     checked: {ac: [2, 3]}
+  - at: '2026-12-28T18:52:38Z'
+    checked: {ac: [1]}
+  - at: '2026-12-28T18:53:03Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -30,7 +35,7 @@ Bring OST to all three desktop platforms while retaining the existing Linux clie
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A standalone checkout builds a usable OST client on all three platforms
+- [x] #1 A standalone checkout builds a usable OST client on all three platforms
 - [x] #2 Platform build checks and instructions cover Windows, macOS and Linux
 - [x] #3 The existing Qt desktop and calling UI are used on every target
 <!-- AC:END -->
@@ -44,5 +49,11 @@ Port the existing Qt desktop, including its calling UI, on Windows and macOS. Pr
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Retained the original desktop and call controls. Windows x64 built and loaded Microsoft sign-in, Chat, Calendar and Calls from the deployed folder. The local Qt WebEngine check and two camera selection tests passed. Linux CI built and ran --version. macOS native verification is pending.
+Built the existing Qt desktop and calling UI from a standalone checkout on Windows x64, macOS arm64 and Ubuntu. Windows deployment and the native M1 app both passed WebEngine and signed-out launch checks. On the M1, OST.app was ad hoc signed and passed 12 device-free checks. Intel macOS also built the bundle and ran the share picker checks. Verified synthetic audio, camera enumeration, explicit sharing and the Windows FFmpeg frame pipeline. See docs/platforms.md for limitations. No account sign-in, real device capture or live call was attempted.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Ported OST desktop and its call UI to Windows and macOS, retained the Linux backend, and added native packaging, CI and build instructions. Windows and Apple Silicon startup checks passed. Live calls and hardware remain unverified.
+<!-- SECTION:FINAL_SUMMARY:END -->
