@@ -8496,6 +8496,7 @@ call.mute_flag().as_ref(),
         set_prejoin_answers(Some(teams_cli::calling::join_checks::JoinAnswers {
             captcha,
             consent,
+            recording: None,
         }));
     }
 
