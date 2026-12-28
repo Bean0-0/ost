@@ -2559,17 +2559,24 @@ fn main() {
     if !load_failed && _qml_status != 0 {
         EXIT_OVERRIDE.store(_qml_status, std::sync::atomic::Ordering::SeqCst);
     }
-    // A harness run that changed the device's config fails (TASK-1047); one
-    // restarting keeps its folder, and what it found, for the next process.
+    // A harness run that changed the device's config fails (TASK-1047). Asked
+    // at each end below once the engine and the application are gone: QML's
+    // Settings write what they still hold as they go (TASK-1090). A run that
+    // restarts keeps its folder, and what it found, for the next process.
     #[cfg(feature = "test-harness")]
-    if let Some(iso) = config_isolation
-        && iso.finish(backend::restart_requested())
-    {
-        EXIT_OVERRIDE.store(
-            harness_config::CHANGED_STATUS,
-            std::sync::atomic::Ordering::SeqCst,
-        );
-    }
+    let mut config_isolation = config_isolation;
+    #[cfg(feature = "test-harness")]
+    let mut check_config = |restarting: bool| {
+        if config_isolation
+            .take()
+            .is_some_and(|iso| iso.finish(restarting))
+        {
+            EXIT_OVERRIDE.store(
+                harness_config::CHANGED_STATUS,
+                std::sync::atomic::Ordering::SeqCst,
+            );
+        }
+    };
     // The launcher's "Up next" meetings that are over by now come out
     // (TASK-0995).
     launcher_badge::up_next_at_quit();
@@ -2591,6 +2598,8 @@ fn main() {
     if check_web {
         drop(engine);
         drop(app);
+        #[cfg(feature = "test-harness")]
+        check_config(false);
         let _ = std::io::Write::flush(&mut std::io::stdout());
         // SAFETY: as exit_without_static_teardown, with the check's status.
         unsafe { libc::_exit(exit_status(_qml_status)) };
@@ -2600,6 +2609,7 @@ fn main() {
         let status = net_guard_test::finish(run, _qml_status);
         drop(engine);
         drop(app);
+        check_config(false);
         let _ = std::io::Write::flush(&mut std::io::stdout());
         write_coverage_profile();
         // SAFETY: as exit_without_static_teardown, with the run's status.
@@ -2609,6 +2619,7 @@ fn main() {
     if glue_test || a11y_press_test.is_some() {
         drop(engine);
         drop(app);
+        check_config(false);
         let _ = std::io::Write::flush(&mut std::io::stdout());
         write_coverage_profile();
         // SAFETY: as exit_without_static_teardown, with the QML's status.
@@ -2619,6 +2630,7 @@ fn main() {
         let status = video_item_test::finish(run);
         drop(engine);
         drop(app);
+        check_config(false);
         let _ = std::io::Write::flush(&mut std::io::stdout());
         write_coverage_profile();
         // SAFETY: as exit_without_static_teardown, with the run's status.
@@ -2639,6 +2651,8 @@ fn main() {
         && let Ok(exe) = std::env::current_exe().map(|e| backend::installed_path(&e))
     {
         use std::os::unix::process::CommandExt;
+        #[cfg(feature = "test-harness")]
+        check_config(true);
         if single {
             release_instance_socket();
         }
@@ -2680,6 +2694,8 @@ fn main() {
     if single {
         release_instance_socket();
     }
+    #[cfg(feature = "test-harness")]
+    check_config(false);
     exit_without_static_teardown();
 }
 
