@@ -6436,6 +6436,10 @@ fn tell_prejoin_consent(
         let asks = prejoin_consent::note(page.id(), needed);
         tracing::info!(needed, asks, "pre-join: recording consent");
         calling::set_prejoin_recording_asks(asks);
+        if asks {
+            // The question links the organization's privacy statement.
+            CALL.queue(|this| this.ensure_call_privacy_url());
+        }
     });
 }
 

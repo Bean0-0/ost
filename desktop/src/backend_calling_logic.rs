@@ -185,8 +185,8 @@ pub(crate) enum LobbyMic {
     /// click in the window does, with its checks.
     Set(bool),
     /// An unmute recording consent holds back (TASK-1157): the call stays
-    /// muted and the switch goes back off. The consent is asked in the
-    /// call's window, which the lobby doesn't have.
+    /// muted and the switch goes back off. The lobby's screen asks for the
+    /// consent before it gets here (TASK-1258).
     Held,
 }
 

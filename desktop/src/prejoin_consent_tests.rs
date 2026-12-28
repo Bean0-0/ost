@@ -401,6 +401,67 @@ fn whatever_the_person_does_meanwhile_ends_the_wait() {
     );
 }
 
+/// The lobby's screen asks for the call that waits there, and only while it
+/// needs our agreement: the answer is that call's, as one in the meeting.
+/// Its mic switch shows what was last asked, whichever way; a press that
+/// only asks for the agreement isn't that. Off there ends the wait for the
+/// mic alone.
+#[test]
+fn the_lobby_asks_for_its_own_call() {
+    let calling = include_str!("backend_calling.rs");
+    in_order(
+        body(calling, "    pub fn lobby_asks_recording(", "\n    }\n"),
+        &[
+            "calling::call_state().to_string() == \"lobby\"",
+            "&& calling::call_recording_consent_required()",
+            "&& self.is_lobby_join(join_url);",
+            "if asks {",
+            "WindowCall::shown(self.rust())",
+            ".consent_question = Some(question);",
+        ],
+    );
+    let shown = body(calling, "    pub fn lobby_mic_on(", "\n    }\n");
+    assert!(shown.contains("let (_, asked) = lobby_join();"), "{shown}");
+    assert!(shown.contains("|| calling::agreed_mic_waits()"), "{shown}");
+    in_order(
+        body(calling, "    pub fn toggle_mute(", "\n    }\n"),
+        &[
+            "== \"lobby\"",
+            "&& (muted || !calling::call_recording_consent_required())",
+            "set_lobby_mic_asked(muted);",
+            "self.mute_to(muted);",
+        ],
+    );
+    in_order(
+        body(calling, "    pub fn lobby_mic(", "\n    }\n"),
+        &[
+            "if step != calling_logic::LobbyMic::NotThisCall {",
+            "if muted {",
+            "self.as_mut().agreed_mic_over();",
+            "} else {",
+            "self.as_mut().end_agreed_join();",
+        ],
+    );
+    in_order(
+        body(calling, "    fn agreed_join_step(", "\n    }\n"),
+        &[
+            "== \"lobby\"",
+            "set_lobby_mic_asked(false);",
+            "self.as_mut().end_agreed_join();",
+            "self.as_mut().toggle_mute();",
+        ],
+    );
+    // Both waits are told together, the whole one first: the mic's end
+    // doesn't read as the question's.
+    in_order(
+        body(calling, "    fn wait_as_agreed(", "\n    }\n"),
+        &[
+            "calling::set_agreed_waits(",
+            "calling::set_agreed_mic_waits(",
+        ],
+    );
+}
+
 /// The pre-join is told by its call as it comes up and at each change of it,
 /// an update that comes late too; a page starts with nothing asked and
 /// nothing answered, and a closed one keeps nothing.
