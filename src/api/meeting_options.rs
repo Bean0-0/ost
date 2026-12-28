@@ -276,13 +276,7 @@ pub async fn set_on(
         .await?;
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
-    if !status.is_success() {
-        return Err(Refused::new(status, &text).into());
-    }
-    let v: Value = serde_json::from_str(&text).context("Meeting options")?;
-    if v["success"] != json!(true) {
-        bail!("Meeting options weren't saved");
-    }
+    let v = saved_reply(status, &text)?;
     // The reply lists the options; the invitees and strings only when it
     // has them.
     let mut saved = MeetingOptions::from_reply(&v);
@@ -374,13 +368,7 @@ pub async fn personal_set_on(
         .await?;
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
-    if !status.is_success() {
-        return Err(Refused::new(status, &text).into());
-    }
-    let v: Value = serde_json::from_str(&text).context("Meeting options")?;
-    if v["success"] != json!(true) {
-        bail!("Meeting options weren't saved");
-    }
+    let v = saved_reply(status, &text)?;
     let mut saved = MeetingOptions::from_reply(&v);
     if !saved.translations.is_object() {
         saved.translations = before.translations;
@@ -475,6 +463,58 @@ impl std::fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
+/// A save's answer with the options as they are now. The service refuses
+/// single options with a 417 that lists them all, each with whether it was
+/// saved (Teams 26334 calls it a partial change); with none saved, or any
+/// other failure, the save was refused as a whole.
+fn saved_reply(status: reqwest::StatusCode, text: &str) -> Result<Value> {
+    if status == reqwest::StatusCode::EXPECTATION_FAILED
+        && let Ok(v) = serde_json::from_str::<Value>(text)
+        && v["options"]
+            .as_array()
+            .is_some_and(|all| all.iter().any(|o| o["success"] == json!(true)))
+    {
+        return Ok(v);
+    }
+    if !status.is_success() {
+        return Err(Refused::new(status, text).into());
+    }
+    let v: Value = serde_json::from_str(text).context("Meeting options")?;
+    if v["success"] != json!(true) {
+        bail!("Meeting options weren't saved");
+    }
+    Ok(v)
+}
+
+/// Whether option `o` has the value `want`: a people picker's by who is in
+/// it, a slider's as a number, a list of flags ("DisableAudio, DisableVideo")
+/// by the flags in it, whatever the order.
+fn has_value(o: &Value, want: &Value) -> bool {
+    let people = |v: &Value| -> std::collections::BTreeSet<String> {
+        v.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| p["mri"].as_str().map(str::to_lowercase))
+            .collect()
+    };
+    let number = |v: &Value| {
+        v.as_f64()
+            .or_else(|| v.as_str().and_then(|s| s.parse::<f64>().ok()))
+    };
+    let flags = |v: &Value| -> Option<std::collections::BTreeSet<String>> {
+        v.as_str()
+            .map(|s| s.split(',').map(|f| f.trim().to_string()).collect())
+    };
+    let now = &o["currentValue"];
+    match o["type"].as_str() {
+        Some("PeopleSelection" | "PresenterSelection") => {
+            people(&o["selectedPeople"]) == people(want)
+        }
+        Some("Range") => number(now).is_some() && number(now) == number(want),
+        _ => now == want || (flags(now).is_some() && flags(now) == flags(want)),
+    }
+}
+
 /// Which of `changes` `options` don't confirm: an option counts as set
 /// only when it's listed with the value asked for and not refused
 /// (`success: false`).
@@ -485,7 +525,7 @@ pub fn unconfirmed(changes: &[(&str, Value)], options: &[Value]) -> Vec<String> 
             !options.iter().any(|o| {
                 o["name"].as_str() == Some(*name)
                     && o.get("success") != Some(&json!(false))
-                    && &o["currentValue"] == want
+                    && has_value(o, want)
             })
         })
         .map(|(name, _)| name.to_string())
@@ -547,6 +587,17 @@ pub async fn set_confirmed(
         get(client, tenant, organizer, thread, message)
     })
     .await;
+    Ok((saved, not))
+}
+
+/// [`set_confirmed`] for a personal meeting.
+pub async fn personal_set_confirmed(
+    client: &TeamsClient,
+    meeting_id: &str,
+    changes: &[(&str, Value)],
+) -> Result<(MeetingOptions, Vec<String>)> {
+    let saved = personal_set(client, meeting_id, changes).await?;
+    let (not, _) = confirmed_by(changes, &saved.options, || personal_get(client, meeting_id)).await;
     Ok((saved, not))
 }
 

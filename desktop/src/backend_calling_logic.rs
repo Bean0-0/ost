@@ -287,6 +287,32 @@ pub(crate) fn options_answer(still: bool, apply: bool, failed: bool) -> OptionsA
     }
 }
 
+/// The call's Meeting options JSON after an Apply's answer (TASK-1132): the
+/// meeting's values the service answered (`next`), or, when the Apply failed
+/// as a whole, the values shown until now (`shown`), which the Controls menu
+/// and the dialog go on with. With it the names the Apply `sent`, those the
+/// service didn't confirm, the `error` ("" for none) and a number of its own:
+/// two answers alike are still two for the dialog that waits for its own.
+pub(crate) fn applied_answer(
+    shown: &str,
+    next: Option<serde_json::Value>,
+    sent: &[String],
+    unconfirmed: &[String],
+    error: &str,
+) -> String {
+    let before: serde_json::Value = serde_json::from_str(shown).unwrap_or_default();
+    let number = before["answer"].as_u64().unwrap_or(0) + 1;
+    let mut v = next.unwrap_or(before);
+    if !v.is_object() {
+        v = serde_json::json!({ "options": [] });
+    }
+    v["applied"] = serde_json::json!(sent);
+    v["unconfirmed"] = serde_json::json!(unconfirmed);
+    v["error"] = error.into();
+    v["answer"] = number.into();
+    v.to_string()
+}
+
 /// A new call's roster: none of an earlier call's (TASK-1125). A meeting's
 /// roster outlived the meeting into the next call placed or answered: give
 /// control named the person's data source in the meeting instead of the new
@@ -1061,6 +1087,30 @@ mod tests {
             assert!(in_call(state), "{state}");
             assert!(still_that_meeting(a, Some(a), in_call(state)));
         }
+    }
+
+    /// TASK-1132: an Apply's answer names what was sent and what wasn't
+    /// confirmed; one that failed as a whole leaves the values shown, and two
+    /// alike are still two.
+    #[test]
+    fn an_applys_answer_says_what_was_refused() {
+        let read = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+        let sent = ["AutoAdmittedUsers", "AllowMeetingChat"].map(String::from);
+        let next = serde_json::json!({ "options": [{ "name": "AutoAdmittedUsers", "currentValue": "OrganizerOnly" }], "tenantId": "t" });
+        let one = applied_answer("", Some(next.clone()), &sent, &sent[1..], "");
+        let v = read(&one);
+        assert_eq!(v["options"], next["options"]);
+        assert_eq!(v["tenantId"], "t");
+        assert_eq!(v["applied"], serde_json::json!(sent));
+        assert_eq!(v["unconfirmed"], serde_json::json!(["AllowMeetingChat"]));
+        assert_eq!(v["error"], "");
+        let two = applied_answer(&one, None, &sent, &sent, "403");
+        let v = read(&two);
+        assert_eq!(v["options"], next["options"], "what was shown stays");
+        assert_eq!(v["error"], "403");
+        assert_ne!(two, applied_answer(&two, None, &sent, &sent, "403"));
+        let none = read(&applied_answer("", None, &sent, &sent, "403"));
+        assert_eq!(none["options"], serde_json::json!([]));
     }
 
     /// TASK-1134: a dropped answer tells only of an Apply that failed; a read

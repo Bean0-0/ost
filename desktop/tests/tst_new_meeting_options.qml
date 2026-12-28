@@ -684,10 +684,13 @@ Item {
             actions.clear()
             dialog.tryApply()
             compare(asked("setEventOptions").map(a => [a.joinUrl, Object.keys(a.changes)]), [[dlgLink, ["AutoAdmittedUsers"]]])
-            form.actionDone("setEventOptions", {}, "Meeting options: 500")
+            form.actionDone("setEventOptions", { joinUrl: dlgLink, applied: ["AutoAdmittedUsers"] }, "Meeting options: 500")
             compare(said.text, notSetLine, "a failed Apply: still said")
-            dialog.change("AutoAdmittedUsers", "OrganizerOnly")
+            // (TASK-1132: said, and the change stays for the next Apply.)
+            verify(findChild(view, "optionsSaveFailed").visible)
+            compare(dialog.changes, { AutoAdmittedUsers: "OrganizerOnly" })
             dialog.tryApply()
+            verify(!findChild(view, "optionsSaveFailed").visible)
             form.actionDone("setEventOptions", Object.assign(read("OrganizerOnly"), { applied: ["AutoAdmittedUsers"] }), "")
             verify(!said.visible, "applied: no longer said")
             compare(dialog.value("AutoAdmittedUsers"), "OrganizerOnly")
@@ -703,10 +706,11 @@ Item {
             compare(said.text, notSetLine)
         }
 
-        // Codex on #954: a second Apply sent before the first answers; the
-        // first's answer (the chat) is read with its own names, so the lobby
-        // not set is still said, and stays said when the second (the lobby)
-        // fails.
+        // Codex on #954: a second Apply sent before the first answers (the
+        // dialog closed meanwhile and opened again: it sends one at a time,
+        // TASK-1132); the first's answer (the chat) is read with its own
+        // names, so the lobby not set is still said, and stays said when the
+        // second (the lobby) fails.
         function test_an_apply_answered_after_a_second_one_went_reads_its_own_names() {
             const [form, dialog, said] = openBeingSet()
             view.actionDone("newMeetingOptions", saved(["AutoAdmittedUsers"]), "")
@@ -714,13 +718,19 @@ Item {
             actions.clear()
             dialog.change("AllowMeetingChat", "Disabled")
             dialog.tryApply()
+            closeDialog(dialog)
+            form.optionsWanted = true
+            form.actionDone("eventOptions", read("Everyone"), "")
+            tryCompare(dialog, "visible", true)
             dialog.change("AutoAdmittedUsers", "OrganizerOnly")
             dialog.tryApply()
             compare(asked("setEventOptions").map(a => Object.keys(a.changes)), [["AllowMeetingChat"], ["AutoAdmittedUsers"]])
             form.actionDone("setEventOptions", Object.assign(read("Everyone"), { applied: ["AllowMeetingChat"] }), "")
             compare(said.text, notSetLine, "the chat's answer took the lobby as applied")
-            form.actionDone("setEventOptions", {}, "Meeting options: 500")
+            verify(dialog.saving, "and ended the lobby's save")
+            form.actionDone("setEventOptions", { joinUrl: dlgLink, applied: ["AutoAdmittedUsers"] }, "Meeting options: 500")
             compare(said.text, notSetLine, "the lobby, never set, no longer said")
+            verify(!dialog.saving)
         }
 
         // (An Apply the service answers with success but refuses one option
@@ -739,6 +749,10 @@ Item {
             verify(said.visible, "the refused one still said")
             verify(said.text.indexOf("Allow meeting chat") >= 0, said.text)
             verify(said.text.indexOf("Who can bypass the lobby?") < 0, said.text)
+            // (TASK-1132: the dialog says its Apply didn't go through whole,
+            // and keeps the refused change for another.)
+            verify(findChild(view, "optionsSaveFailed").visible)
+            compare(dialog.changes, { AllowMeetingChat: "Disabled" })
         }
 
         // Try again started, then Options opened: being set again, and said so.
@@ -807,11 +821,11 @@ Item {
             tryCompare(dialog, "visible", true)
             dialog.change("AllowMeetingChat", "Disabled")
             dialog.tryApply()
-            form.actionDone("setEventOptions", read("OrganizerOnly", [], otherLink), "")
+            form.actionDone("setEventOptions", Object.assign(read("OrganizerOnly", [], otherLink), { applied: ["AllowMeetingChat"] }), "")
             compare(said.text, "Still being set: Who can bypass the lobby?", "B's own, kept")
             dialog.change("AutoAdmittedUsers", "Everyone")
             dialog.tryApply()
-            form.actionDone("setEventOptions", read("Everyone", [], otherLink), "")
+            form.actionDone("setEventOptions", Object.assign(read("Everyone", [], otherLink), { applied: ["AutoAdmittedUsers"] }), "")
             closeDialog(dialog)
             form.event = Object.assign({}, form.event, { join_url: dlgLink })
             form.optionsWanted = true

@@ -1464,6 +1464,78 @@ async fn an_apply_names_the_option_the_service_refused() {
     assert_eq!(saved.options.len(), 2);
 }
 
+// TASK-1132: the service refuses one option with a 417 that lists what it
+// saved. That's an answer with the options as they are now, not a save that
+// failed; with none saved, it is one.
+#[tokio::test]
+async fn a_partly_refused_save_is_an_answer() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let lobby = |v: &str| json!({"name": "AutoAdmittedUsers", "type": "List", "currentValue": v});
+    let chat = json!({"name": "AllowMeetingChat", "type": "List", "currentValue": "Enabled"});
+    server.json(
+        "GET",
+        &options_url(),
+        200,
+        json!({"options": [lobby("Everyone"), chat]}),
+    );
+    let answer = |lobby_saved: bool| {
+        let mut options = [
+            lobby(if lobby_saved {
+                "OrganizerOnly"
+            } else {
+                "Everyone"
+            }),
+            chat.clone(),
+        ];
+        options[0]["success"] = lobby_saved.into();
+        options[1]["success"] = false.into();
+        json!({ "success": false, "options": options })
+    };
+    let changes = [
+        ("AutoAdmittedUsers", json!("OrganizerOnly")),
+        ("AllowMeetingChat", json!("Disabled")),
+    ];
+    server.json("POST", &options_url(), 417, answer(true));
+    let (saved, not) = set_confirmed(&client, TENANT, ME_OID, THREAD, "0", &changes)
+        .await
+        .unwrap();
+    assert_eq!(not, ["AllowMeetingChat"]);
+    assert_eq!(saved.options[0]["currentValue"], "OrganizerOnly");
+    assert_eq!(saved.options[1]["currentValue"], "Enabled");
+    server.json("POST", &options_url(), 417, answer(false));
+    let e = set_confirmed(&client, TENANT, ME_OID, THREAD, "0", &changes)
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("417"), "{e:#}");
+}
+
+// TASK-1132: the values an answer confirms, written another way than they
+// were sent: people by who they are, a slider's number, flags in any order.
+#[test]
+fn an_answer_confirms_a_value_however_it_is_written() {
+    let person = |id: &str| json!({"mri": format!("8:orgid:{id}"), "upn": "p@example.com", "objectId": id, "displayName": "P"});
+    let options = [
+        json!({"name": "CoOrganizers", "type": "PeopleSelection", "selectedPeople": [person("B"), person("a")]}),
+        json!({"name": "WatermarkForScreenSharingOpacity", "type": "Range", "currentValue": "30"}),
+        json!({"name": "AttendeeRestrictions", "type": "List", "currentValue": "DisableVideo, DisableAudio"}),
+    ];
+    let sent = |id: &str| json!({"mri": format!("8:orgid:{id}")});
+    let changes = [
+        ("CoOrganizers", json!([sent("a"), sent("b")])),
+        ("WatermarkForScreenSharingOpacity", json!(30)),
+        ("AttendeeRestrictions", json!("DisableAudio,DisableVideo")),
+    ];
+    assert!(unconfirmed(&changes, &options).is_empty());
+    let changes = [
+        ("CoOrganizers", json!([sent("a")])),
+        ("WatermarkForScreenSharingOpacity", json!(40)),
+        ("AttendeeRestrictions", json!("DisableAudio")),
+    ];
+    assert_eq!(unconfirmed(&changes, &options).len(), 3);
+}
+
 // TASK-1091 (third review of #954): an Apply next to a new meeting's picks
 // kept for a later start. The first reads gave 404, so the picks were kept
 // with nothing seen; then the person applied another value in the

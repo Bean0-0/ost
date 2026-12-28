@@ -6720,9 +6720,12 @@ Item {
         // answer nobody asked for.)
         // (More options says so: the meeting isn't made, or the pane's picks
         // aren't set on it and stay picks.)
-        else if ((op === "eventOptions" || op === "setEventOptions" && madeLink) && error) {
+        // (The dialog's own Apply says so in the dialog, its changes kept:
+        // TASK-1132.)
+        else if ((op === "eventOptions" || op === "setEventOptions") && error) {
+            if (op === "setEventOptions") meetingOptions.answered(r.applied || [], [], true)
             if (optionsWanted && madeLink) moreOptionsFailed()
-            optionsWanted = false
+            if (op === "eventOptions" || madeLink) optionsWanted = false
         }
         else if (op === "makeMeeting") {
             if (r.draft !== personalDraft) return
@@ -6751,6 +6754,7 @@ Item {
             // (Open: any answer for its meeting shows the values as they are
             // now. The dialog's unsaved changes stay: they're shown over these.)
             else if (op === "setEventOptions" || meetingOptions.visible) { meetingOptions.options = byName; meetingOptions.people = r }
+            if (op === "setEventOptions") meetingOptions.answered(r.applied || [], r.unconfirmed || [], false)
         }
         else if ((op === "personalMeetingOptions" || op === "setPersonalMeetingOptions") && r.draft !== undefined && r.draft !== personalDraft) return
         else if ((op === "personalMeetingOptions" || op === "setPersonalMeetingOptions") && !error) {
@@ -6762,7 +6766,9 @@ Item {
             meetingOptions.options = byName
             meetingOptions.people = { translations: r.translations || {} }
             if (optionsWanted) { optionsWanted = false; meetingOptions.open() }
+            if (op === "setPersonalMeetingOptions") meetingOptions.answered(r.applied || [], r.unconfirmed || [], false)
         }
+        else if (op === "setPersonalMeetingOptions") meetingOptions.answered(r.applied || [], [], true)
         else if (op === "personalMeetingOptions" && error) { optionsWanted = false; personalOptionsPending = false }
         else if (op === "eventFacilitator" && !error) facilitatorOn = !!r.facilitator
         else if ((op === "uploadShare" || op === "shareLink") && !error && r.url) insertFileLink(r.url, r.name || "", r.icon || "")

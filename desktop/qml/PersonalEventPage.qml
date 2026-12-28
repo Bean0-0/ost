@@ -671,18 +671,26 @@ Item {
         // (Another event's meeting, a page opened before this one: its
         // answer or failure changes nothing here, TASK-1091.)
         if (((r.meeting && r.meeting.links && r.meeting.links.join) || "") !== (root.joinUrl || "")) return
-        if (error) { optionsWanted = false; return }
+        // (An Apply that failed says so in the dialog, its changes kept:
+        // TASK-1132.)
+        if (error) {
+            if (op === "setPersonalMeetingOptions") optionsDialog.answered(r.applied || [], [], true)
+            else optionsWanted = false
+            return
+        }
         const byName = {}
         for (const o of r.options || []) byName[o.name] = o
         optionsDialog.options = byName
         optionsDialog.people = { translations: r.translations || {} }
         if (optionsWanted) { optionsWanted = false; optionsDialog.open() }
+        if (op === "setPersonalMeetingOptions") optionsDialog.answered(r.applied || [], r.unconfirmed || [], false)
     }
     MeetingOptionsDialog {
         id: optionsDialog
         onApply: changes => root.calendarCall("setPersonalMeetingOptions", { meeting: { links: { join: root.joinUrl } }, changes: changes })
         onUpgrade: root.upgradeRequested()
     }
+    function optionsDialogForTest() { return optionsDialog }
     function shareDialogForTest() { return shareDialog }
     ShareMeetingInviteDialog {
         id: shareDialog

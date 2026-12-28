@@ -7264,7 +7264,15 @@ Window {
         id: optionsDialog
         options: win.controlsOptions
         people: win.controlsPeople
+        // (What the service refuses goes back to the meeting's value, as in
+        // Teams' panel in the call; the dialog says so, TASK-1132.)
+        keepRefused: false
         onApply: changes => win.applyMeetingOptions(changes)
+    }
+    onControlsPeopleChanged: {
+        if (controlsPeople.answer) optionsDialog.answered(controlsPeople.applied, controlsPeople.unconfirmed, !!controlsPeople.error)
+        // (The call left the meeting: what was changed there isn't the next one's.)
+        else if (!controlsPeople.options) optionsDialog.forget()
     }
     // Full screen in every call (Teams' FullScreenButton, F11).
     Shortcut { sequence: "F11"; enabled: win.inCall || win.live; onActivated: win.toggleFullScreen() }

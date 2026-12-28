@@ -2657,6 +2657,10 @@ pub(crate) fn set_call_end_reason(v: QString) {
 pub(crate) fn set_call_answered_by(v: QString) {
     CALL.with(|o| o.set_call_answered_by(v));
 }
+pub(crate) fn call_controls_json() -> QString {
+    CALL.with(|o| o.call_controls_json().clone())
+        .unwrap_or_default()
+}
 pub(crate) fn set_call_controls_json(v: QString) {
     CALL.with(|o| o.set_call_controls_json(v));
 }

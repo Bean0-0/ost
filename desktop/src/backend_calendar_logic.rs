@@ -73,11 +73,12 @@ pub(crate) async fn update_channel_meeting(
 /// it, so the page that asked tells its own failure from another
 /// meeting's (TASK-1091): a meeting's options by its join link, a personal
 /// meeting's by the form's draft and the meeting, a new one's making by the
-/// form's draft. Other actions: "".
+/// form's draft; an Apply's with the names it sent, as its success has them
+/// (TASK-1132). Other actions: "".
 pub(crate) fn failed_answer(op: &str, args: &Value) -> String {
-    match op {
+    let mut v = match op {
         "eventOptions" | "setEventOptions" | "eventFacilitator" => {
-            json!({ "joinUrl": args["joinUrl"].as_str().unwrap_or_default() }).to_string()
+            json!({ "joinUrl": args["joinUrl"].as_str().unwrap_or_default() })
         }
         "personalMeetingOptions" | "setPersonalMeetingOptions" => {
             let meeting = args
@@ -85,11 +86,16 @@ pub(crate) fn failed_answer(op: &str, args: &Value) -> String {
                 .filter(|m| m.is_object())
                 .cloned()
                 .unwrap_or(Value::Null);
-            json!({ "draft": args["draft"], "meeting": meeting }).to_string()
+            json!({ "draft": args["draft"], "meeting": meeting })
         }
-        "makeMeeting" => json!({ "draft": args["draft"] }).to_string(),
-        _ => String::new(),
+        "makeMeeting" => json!({ "draft": args["draft"] }),
+        _ => return String::new(),
+    };
+    if op == "setEventOptions" || op == "setPersonalMeetingOptions" {
+        let sent = args["changes"].as_object();
+        v["applied"] = sent.into_iter().flat_map(|m| m.keys().cloned()).collect();
     }
+    v.to_string()
 }
 
 /// The status line's text while a calendar action runs; "" for an action
@@ -1417,19 +1423,34 @@ mod tests {
     #[test]
     fn a_failed_options_answer_names_its_meeting() {
         let link = "https://teams.microsoft.com/l/meetup-join/19%3ameeting_A%40thread.v2/0";
-        for op in ["eventOptions", "setEventOptions", "eventFacilitator"] {
+        for op in ["eventOptions", "eventFacilitator"] {
             let v: Value =
                 serde_json::from_str(&failed_answer(op, &json!({ "joinUrl": link, "on": true })))
                     .unwrap();
             assert_eq!(v, json!({ "joinUrl": link }), "{op}");
         }
+        // (An Apply's names what it sent too, so the dialog knows its own:
+        // TASK-1132.)
+        let changes = json!({ "AllowMeetingChat": "Disabled" });
+        let v: Value = serde_json::from_str(&failed_answer(
+            "setEventOptions",
+            &json!({ "joinUrl": link, "changes": changes }),
+        ))
+        .unwrap();
+        assert_eq!(
+            v,
+            json!({ "joinUrl": link, "applied": ["AllowMeetingChat"] })
+        );
         let meeting = json!({ "links": { "join": "https://teams.live.com/meet/1" } });
         let v: Value = serde_json::from_str(&failed_answer(
             "setPersonalMeetingOptions",
-            &json!({ "meeting": meeting, "draft": 3, "changes": {} }),
+            &json!({ "meeting": meeting, "draft": 3, "changes": changes }),
         ))
         .unwrap();
-        assert_eq!(v, json!({ "draft": 3, "meeting": meeting }));
+        assert_eq!(
+            v,
+            json!({ "draft": 3, "meeting": meeting, "applied": ["AllowMeetingChat"] })
+        );
         // (A new personal meeting not made yet: its draft alone.)
         let v: Value = serde_json::from_str(&failed_answer(
             "personalMeetingOptions",

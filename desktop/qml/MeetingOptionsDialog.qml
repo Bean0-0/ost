@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Shapes
 import QtQuick.Window
 import com.ost.desktop
 import "focus_within.mjs" as FocusWithin
@@ -24,7 +25,10 @@ import "key_press.mjs" as KeyPress
 //   switch (40 x 20) on the label's row at the right; fields 21.7 apart;
 // - Apply (71 x 31.3) at the bottom right, 24 in; disabled until
 //   something changes. Apply saves every option (Teams' POST of all of
-//   them) and the dialog stays open.
+//   them) and the dialog stays open: while the save is on its way every
+//   option and Apply are off and Apply says "Saving ..."; what the service
+//   didn't take is said before Apply (12/16, red, 10 px before it) until
+//   the next change (Teams 26334's dialog, read in its code, TASK-1132).
 // The labels and value names are Teams' (read from the live dialog).
 // By keyboard (TASK-0857.04): Close; the tabs, one stop (the arrows move,
 // Enter or Space goes to the section); then each section's own controls in
@@ -77,7 +81,30 @@ Popup {
     /// meeting's own values not read since).
     property var notSet: []
     property bool notSetPicked: false
+    /// Apply's changes. Whoever saves them says what came of it: answered().
     signal apply(var changes)
+    /// The names an Apply sent whose answer isn't here yet.
+    property var sent: []
+    readonly property bool saving: sent.length > 0
+    /// Something wasn't saved (TASK-1132): said before Apply until the next
+    /// change, as Teams' dialog says it, naming no option.
+    property bool saveFailed: false
+    /// What the service didn't take stays as picked, with Apply on, as in
+    /// Teams' dialog from the calendar. The call window's has it go back to
+    /// the meeting's value, as Teams' panel there does.
+    property bool keepRefused: true
+    /// An Apply's answer: the names it `applied` (another Apply's changes
+    /// nothing here), those of them not confirmed, and whether nothing was
+    /// saved at all (every change stays then).
+    function answered(applied, unconfirmed, failed) {
+        if (!saving || applied.slice().sort().join() !== sent.slice().sort().join()) return
+        const stay = failed ? sent : keepRefused ? unconfirmed : []
+        const c = Object.assign({}, changes)
+        for (const n of sent) if (stay.indexOf(n) < 0) delete c[n]
+        changes = c
+        sent = []
+        saveFailed = failed || unconfirmed.length > 0
+    }
     /// Teams for personal use's Upgrade (the banner and the premium marks).
     signal upgrade()
     /// A personal account's dialog (Teams for personal use, teams.live.com
@@ -90,8 +117,14 @@ Popup {
     /// A link from the dialog's notes and alerts, in the system browser.
     function openLink(url) { Backends.core.openExternal(url) }
     readonly property bool premiumBanner: freePlan && Object.keys(options).some(k => !!options[k].isPremium && !!options[k].isDisabled)
-    onAboutToShow: {
+    /// Nothing changed, nothing on its way.
+    function forget() {
         changes = ({})
+        sent = []
+        saveFailed = false
+    }
+    onAboutToShow: {
+        forget()
         // (Opened again it starts over, at the first section too: the scope
         // would keep the stop left.)
         contentItem.focus = true
@@ -115,6 +148,7 @@ Popup {
             : !!o && o.currentValue === v
         if (same) delete c[n]; else c[n] = v
         changes = c
+        saveFailed = false
         // Turning on an option that locks others sets them as Teams does.
         if (v === true) Object.keys(lockRules).forEach(k => lockRules[k].forEach(r => {
             if (r[0] === n && r[1] !== undefined && options[k] && value(k) !== r[1]) change(k, r[1])
@@ -155,21 +189,25 @@ Popup {
     readonly property bool planningNote: (value("CoOrganizers") || []).length > 0
         || ["SpecifiedPeople", "OrganizerOnly"].indexOf(value("PresenterOption")) >= 0
     // Apply checks the pickers first, as Teams does: an empty required
-    // one is shown instead of saving.
+    // one is shown instead of saving, with the same sentence. The changes
+    // stay until the answer: Close still asks about them.
     function tryApply() {
+        if (saving) return
         for (let i = 0; i < sections.length; i++) {
             const empty = sections[i].fields.find(f => f.kind === "people" && shown(f) && invalid(f.name))
             if (!empty) continue
             scrollTo(i)
             if (hcFill2.activeFocus) pickerOf(empty.name)?.focusField()
+            saveFailed = true
             return
         }
         const out = {}
         Object.keys(changes).forEach(k => {
             out[k] = isPeople(options[k]) ? changes[k].map(p => ({ mri: p.mri, upn: p.upn, objectId: p.objectId, tenantId: p.tenantId })) : changes[k]
         })
+        saveFailed = false
+        sent = Object.keys(out)
         apply(out)
-        changes = ({})
     }
     // (An open list of a dropdown or a people picker keeps its Escape:
     // Keys.onShortcutOverride there.)
@@ -501,8 +539,9 @@ Popup {
                             objectName: "row_" + modelData.name
                             visible: root.shown(modelData)
                             readonly property var opt: root.options[modelData.name] || ({})
-                            // Locked by the admin (isLocked) or unavailable (isDisabled).
-                            readonly property bool locked: !!opt.isDisabled || !!opt.isLocked || root.lockedBy(modelData.name) !== ""
+                            // Locked by the admin (isLocked) or unavailable (isDisabled);
+                            // and all of them while a save is on its way.
+                            readonly property bool locked: root.saving || !!opt.isDisabled || !!opt.isLocked || root.lockedBy(modelData.name) !== ""
                             readonly property bool isSwitch: ["switch", "audio", "video"].indexOf(modelData.kind) >= 0
                             width: sec.width
                             height: fieldCol.implicitHeight + 21.7
@@ -873,19 +912,62 @@ Popup {
 
     FocusFollow { view: flick }
 
+    // What wasn't saved, at Apply's left.
+    Text {
+        id: failedLine
+        objectName: "optionsSaveFailed"
+        visible: root.saveFailed
+        anchors.right: hcFill2.left; anchors.rightMargin: 10; anchors.verticalCenter: hcFill2.verticalCenter
+        textFormat: Text.PlainText
+        text: qsTr("Something went wrong. Try again.")
+        font.family: root.th.font; font.pixelSize: 12
+        lineHeight: 16; lineHeightMode: Text.FixedHeight
+        color: root.th.pick("#C50F1F", "#DC626D", "#1AEBFF")
+        onVisibleChanged: if (visible) Accessible.announce(text)
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: text
+    }
+
     // Apply.
     KeyStop {
         id: hcFill2
-        th: root.th; label: qsTr("Apply"); enabledState: root.dirty
+        objectName: "applyOptions"
+        readonly property bool usable: root.dirty && !root.saving
+        th: root.th; label: root.saving ? savingLabel.text : qsTr("Apply"); enabledState: usable
         onClicked: root.tryApply()
         x: root.width - 24 - width; y: 497.4
-        width: 71; height: 31.3; radius: 4
-        color: !root.dirty ? root.th.bgDisabled : hovered ? root.th.brandHover : root.th.brandFill
+        width: root.saving ? savingRow.implicitWidth + 24 : 71; height: 31.3; radius: 4
+        color: !usable ? root.th.bgDisabled : hovered ? root.th.brandHover : root.th.brandFill
         Text {
+            visible: !root.saving
             anchors.centerIn: parent
             text: qsTr("Apply")
             font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: root.th.onFill(hcFill2, root.dirty ? root.th.textOnBrand : root.th.disabled)
+            color: root.th.onFill(hcFill2, hcFill2.usable ? root.th.textOnBrand : root.th.disabled)
+        }
+        Row {
+            id: savingRow
+            visible: root.saving
+            anchors.centerIn: parent
+            spacing: 8
+            // Fluent's tiny spinner (20).
+            Item {
+                width: 20; height: 20
+                Shape {
+                    anchors.fill: parent
+                    preferredRendererType: Shape.CurveRenderer
+                    ShapePath { strokeWidth: 2; strokeColor: root.th.onFill(hcFill2, root.th.disabled); fillColor: "transparent"; capStyle: ShapePath.RoundCap
+                        PathAngleArc { centerX: 10; centerY: 10; radiusX: 9; radiusY: 9; startAngle: -90; sweepAngle: 100 } }
+                    RotationAnimator on rotation { from: 0; to: 360; duration: 1500; loops: Animation.Infinite; running: savingRow.visible }
+                }
+            }
+            Text {
+                id: savingLabel
+                anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("Saving ...")
+                font.family: root.th.font; font.pixelSize: 14
+                color: root.th.onFill(hcFill2, root.th.disabled)
+            }
         }
     }
 

@@ -16322,6 +16322,7 @@ async fn load_controls(
                 &link.message_id,
             )
             .await
+            .map(|o| (o, Vec::new()))
         } else {
             let c: Vec<(&str, serde_json::Value)> = changes
                 .iter()
@@ -16330,19 +16331,14 @@ async fn load_controls(
             // (Held while it reads and posts, as every save of a meeting's
             // options is, and a new meeting's picks kept for a later start
             // end where it wrote: TASK-1091.)
-            let save = async {
-                let o = api::meeting_options::set(
-                    &client,
-                    &tenant,
-                    &organizer,
-                    &link.thread_id,
-                    &link.message_id,
-                    &c,
-                )
-                .await?;
-                let refused = api::meeting_options::unconfirmed(&c, &o.options);
-                Ok((o, refused))
-            };
+            let save = api::meeting_options::set_confirmed(
+                &client,
+                &tenant,
+                &organizer,
+                &link.thread_id,
+                &link.message_id,
+                &c,
+            );
             api::meeting_options::applying(
                 calendar::pending_options_file().as_deref(),
                 &api::meeting_options::meeting_key(&link),
@@ -16350,24 +16346,27 @@ async fn load_controls(
                 save,
             )
             .await
-            .map(|(o, _)| o)
         }
     }
     .await;
     let (apply, failed) = (!changes.is_empty(), result.is_err());
-    let json = match result {
-        Ok(o) => {
+    let sent: Vec<String> = changes.iter().map(|(n, _)| n.clone()).collect();
+    // (The meeting's values, the names an Apply sent that weren't confirmed,
+    // and why nothing came: a read's failure shows no options, an Apply's
+    // leaves what's shown, TASK-1132.)
+    let (next, unconfirmed, error) = match result {
+        Ok((o, unconfirmed)) => {
             tracing::info!(count = o.options.len(), invitees = o.invitees.len(), changed = ?changes.iter().map(|c| &c.0).collect::<Vec<_>>(), "meeting options");
             let (people, organizer_person) = picker_people(&o, &tenant, &organizer).await;
-            json!({
+            let next = json!({
                 "options": o.options, "invitees": o.invitees, "people": people,
                 "organizer": organizer_person, "tenantId": tenant, "translations": o.translations,
-            })
-            .to_string()
+            });
+            (Some(next), unconfirmed, String::new())
         }
         Err(e) => {
             tracing::warn!("meeting options: {}", short_error(&e));
-            json!({ "options": [], "error": short_error(&e) }).to_string()
+            (None, sent.clone(), short_error(&e))
         }
     };
     // Shown only while the call is still in the meeting it was asked for
@@ -16383,6 +16382,13 @@ async fn load_controls(
         let still = calling_logic::still_that_meeting(&asked, now.as_deref(), in_call);
         match calling_logic::options_answer(still, apply, failed) {
             calling_logic::OptionsAnswer::Show => {
+                let json = if apply {
+                    let shown = calling::call_controls_json().to_string();
+                    calling_logic::applied_answer(&shown, next, &sent, &unconfirmed, &error)
+                } else {
+                    next.unwrap_or_else(|| json!({ "options": [], "error": error }))
+                        .to_string()
+                };
                 calling::set_call_controls_json(QString::from(json.as_str()))
             }
             calling_logic::OptionsAnswer::Drop => tracing::info!(

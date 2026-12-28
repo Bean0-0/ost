@@ -799,24 +799,23 @@ impl qobject::CalendarBackend {
                         let link = meeting.pointer("/links/join").and_then(|j| j.as_str()).unwrap_or_default();
                         let id = api::meeting_options::personal_meeting_id(link)
                             .ok_or_else(|| anyhow::anyhow!("Not a personal meeting"))?;
-                        let o = if op == "setPersonalMeetingOptions" {
+                        // (An Apply's answer names what it sent and what of it
+                        // wasn't confirmed, as a work meeting's does: TASK-1132.)
+                        let (o, applied, unconfirmed) = if op == "setPersonalMeetingOptions" {
                             let changes: Vec<(String, serde_json::Value)> = args["changes"].as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
                             let c: Vec<(&str, serde_json::Value)> = changes.iter().map(|(n, v)| (n.as_str(), v.clone())).collect();
                             // (Held as every save of a meeting's options is, and
                             // a new meeting's kept picks brought in line with
                             // it: TASK-1091.)
                             let key = api::meeting_options::link_key(link);
-                            let save = async {
-                                let o = api::meeting_options::personal_set(&client, &id, &c).await?;
-                                let refused = api::meeting_options::unconfirmed(&c, &o.options);
-                                Ok((o, refused))
-                            };
-                            api::meeting_options::applying(pending_options_file().as_deref(), &key, &c, save).await?.0
+                            let save = api::meeting_options::personal_set_confirmed(&client, &id, &c);
+                            let (o, unconfirmed) = api::meeting_options::applying(pending_options_file().as_deref(), &key, &c, save).await?;
+                            (o, changes.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>(), unconfirmed)
                         } else {
-                            api::meeting_options::personal_get(&client, &id).await?
+                            (api::meeting_options::personal_get(&client, &id).await?, Vec::new(), Vec::new())
                         };
                         // (`draft`: the form's, so a later draft ignores this answer.)
-                        Ok(json!({ "meeting": meeting, "options": o.options, "translations": o.translations, "draft": args["draft"] }))
+                        Ok(json!({ "meeting": meeting, "options": o.options, "translations": o.translations, "draft": args["draft"], "applied": applied, "unconfirmed": unconfirmed }))
                     }
                     // A work account's new meeting form ▸ More options: the
                     // meeting, made before its Save as Teams' form does; the
