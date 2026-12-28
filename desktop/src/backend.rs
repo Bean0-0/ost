@@ -1997,9 +1997,9 @@ struct CallSlot {
     /// by <name>" (raced on testpc2 2026-12-12: Teams desktop's accept
     /// lost to OST's, and OST's answer got a 412 when Teams' won).
     answering: Option<String>,
-    /// That loss's end came: the answer's failure (its 412) is the loss's,
-    /// not an error to show.
-    answer_lost: bool,
+    /// That loss's end came (the call's id): the answer's failure (its 412)
+    /// is the loss's, not an error to show.
+    answer_lost: Option<String>,
     outgoing: Option<OutgoingCall>,
     /// The meeting we're moving out of (to a breakout room or back): its
     /// media is off, and it is left once the next meeting answers.
@@ -15381,8 +15381,9 @@ const ANSWER_LOST_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// After our answer failed: whether another device took the call first
 /// (its end came, or comes within ANSWER_LOST_WAIT when the answer was
-/// refused as taken). Either way the answer is no longer out.
-async fn answer_lost(refused_as_taken: bool) -> bool {
+/// refused as taken). Either way the answer is no longer out. (Only this
+/// call's, `call_id`: once it was left, another may be being answered.)
+async fn answer_lost(call_id: &str, refused_as_taken: bool) -> bool {
     let wait = if refused_as_taken {
         ANSWER_LOST_WAIT
     } else {
@@ -15392,11 +15393,11 @@ async fn answer_lost(refused_as_taken: bool) -> bool {
     loop {
         {
             let mut slot = call_slot().lock().await;
-            if std::mem::take(&mut slot.answer_lost) {
+            if slot.answer_lost.take_if(|lost| lost == call_id).is_some() {
                 return true;
             }
             if std::time::Instant::now() >= until {
-                slot.answering = None;
+                slot.answering.take_if(|out| out == call_id);
                 return false;
             }
         }
@@ -17005,14 +17006,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             && let Some(name) = elsewhere()
         {
             let lost = slot.answering.take();
-            if let Some(id) = lost {
-                slot.leave_rung_id(&id);
+            if let Some(id) = &lost {
+                slot.leave_rung_id(id);
             }
-            slot.answer_lost = true;
-            drop(slot);
+            slot.answer_lost = lost;
             tracing::info!("our answer lost to another device's");
             show_answered_elsewhere(qt, name);
-            let _ = qt.queue(|mut this| this.as_mut().end_call_ui());
+            call_waiting::end_window(qt, &slot);
             return;
         }
         if slot.ends_unanswered_call(end.ended_id.as_deref(), end.tagged) {
@@ -17078,19 +17078,19 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 return;
             }
         }
-        drop(slot);
         let shown = call_end_logic::end_shown(was_ringing, was_active, &end, answered_elsewhere);
-        if shown.missed {
-            teams_cli::calling::hid_telephony::push_notification(
-                teams_cli::calling::hid_telephony::AspEvent::MissedCall,
-            );
-        }
         if let Some(name) = shown.answered_elsewhere {
             show_answered_elsewhere(qt, name);
         }
         if shown.end_window {
             tracing::info!(was_ringing, was_active, "call ended by the other side");
-            let _ = qt.queue(|mut this| this.as_mut().end_call_ui());
+            call_waiting::end_window(qt, &slot);
+        }
+        drop(slot);
+        if shown.missed {
+            teams_cli::calling::hid_telephony::push_notification(
+                teams_cli::calling::hid_telephony::AspEvent::MissedCall,
+            );
         }
         return;
     }
