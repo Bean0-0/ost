@@ -28,6 +28,8 @@ pub struct Missed {
     pub edit: bool,
     /// The channels it didn't reach.
     pub channels: Vec<String>,
+    /// Those of them the edit took the post out of.
+    pub taken_out: Vec<String>,
     /// Asking again may help.
     pub can_retry: bool,
     /// Asked again just now: nothing is said until the answer.
@@ -146,12 +148,13 @@ fn missed_in(answer: &serde_json::Value) -> Option<(Vec<String>, bool)> {
 
 /// The service's `answer` about the cross-post `id`, whose own copy is
 /// `post` in `channel`: what it missed is kept, or, when it reached all of
-/// its channels, what was said of it before is over.
+/// its channels, what was said of it before is over. `edit`: it was an edit,
+/// for these channels.
 pub(super) fn answered(
     account: u64,
     id: &str,
     (channel, post): (&str, &str),
-    edit: bool,
+    edit: Option<&[String]>,
     answer: &serde_json::Value,
 ) {
     let mut s = lock();
@@ -164,13 +167,16 @@ pub(super) fn answered(
             "a post for several channels didn't reach {} of them",
             channels.len()
         );
+        let mut taken_out = channels.clone();
+        taken_out.retain(|c| edit.is_some_and(|to| !to.contains(c)));
         s.missed.insert(
             id.to_string(),
             Missed {
                 channel: channel.to_string(),
                 post: post.to_string(),
-                edit,
+                edit: edit.is_some(),
                 channels,
+                taken_out,
                 can_retry,
                 retrying: false,
             },
@@ -183,8 +189,11 @@ pub(super) fn answered(
 
 /// Retry, as Teams does it: a post is asked for again by its cross-post
 /// (`POST …/users/me/crossposts/{id}`, which knows what it missed); an edit
-/// is saved again, as the post is now, to all of its channels. A retry that
-/// fails leaves what was said, Retry with it. One at a time.
+/// is saved again, as the post is now, to all of its channels. The service's
+/// list of them has only those that have the post, and Teams asks for no
+/// more; here one the edit added and missed is asked for too, and one it
+/// took out and missed is taken out again. A retry that fails leaves what
+/// was said, Retry with it. One at a time.
 pub async fn retry(client: &TeamsClient, id: &str) -> Result<()> {
     let (account, m) = {
         let mut s = lock();
@@ -199,11 +208,11 @@ pub async fn retry(client: &TeamsClient, id: &str) -> Result<()> {
         (account, m)
     };
     let tried = if m.edit {
-        super::messages::save_post_again(client, &m.channel, &m.post).await
+        super::messages::save_post_again(client, id, &m).await
     } else {
         super::messages::retry_cross_post(client, id)
             .await
-            .map(|v| answered(account, id, (&m.channel, &m.post), false, &v))
+            .map(|v| answered(account, id, (&m.channel, &m.post), None, &v))
     };
     // (Its answer has replaced or removed it; else it's as it was.)
     let mut s = lock();

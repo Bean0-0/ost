@@ -37,6 +37,11 @@ fn kept(id: &str) -> Option<Missed> {
 
 /// A post of yours in [`OWN`] that went to other channels too.
 fn own_post(server: &MockServer, id: &str, cross: &str) {
+    own_post_as(server, id, cross, |_| {});
+}
+
+/// The same, changed by `change`.
+fn own_post_as(server: &MockServer, id: &str, cross: &str, change: impl FnOnce(&mut Value)) {
     let mut post = json!({
         "id": id, "clientmessageid": format!("c{id}"), "messagetype": "RichText/Html",
         "contenttype": "Text", "content": "<p>first <b>line</b></p>",
@@ -46,6 +51,7 @@ fn own_post(server: &MockServer, id: &str, cross: &str) {
         "composetime": "2026-11-01T10:00:00.000Z",
         "properties": { "subject": "Plans", "replyPermission": "AuthorAndOwners", "importance": "high" },
     });
+    change(&mut post);
     if !cross.is_empty() {
         post["properties"]["crossPostId"] = cross.into();
         server.json(
@@ -99,6 +105,7 @@ async fn a_post_keeps_the_channels_it_missed() {
                 post: "2000".into(),
                 edit: false,
                 channels: channels.iter().map(|c| c.to_string()).collect(),
+                taken_out: vec![],
                 can_retry,
                 retrying: false,
             }),
@@ -247,12 +254,7 @@ async fn a_retried_edit_saves_the_post_as_it_is() {
     server.json("PUT", &put, 200, json!({}));
     retry(&client, "edited2").await.unwrap();
     assert_eq!(kept("edited2"), None);
-    let puts: Vec<_> = server
-        .requests()
-        .into_iter()
-        .filter(|r| r.method == "PUT")
-        .collect();
-    let b = puts.last().unwrap().json();
+    let b = last_put(&server);
     assert_eq!(b["channelIds"], json!([OTHER, OWN]));
     assert_eq!(b["messageId"], "2300");
     assert_eq!(b["message"]["content"], "<p>first <b>line</b></p>");
@@ -263,6 +265,75 @@ async fn a_retried_edit_saves_the_post_as_it_is() {
     );
     assert_eq!(b["message"]["properties"]["importance"], "high");
     assert_eq!(b["message"]["postType"], "Standard");
+}
+
+/// The body of the last PUT the service got.
+fn last_put(server: &MockServer) -> Value {
+    let puts = server.requests();
+    let put = puts.iter().rfind(|r| r.method == "PUT");
+    put.expect("no PUT").json()
+}
+
+/// A retried edit saves a recorded clip and a banner as the post has them:
+/// the clip once, however often it's retried (Codex on #1266).
+#[tokio::test]
+async fn a_retried_edit_keeps_a_clip_once() {
+    let _shared = ALONE.read().await;
+    let (server, client) = signed_in();
+    let content = "<p>&nbsp;</p><video src=\"https://us-api.asm.skype.com/v1/objects/0-wus-d1-clip/views/video\" itemscope itemtype=\"http://schema.skype.com/AMSVideo\" data-duration=\"PT3S\">Video-Clip</video><p>words</p>";
+    let cards =
+        json!([{ "contentType": crate::api::messages::ANNOUNCEMENT_BANNER, "content": {} }]);
+    own_post_as(&server, "2310", "clip1", |post| {
+        post["content"] = content.into();
+        post["amsreferences"] = json!(["0-wus-d1-clip"]);
+        post["properties"]["cards"] = cards.to_string().into();
+    });
+    let failed = json!({ "failedChannelIds": { OTHER: 429 } });
+    server.json("PUT", &format!("{CROSS}/clip1"), 200, failed);
+    let x = EditExtras::default();
+    edit_message_with(&client, OWN, "2310", "<p>words</p>", None, None, &x)
+        .await
+        .unwrap();
+    assert_eq!(last_put(&server)["message"]["content"], content);
+    for _ in 0..2 {
+        retry(&client, "clip1").await.unwrap();
+        let m = &last_put(&server)["message"];
+        assert_eq!(m["content"], content);
+        assert_eq!(m["amsreferences"], json!(["0-wus-d1-clip"]));
+        assert_eq!(m["properties"]["cards"], cards.to_string());
+        assert_eq!(m["postType"], "Announcement");
+    }
+}
+
+/// A retried edit asks for the channel it added, which the service's list
+/// doesn't have yet, and leaves out the one it took the post out of, which
+/// the list still has (Codex on #1266).
+#[tokio::test]
+async fn a_retried_edit_is_for_the_channels_it_chose() {
+    let _shared = ALONE.read().await;
+    let (server, client) = signed_in();
+    own_post(&server, "2320", "chosen1");
+    let failed = json!({ "failedChannelIds": { OTHER: 500, THIRD: 500 } });
+    let put = format!("{CROSS}/chosen1");
+    server.json("PUT", &put, 200, failed);
+    let x = EditExtras {
+        cross_channels: Some(vec![THIRD.into()]),
+        post: true,
+        ..Default::default()
+    };
+    edit_message_with(&client, OWN, "2320", "<p>new</p>", None, None, &x)
+        .await
+        .unwrap();
+    let m = kept("chosen1").unwrap();
+    assert_eq!(m.channels, [OTHER, THIRD]);
+    assert_eq!(m.taken_out, [OTHER]);
+    // (Twice: the first one misses them again.)
+    for left in [json!({ OTHER: 500, THIRD: 500 }), json!({})] {
+        server.json("PUT", &put, 200, json!({ "failedChannelIds": left }));
+        retry(&client, "chosen1").await.unwrap();
+        assert_eq!(last_put(&server)["channelIds"], json!([THIRD, OWN]));
+    }
+    assert_eq!(kept("chosen1"), None);
 }
 
 /// It's still there after a restart, until Cancel, which asks the service
@@ -281,9 +352,9 @@ async fn it_outlives_a_restart_and_goes_with_the_account() {
     let failed = answer("kept1", "2400", json!({ OTHER: 429 }));
     start();
     assert_eq!(all(), BTreeMap::new());
-    answered(account(), "kept1", (OWN, "2400"), false, &failed);
-    answered(account(), "kept2", (OWN, "2401"), false, &failed);
-    answered(account(), "", (OWN, "2402"), false, &failed);
+    answered(account(), "kept1", (OWN, "2400"), None, &failed);
+    answered(account(), "kept2", (OWN, "2401"), None, &failed);
+    answered(account(), "", (OWN, "2402"), None, &failed);
     lock().missed.get_mut("kept1").unwrap().retrying = true;
     let both = all();
     assert_eq!(both.len(), 2);
@@ -299,7 +370,7 @@ async fn it_outlives_a_restart_and_goes_with_the_account() {
     clear();
     assert_eq!(all(), BTreeMap::new());
     assert!(!path.exists());
-    answered(before, "kept1", (OWN, "2400"), false, &failed);
+    answered(before, "kept1", (OWN, "2400"), None, &failed);
     assert_eq!(all(), BTreeMap::new(), "the account that left");
     start();
     assert_eq!(all(), BTreeMap::new());

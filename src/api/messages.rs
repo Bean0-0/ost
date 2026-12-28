@@ -6563,7 +6563,7 @@ pub async fn new_cross_post(
     .await?;
     let s = |k: &str| v.get(k).and_then(|p| p.as_str()).unwrap_or_default();
     let post = s("parentMessageId");
-    super::cross_post::answered(account, s("crossPostId"), (channel, post), false, &v);
+    super::cross_post::answered(account, s("crossPostId"), (channel, post), None, &v);
     Ok(post.to_string())
 }
 
@@ -6583,13 +6583,14 @@ pub(super) async fn retry_cross_post(
     .await
 }
 
-/// Save a post again as it is now, in all of its channels (Teams' Retry
-/// after an edit that missed some of them).
+/// Save a post again as it is now, in all of its channels and as the edit
+/// that `missed` some of them wanted those (Teams' Retry).
 pub(super) async fn save_post_again(
     client: &TeamsClient,
-    chat_id: &str,
-    message_id: &str,
+    cross_post_id: &str,
+    missed: &super::cross_post::Missed,
 ) -> Result<()> {
+    let (chat_id, message_id) = (missed.channel.as_str(), missed.post.as_str());
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/{}",
         client.chat_service_url(),
@@ -6601,12 +6602,17 @@ pub(super) async fn save_post_again(
         .get("content")
         .and_then(|c| c.as_str())
         .context("The post couldn't be read")?;
+    let mut channels = cross_post_channels(client, cross_post_id).await?;
+    channels.extend(missed.channels.iter().cloned());
+    let mut seen = std::collections::HashSet::new();
+    channels.retain(|c| !missed.taken_out.contains(c) && seen.insert(c.clone()));
     let x = EditExtras {
-        post: true,
+        cross_channels: Some(channels),
         ..Default::default()
     };
+    // (The whole post, its clips too: nothing an editor left out goes back.)
     let mut body = edit_body(&original, content, None, crate::clock::now_ms());
-    apply_edit_extras(&mut body, &original, &x);
+    body["postType"] = post_type(&original).into();
     save_post_edit(client, &url, chat_id, message_id, &original, body, &x).await
 }
 
@@ -6648,7 +6654,13 @@ async fn save_post_edit(
                                       "messageId": message_id, "amsStorageLocations": {}, "isAmsResourcesUpdated": false })),
         )
         .await?;
-        super::cross_post::answered(account, cross_id, (chat_id, message_id), true, &v);
+        super::cross_post::answered(
+            account,
+            cross_id,
+            (chat_id, message_id),
+            Some(&channels),
+            &v,
+        );
         return Ok(());
     }
     let others: Vec<String> = x
@@ -6672,7 +6684,7 @@ async fn save_post_edit(
             .get("crossPostId")
             .and_then(|c| c.as_str())
             .unwrap_or_default();
-        super::cross_post::answered(account, id, (chat_id, message_id), false, &v);
+        super::cross_post::answered(account, id, (chat_id, message_id), None, &v);
         return Ok(());
     }
     client
@@ -6710,6 +6722,23 @@ pub fn ams_video_elements(html: &str) -> Vec<(String, String)> {
         out.push((html[i..end].to_string(), id));
     }
     out
+}
+
+/// The type a post's edit carries: an announcement has its banner's card.
+fn post_type(original: &serde_json::Value) -> &'static str {
+    let cards: Vec<serde_json::Value> = match original.pointer("/properties/cards") {
+        Some(serde_json::Value::String(s)) => serde_json::from_str(s).unwrap_or_default(),
+        Some(serde_json::Value::Array(a)) => a.clone(),
+        _ => Vec::new(),
+    };
+    if cards
+        .iter()
+        .any(|c| c["contentType"] == ANNOUNCEMENT_BANNER)
+    {
+        "Announcement"
+    } else {
+        "Standard"
+    }
 }
 
 /// Apply `x` to an edit's body (from [`edit_body`]), as Teams' PUT carries
@@ -6856,15 +6885,7 @@ pub fn apply_edit_extras(
         body["properties"]["replyPermission"] = r.clone().into();
     }
     if x.post {
-        let announcement = list("cards")
-            .iter()
-            .any(|c| c["contentType"] == ANNOUNCEMENT_BANNER);
-        body["postType"] = if announcement {
-            "Announcement"
-        } else {
-            "Standard"
-        }
-        .into();
+        body["postType"] = post_type(original).into();
     }
 }
 
