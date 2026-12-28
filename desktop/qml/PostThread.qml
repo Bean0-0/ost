@@ -821,7 +821,9 @@ Item {
                             color: win.th.textSecondary
                         }
                         DeleteFailedNotice {
-                            visible: thost.deleteFailed(postItem.m)
+                            readonly property bool notDeleted: thost.deleteFailed(postItem.m)
+                            visible: notDeleted || edit
+                            edit: !notDeleted && thost.editFailed(postItem.m)
                             th: win.th
                             lineHeight: 17.14; lineHeightMode: Text.FixedHeight
                         }
@@ -1039,8 +1041,9 @@ Item {
         // on the name's line, the text under it.
         readonly property bool groupedEdited: grouped && modelData.edited === true && !modelData.deleted
         readonly property bool deleteFailed: thost.deleteFailed(modelData)
+        readonly property bool editFailed: thost.editFailed(modelData)
         // (And its Saved and reminder icons, and "Failed to delete.")
-        readonly property bool groupedStatus: grouped && !modelData.deleted && (deleteFailed || modelData.edited === true || modelData.saved === true || (modelData.reminder_due || 0) > 0)
+        readonly property bool groupedStatus: grouped && !modelData.deleted && (deleteFailed || editFailed || modelData.edited === true || modelData.saved === true || (modelData.reminder_due || 0) > 0)
         // A deleted reply is only Teams' tombstone: its
         // italic "This message has been deleted." 48 in and
         // 9 down, with no picture, name or time (38 tall).
@@ -1150,7 +1153,8 @@ Item {
             visible: rep.groupedStatus && !rep.editing && !rep.callRow && !win.selecting
             x: 50; y: 8; spacing: 8
             DeleteFailedNotice {
-                visible: rep.deleteFailed
+                visible: rep.deleteFailed || rep.editFailed
+                edit: !rep.deleteFailed
                 th: win.th
                 lineHeight: 17.14; lineHeightMode: Text.FixedHeight
             }
@@ -1175,7 +1179,8 @@ Item {
                 color: win.th.textSecondary
             }
             DeleteFailedNotice {
-                visible: rep.deleteFailed
+                visible: rep.deleteFailed || rep.editFailed
+                edit: !rep.deleteFailed
                 th: win.th
                 lineHeight: 17.14; lineHeightMode: Text.FixedHeight
             }
