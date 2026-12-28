@@ -307,6 +307,23 @@ Item {
             compare(w.recordingTipsForTest(), { mic: false, camera: true })
         }
 
+        /// Let in, or not let in after all (this window then stays, with
+        /// Rejoin): a question still open goes with the lobby, unanswered,
+        /// and is kept as no answer for the pre-join either.
+        function test_the_question_goes_with_the_lobby() {
+            inLobby()
+            callBackend.callRecordingConsentRequired = true
+            press(w.contentItem, "Microphone")
+            tryVerify(() => dialog().opened)
+            w.retryReason = "denied"
+            callBackend.callState = ""
+            w.lobby = false
+            tryVerify(() => !dialog().visible)
+            verify(w.visible && !w.micOn && !w.cameraOn)
+            compare(sent(), [])
+            compare(answers(), [])
+        }
+
         /// Another call's lobby: this pre-join's switches ask it nothing.
         function test_another_calls_lobby() {
             inLobby()

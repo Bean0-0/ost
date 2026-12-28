@@ -497,8 +497,12 @@ Window {
     // Teams opens the pane when the first message arrives.
     onLobbyMessagesChanged: if (lobbyMessages.length > 0 && !lobbySeen) { lobbySeen = true; lobbyPaneOpen = true }
     property bool lobbySeen: false
-    // (Held in the lobby: no longer connecting.)
-    onLobbyChanged: if (!lobby) { lobbyPaneOpen = false; lobbySeen = false } else connecting = false
+    // (Held in the lobby: no longer connecting. The recording's question
+    // was the waiting call's: it goes as the lobby does, unanswered.)
+    onLobbyChanged: {
+        recordingDialog.close(); cameraOnceAgreed = false
+        if (!lobby) { lobbyPaneOpen = false; lobbySeen = false } else connecting = false
+    }
     property string lobbyChatOpen: ""
     Connections {
         target: callBackend
