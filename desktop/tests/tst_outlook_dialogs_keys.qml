@@ -116,15 +116,47 @@ Item {
             tabTo("Remove email reminder")
             press(Qt.Key_Return)
             compare(d.list.map(x => x.offset), [15, 30])
-            tryVerify(() => name() === "Remove email reminder", 1000)
+            tryVerify(() => name() === "Edit email reminder", 1000, "on Edit, never on another Remove (it saves at once), now " + name())
             compare(focused().Accessible.description, "Remind me: 15 minutes before", "the row that took its place")
-            press(Qt.Key_Tab); press(Qt.Key_Tab)
+            for (let i = 0; i < 3; i++) press(Qt.Key_Tab)
+            compare(name(), "Remove email reminder")
             compare(focused().Accessible.description, "Remind me: 30 minutes before")
             press(Qt.Key_Return)
-            tryVerify(() => focused().Accessible.description === "Remind me: 15 minutes before", 1000, "the last one gone: the one before")
+            tryVerify(() => name() === "Edit email reminder", 1000)
+            compare(focused().Accessible.description, "Remind me: 15 minutes before", "the last one gone: the one before")
+            press(Qt.Key_Tab)
             press(Qt.Key_Return)
             compare(d.list.length, 0)
             tryVerify(() => name() === "Add email reminder", 1000, "none left: Add, now " + name())
+        }
+
+        // One above the reminder being edited: Save still writes over the one
+        // edited. (It wrote over the one after it, which was lost.)
+        function test_save_after_removing_one_above() {
+            const d = show("emailReminderDialog")
+            const r = offset => ({ id: "r" + offset, offset: offset, message: "", sendOption: "User" })
+            d.openFor([r(5), r(15), r(30)])
+            tryVerify(() => d.opened)
+            d.edit(1)
+            d.removeRow(0)
+            d.saveRow()
+            compare(d.list.map(x => x.id + " " + x.offset), ["r15 15", "r30 30"])
+        }
+        // And the keyboard doesn't land on the edited one's hidden row.
+        function test_removing_one_above_the_one_edited() {
+            const d = show("emailReminderDialog")
+            const r = offset => ({ id: "r" + offset, offset: offset, message: "", sendOption: "User" })
+            d.openFor([r(5), r(15), r(30)])
+            tryVerify(() => d.opened)
+            d.edit(1)
+            tabTo("Remove email reminder")
+            compare(focused().Accessible.description, "Remind me: 5 minutes before")
+            press(Qt.Key_Return)
+            tryVerify(() => name() === "Edit email reminder", 1000, "now " + name())
+            compare(focused().Accessible.description, "Remind me: 30 minutes before", "the one that shows")
+            tabTo("Remove email reminder")
+            press(Qt.Key_Return)
+            tryVerify(() => name() === "Remind me: 15 minutes before", 1000, "only the edited one left: its first field, now " + name())
         }
 
         function test_a_custom_date_and_time() {

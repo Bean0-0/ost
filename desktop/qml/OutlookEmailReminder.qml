@@ -81,13 +81,18 @@ Popup {
     }
     // By keyboard (TASK-0857.03) each step leaves the focus where the next
     // one is: Add and Edit on "Remind me:", Save and Discard on the row they
-    // were for (a new one: Add email reminder), Remove on the next row's.
-    // `keys`: the button had the focus, so it was pressed by a key.
-    function focusRow(i, button) {
-        const row = i >= 0 ? rows.itemAt(Math.min(i, rows.count - 1)) as ReminderRow : null
-        const to = row ? row.buttonAt(button) : null
-        if (to) to.forceActiveFocus(Qt.TabFocusReason)
-        else addButton.forceActiveFocus(Qt.TabFocusReason)
+    // were for (a new one: Add email reminder), Remove on the Edit of the
+    // row that takes its place: never on another Remove, which would be
+    // saved at once. `keys`: the button had the focus, so it was pressed by
+    // a key.
+    function focusRow(i) {
+        // (The row being edited isn't shown: the next one, or the one before.)
+        const shown = []
+        for (let k = 0; i >= 0 && k < rows.count; k++) if (editing !== k) shown.push(k)
+        const at = shown.find(k => k >= i) ?? shown[shown.length - 1]
+        const row = at === undefined ? null : rows.itemAt(at) as ReminderRow
+        const to = row ? row.buttonAt(0) : editing === -2 ? addButton : offsetBox
+        to.forceActiveFocus(Qt.TabFocusReason)
     }
     function add() { editing = -1; offset = 15; custom = false; message.text = ""; toAll = false }
     function discard() { editing = -2; custom = false; message.text = "" }
@@ -105,7 +110,13 @@ Popup {
         list = l; editing = -2; custom = false; message.text = ""
         saved(list)
     }
-    function removeRow(i) { list = list.filter((_, j) => j !== i); saved(list) }
+    // (One above the reminder being edited moves that one a row up: `editing`
+    // is its row, and Save would write over the one after it.)
+    function removeRow(i) {
+        if (editing >= 0 && i < editing) editing--
+        list = list.filter((_, j) => j !== i)
+        saved(list)
+    }
     /// A typed time ("9:15 AM", "21:15") on Custom's day.
     function setTyped(t) {
         const m = /^\s*(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?\s*m?\.?\s*$/i.exec(t)
@@ -429,13 +440,13 @@ Popup {
                     id: saveButton
                     th: dlg.th; label: qsTr("Save")
                     width: 80; height: 32; radius: 2; color: dlg.th.brandFill
-                    onClicked: { const keys = activeFocus, at = dlg.editing; dlg.saveRow(); if (keys) Qt.callLater(dlg.focusRow, at, 0) }
+                    onClicked: { const keys = activeFocus, at = dlg.editing; dlg.saveRow(); if (keys) Qt.callLater(dlg.focusRow, at) }
                     Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(saveButton, "white") }
                 }
                 KeyStop {
                     th: dlg.th; label: qsTr("Discard")
                     width: 87.13; height: 32; radius: 2; color: dlg.th.pick("#F5F5F5", "#2E2E2E", "#000000")
-                    onClicked: { const keys = activeFocus, at = dlg.editing; dlg.discard(); if (keys) Qt.callLater(dlg.focusRow, at, 0) }
+                    onClicked: { const keys = activeFocus, at = dlg.editing; dlg.discard(); if (keys) Qt.callLater(dlg.focusRow, at) }
                     Text { anchors.centerIn: parent; text: qsTr("Discard"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.textSecondary }
                 }
             }
@@ -475,7 +486,7 @@ Popup {
                 onClicked: {
                     const keys = activeFocus, at = rrow.index
                     if (index === 0) { dlg.edit(at); if (keys) offsetBox.forceActiveFocus(Qt.TabFocusReason) }
-                    else { dlg.removeRow(at); if (keys) Qt.callLater(dlg.focusRow, at, 1) }
+                    else { dlg.removeRow(at); if (keys) Qt.callLater(dlg.focusRow, at) }
                 }
                 FluentIcon { anchors.centerIn: parent; name: rbtn.modelData[0]; size: 16; color: dlg.th.brand }
             }

@@ -1339,7 +1339,9 @@ Item {
     // changed. (Esc as a key the form's fields pass up, not a Shortcut:
     // a menu or dialog open over the form keeps its own Esc.)
     Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter"]; enabled: root.visible && !root.readOnly && root.primaryKind === "send" && root.primaryEnabled; onActivated: root.primaryAction() }
-    Keys.onEscapePressed: e => { if (!discardDialog.visible) { root.requestClose(); e.accepted = true } }
+    // (Outlook's page: Esc closes an open Graphics or Accessibility pane
+    // first, then the page; OST's own, not read in Teams.)
+    Keys.onEscapePressed: e => { if (!discardDialog.visible) { if (formPane.visible) sidePane = ""; else root.requestClose(); e.accepted = true } }
     // Ctrl+F6 and Ctrl+Shift+F6 on Outlook's page: from the page to its
     // command bar's first button, as in Teams (desktop 26334, 2026-12-27),
     // and back to where they came from, or with the bar entered by Tab to
