@@ -1,3 +1,4 @@
-- Keyboard: Email reminder, the acceptable times, Upload to and Microsoft
-  Editor Settings work by keyboard, days, folders and times included; Save,
-  Remove and the like leave the keyboard on the next thing (TASK-0857.03).
+- Keyboard: an event's Email reminder and Upload to work by keyboard, days,
+  times and folders included; Save, Remove and the like leave the keyboard on
+  the next thing. In Acceptable times a screen reader hears the time that
+  Start time and End time show (TASK-0857.03).
