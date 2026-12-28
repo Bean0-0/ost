@@ -4,6 +4,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import "grid_keys.mjs" as GridKeys
+import "key_press.mjs" as KeyPress
 
 // Reminder ▸ Add email reminder: Outlook's "Email reminder" dialog (Teams
 // desktop on winpc, 2026-11-24, CSS px): 660 x 600, white, radius 2, over a
@@ -77,6 +79,18 @@ Popup {
         const d = new Date(eventStart.getTime() - m * 60000)
         return qsTr("%1 at %2").arg(dlg.th.fmtDate(d, "ddd M/d/yyyy")).arg(dlg.th.fmtTime(d, "h:mm AP"))
     }
+    // By keyboard (TASK-0857.03) each step leaves the focus where the next
+    // one is: Add and Edit on "Remind me:", Save and Discard on the row they
+    // were for (a new one: Add email reminder), Remove on the next row's.
+    // `keys`: the button had the focus, so it was pressed by a key.
+    function focusRow(i, button) {
+        const row = i >= 0 ? rows.itemAt(Math.min(i, rows.count - 1)) as ReminderRow : null
+        const to = row ? row.buttonAt(button) : null
+        if (to) to.forceActiveFocus(Qt.TabFocusReason)
+        else addButton.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function add() { editing = -1; offset = 15; custom = false; message.text = ""; toAll = false }
+    function discard() { editing = -2; custom = false; message.text = "" }
     function edit(i) {
         editing = i; const r = list[i]; offset = r.offset; message.text = r.message || ""; toAll = r.sendOption === "AllAttendees"
         custom = offsets.indexOf(r.offset) < 0
@@ -105,43 +119,20 @@ Popup {
     readonly property color underline: dlg.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
 
     Text { x: 30; y: 30; width: 568; height: 50; verticalAlignment: Text.AlignTop; text: qsTr("Email reminder"); font.family: dlg.th.font; font.pixelSize: 21; font.weight: Font.DemiBold; color: dlg.th.textSecondary; Accessible.role: Accessible.Heading }
-    Item {
+    KeyStop {
+        th: dlg.th; label: qsTr("Close"); radius: 4
         x: 598; y: 30; width: 32; height: 32
+        onClicked: dlg.finish()
         FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: dlg.th.brand }
-        HoverHandler { cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: dlg.finish() }
-        Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Close")
     }
     Text { x: 30; y: 80; width: 600; height: 40; text: qsTr("Add an email reminder to stay on top of this event."); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.textSecondary }
     Rectangle { x: 30; y: 138.67; width: 600; height: dlg.th.tableBorder; color: dlg.underline }
     Column {
         x: 30; y: 139.33; width: 600; spacing: 0
         Repeater {
+            id: rows
             model: dlg.list
-            Item {
-                id: rrow
-                required property var modelData
-                required property int index
-                visible: dlg.editing !== index
-                width: 600; height: visible ? 69.34 : 0
-                FluentIcon { x: 0; y: 17.34; name: "mail-20"; size: 17; color: dlg.th.textSecondary }
-                Text { x: 30; y: 15.67; width: 506; height: 18.67; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: qsTr("Remind me: %1").arg(dlg.offsetLabel(rrow.modelData.offset)); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.textSecondary }
-                Text { x: 30; y: 40; width: 506; height: 18.67; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: rrow.modelData.message || qsTr("(No Message)"); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
-                Repeater {
-                    model: [["edit-16", qsTr("Edit email reminder"), 544], ["delete-16", qsTr("Remove email reminder"), 576]]
-                    Item {
-                        id: rbtn
-                        required property var modelData
-                        x: modelData[2] - 8; y: 9; width: 32; height: 32
-                        FluentIcon { anchors.centerIn: parent; name: rbtn.modelData[0]; size: 16; color: dlg.th.brand }
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: rbtn.modelData[0] === "edit-16" ? dlg.edit(rrow.index) : dlg.removeRow(rrow.index) }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: rbtn.modelData[1]
-                    }
-                }
-            }
+            ReminderRow {}
         }
         // Adding or editing one.
         Item {
@@ -155,8 +146,11 @@ Popup {
             // pair's 0.67 #F0F0F0 bottom edge, 1 px past the dropdown; the
             // same while hovered, focused or open).
             Rectangle { x: remindLabel.x; y: 39.67; width: remindLabel.implicitWidth + offsetBox.width + 1; height: dlg.th.tableBorder; color: dlg.underline }
-            Rectangle {
+            KeyStop {
                 id: offsetBox
+                th: dlg.th; label: qsTr("Remind me:") + " " + offsetText.text
+                onClicked: offsetList.open()
+                Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted) offsetList.open() }
                 x: remindLabel.x + remindLabel.implicitWidth; y: 14.67; width: offsetText.implicitWidth + 34; height: 20
                 color: dlg.th.surface
                 Text { id: offsetText; x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: dlg.custom ? qsTr("Custom") : dlg.presetLabel(dlg.offset); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.textSecondary }
@@ -177,35 +171,48 @@ Popup {
                         ctx.stroke()
                     }
                 }
-                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: offsetList.open() }
                 Accessible.role: Accessible.ComboBox
-                Accessible.name: qsTr("Remind me:") + " " + offsetText.text
                 // Outlook's (Fabric) dropdown list.
                 Popup {
                     id: offsetList
+                    // (It opens with the keyboard on the picked one; Esc or a
+                    // pick closes it and the focus is on the box again.)
+                    focus: true
+                    onOpened: {
+                        // (Custom is last, after the divider.)
+                        optCol.current = optRep.itemAt(dlg.custom ? optRep.count - 1 : dlg.offsets.indexOf(dlg.offset))
+                        optCol.forceActiveFocus(Qt.TabFocusReason)
+                    }
                     y: offsetBox.height + 5; padding: 0
                     width: 129.73; height: optCol.height
                     background: FluentSurface { depth: 8; radius: 0; color: dlg.th.surface }
-                    Column {
+                    RovingColumn {
                         id: optCol
                         width: 129.73
+                        items: [optRep]
                         Repeater {
+                            id: optRep
                             model: dlg.offsets.map(m => [m, dlg.presetLabel(m)]).concat([[-1, ""], [-2, qsTr("Custom")]])
                             Item {
                                 id: opt
                                 required property var modelData
                                 readonly property bool divider: modelData[0] === -1
+                                readonly property bool disabled: divider
                                 readonly property bool picked: modelData[0] === -2 ? dlg.custom : !dlg.custom && dlg.offset === modelData[0]
                                 width: 129.73; height: divider ? 1 : 36
                                 Rectangle { anchors.fill: parent; visible: !opt.divider; color: opt.picked ? dlg.th.pick("#DCDFFA", "#2F2F4A", "#1AEBFF") : optHover.hovered ? dlg.th.rowHover : "transparent" }
                                 Rectangle { anchors.fill: parent; visible: opt.divider; color: dlg.underline }
                                 Text { visible: !opt.divider; x: 7.67; height: 36; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: opt.modelData[1]; font.family: dlg.th.font; font.pixelSize: 14; color: opt.picked ? dlg.th.text : dlg.th.textSecondary }
                                 HoverHandler { id: optHover; enabled: !opt.divider; cursorShape: Qt.PointingHandCursor }
-                                TapHandler {
-                                    enabled: !opt.divider
-                                    onTapped: { if (opt.modelData[0] === -2) dlg.pickCustom(); else { dlg.custom = false; dlg.offset = opt.modelData[0] } offsetList.close() }
+                                function pick() {
+                                    if (divider) return
+                                    if (modelData[0] === -2) dlg.pickCustom(); else { dlg.custom = false; dlg.offset = modelData[0] }
+                                    offsetList.close()
                                 }
+                                TapHandler { enabled: !opt.divider; onTapped: opt.pick() }
+                                FocusRing { th: dlg.th; radius: 2; anchors.margins: 0 }
+                                Accessible.focusable: !opt.divider
+                                Accessible.onPressAction: opt.pick()
                                 Accessible.role: opt.divider ? Accessible.Separator : Accessible.ListItem
                                 Accessible.name: opt.modelData[1]
                                 Accessible.selected: opt.picked
@@ -215,18 +222,24 @@ Popup {
                 }
             }
             // Custom's date and time.
-            Item {
+            KeyStop {
+                id: dateBox
+                th: dlg.th; label: qsTr("Select a date")
+                onClicked: datePop.openAtDate()
+                Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted) datePop.openAtDate() }
+                Accessible.description: dateText.text
                 visible: dlg.custom
                 x: 30; y: 58.17; width: 157; height: 32
-                Text { x: 8; height: 32; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: dlg.th.fmtDate(dlg.customAt, "M/d/yyyy"); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.textSecondary }
+                Text { id: dateText; x: 8; height: 32; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: dlg.th.fmtDate(dlg.customAt, "M/d/yyyy"); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.textSecondary }
                 FluentIcon { x: 133; y: 7; name: "calendar-20"; size: 18; color: dlg.th.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
                 Rectangle { y: 31; width: 157; height: 1; color: dlg.underline }
-                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { datePop.month = new Date(dlg.customAt.getFullYear(), dlg.customAt.getMonth(), 1); datePop.open() } }
                 Accessible.role: Accessible.ComboBox
-                Accessible.name: qsTr("Select a date")
                 Popup {
                     id: datePop
+                    focus: true
+                    function openAtDate() { month = new Date(dlg.customAt.getFullYear(), dlg.customAt.getMonth(), 1); open() }
+                    // (With the keyboard on the picked day.)
+                    onOpened: { dateGrid.reset(); dateGrid.at = dlg.customAt.toDateString(); dateGrid.forceActiveFocus(Qt.TabFocusReason) }
                     y: 37; padding: 0; width: 220; height: 296
                     background: FluentSurface { depth: 8; radius: 0; color: dlg.th.surface }
                     property date month: new Date()
@@ -235,14 +248,15 @@ Popup {
                     Text { x: 22; y: 16.67; height: 18.67; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: dlg.th.fmtDate(datePop.month, "MMMM yyyy"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.textSecondary }
                     Repeater {
                         model: [["arrow-up-16", -1, 160, qsTr("Go to previous month")], ["arrow-down-16", 1, 188, qsTr("Go to next month")]]
-                        Item {
+                        KeyStop {
                             id: mnav
                             required property var modelData
+                            th: dlg.th; label: modelData[3]; radius: 4
+                            enabledState: !off
+                            onClicked: datePop.month = new Date(datePop.month.getFullYear(), datePop.month.getMonth() + modelData[1], 1)
                             readonly property bool off: modelData[1] < 0 && datePop.thisMonth
                             x: modelData[2] - 6; y: 12; width: 24; height: 28
                             FluentIcon { anchors.centerIn: parent; name: mnav.modelData[0]; size: 12; color: mnav.off ? dlg.th.pick("#D1D1D1", "#5C5C5C", "#3FF23F") : dlg.th.textSecondary }
-                            TapHandler { enabled: !mnav.off; onTapped: datePop.month = new Date(datePop.month.getFullYear(), datePop.month.getMonth() + mnav.modelData[1], 1) }
-                            Accessible.role: Accessible.Button; Accessible.name: mnav.modelData[3]
                         }
                     }
                     Repeater {
@@ -255,38 +269,56 @@ Popup {
                             text: Qt.locale().dayName(index, Locale.NarrowFormat); font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.textSecondary
                         }
                     }
-                    Repeater {
-                        model: 42
-                        Item {
-                            id: dcell
-                            required property int index
-                            readonly property date day: { const f = new Date(datePop.month); f.setDate(1 - f.getDay() + index); return f }
-                            readonly property bool past: day < datePop.today
-                            readonly property bool isToday: day.getTime() === datePop.today.getTime()
-                            readonly property bool picked: day.toDateString() === dlg.customAt.toDateString()
-                            visible: Math.floor(index / 7) < Math.ceil((datePop.month.getDay() + new Date(datePop.month.getFullYear(), datePop.month.getMonth() + 1, 0).getDate()) / 7)
-                            x: 12 + (index % 7) * 28; y: 72 + Math.floor(index / 7) * 28; width: 28; height: 28
-                            Rectangle { visible: dcell.picked && !dcell.isToday; anchors.fill: parent; radius: 2; color: dlg.underline }
-                            Rectangle { visible: dcell.isToday; x: 2; y: 2; width: 24; height: 24; radius: 12; color: dlg.th.brand }
-                            Text {
-                                anchors.centerIn: parent; textFormat: Text.PlainText; text: dcell.day.getDate()
-                                font.family: dlg.th.font; font.pixelSize: 12; font.weight: dcell.isToday ? Font.DemiBold : Font.Normal
-                                color: dcell.isToday ? "white" : dcell.past ? dlg.th.pick("#D1D1D1", "#5C5C5C", "#3FF23F") : dlg.th.textSecondary
+                    // (One Tab stop: the arrows a day or a week, Enter or
+                    // Space picks.)
+                    RovingGrid {
+                        id: dateGrid
+                        x: 12; y: 72; width: 196; height: 168
+                        cols: 7
+                        items: [dateCells]
+                        step: (key, i, s) => GridKeys.dayStep(key, i, s, 7)
+                        Accessible.role: Accessible.Grouping
+                        Accessible.name: dlg.th.fmtDate(datePop.month, "MMMM yyyy")
+                        Repeater {
+                            id: dateCells
+                            model: 42
+                            Item {
+                                id: dcell
+                                required property int index
+                                readonly property date day: { const f = new Date(datePop.month); f.setDate(1 - f.getDay() + index); return f }
+                                readonly property bool past: day < datePop.today
+                                readonly property bool isToday: day.getTime() === datePop.today.getTime()
+                                readonly property bool picked: day.toDateString() === dlg.customAt.toDateString()
+                                visible: Math.floor(index / 7) < Math.ceil((datePop.month.getDay() + new Date(datePop.month.getFullYear(), datePop.month.getMonth() + 1, 0).getDate()) / 7)
+                                x: (index % 7) * 28; y: Math.floor(index / 7) * 28; width: 28; height: 28
+                                readonly property string stopKey: day.toDateString()
+                                readonly property bool disabled: past
+                                Rectangle { visible: dcell.picked && !dcell.isToday; anchors.fill: parent; radius: 2; color: dlg.underline }
+                                Rectangle { visible: dcell.isToday; x: 2; y: 2; width: 24; height: 24; radius: 12; color: dlg.th.brand }
+                                Text {
+                                    anchors.centerIn: parent; textFormat: Text.PlainText; text: dcell.day.getDate()
+                                    font.family: dlg.th.font; font.pixelSize: 12; font.weight: dcell.isToday ? Font.DemiBold : Font.Normal
+                                    color: dcell.isToday ? "white" : dcell.past ? dlg.th.pick("#D1D1D1", "#5C5C5C", "#3FF23F") : dlg.th.textSecondary
+                                }
+                                function pick() { if (past) return; const d = new Date(day); d.setHours(dlg.customAt.getHours(), dlg.customAt.getMinutes(), 0, 0); dlg.customAt = d; datePop.close() }
+                                TapHandler { enabled: !dcell.past; onTapped: dcell.pick() }
+                                FocusRing { th: dlg.th; radius: 4; anchors.margins: 0 }
+                                Accessible.focusable: !dcell.past
+                                Accessible.selected: dcell.picked
+                                Accessible.onPressAction: dcell.pick()
+                                Accessible.role: Accessible.Button
+                                Accessible.name: dlg.th.fmtDate(dcell.day, "d, MMMM, yyyy")
                             }
-                            TapHandler {
-                                enabled: !dcell.past
-                                onTapped: { const d = new Date(dcell.day); d.setHours(dlg.customAt.getHours(), dlg.customAt.getMinutes(), 0, 0); dlg.customAt = d; datePop.close() }
-                            }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: dlg.th.fmtDate(dcell.day, "d, MMMM, yyyy")
                         }
                     }
                     Text {
                         x: 164.88; y: 265; width: 39.13; height: 30; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                         text: qsTr("Today"); font.family: dlg.th.font; font.pixelSize: 12
                         color: datePop.thisMonth ? dlg.th.pick("#D1D1D1", "#5C5C5C", "#3FF23F") : dlg.th.textSecondary
-                        TapHandler { enabled: !datePop.thisMonth; onTapped: datePop.month = new Date(datePop.today.getFullYear(), datePop.today.getMonth(), 1) }
-                        Accessible.role: Accessible.Button; Accessible.name: qsTr("Go to today")
+                        KeyStop {
+                            th: dlg.th; label: qsTr("Go to today"); radius: 4; anchors.fill: parent; enabledState: !datePop.thisMonth
+                            onClicked: datePop.month = new Date(datePop.today.getFullYear(), datePop.today.getMonth(), 1)
+                        }
                     }
                 }
             }
@@ -298,24 +330,40 @@ Popup {
                     x: 8; width: 124; height: 31; verticalAlignment: TextInput.AlignVCenter; clip: true; selectByMouse: true
                     font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.textSecondary
                     text: dlg.th.fmtTime(dlg.customAt, "h:mm AP")
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.EditableText
+                    Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted) timeList.open() }
                     onEditingFinished: { if (!dlg.setTyped(text)) text = dlg.th.fmtTime(dlg.customAt, "h:mm AP") }
                     Accessible.name: qsTr("Select a time")
                 }
-                Item {
+                KeyStop {
+                    th: dlg.th; label: qsTr("Select a time"); radius: 2
                     x: 132; width: 22; height: 30
+                    onClicked: timeList.open()
                     FluentIcon { x: 5; y: 9; name: "chevron-down-12"; size: 12; color: dlg.th.textSecondary }
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: timeList.open() }
-                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Select a time")
+                    Accessible.role: Accessible.ButtonMenu
                 }
                 Rectangle { y: 30; width: 157; height: 1; color: dlg.underline }
                 Popup {
                     id: timeList
                     y: 31; padding: 0; width: 120; height: 180
                     background: FluentSurface { depth: 8; radius: 0; color: dlg.th.surface }
-                    onOpened: times.positionViewAtIndex(Math.min(47, Math.floor((dlg.customAt.getHours() * 60 + dlg.customAt.getMinutes()) / 30)), ListView.Beginning)
+                    focus: true
+                    onOpened: {
+                        const at = Math.min(47, Math.floor((dlg.customAt.getHours() * 60 + dlg.customAt.getMinutes()) / 30))
+                        times.currentIndex = at
+                        times.positionViewAtIndex(at, ListView.Beginning)
+                        times.forceActiveFocus(Qt.TabFocusReason)
+                    }
                     ListView {
                         id: times
+                        // keyboard-group: the list goes through its rows by Up and
+                        // Down, Home and End; Enter or Space picks the current one
+                        Keys.onPressed: e => {
+                            if (e.key !== Qt.Key_Home && e.key !== Qt.Key_End) return
+                            times.currentIndex = e.key === Qt.Key_Home ? 0 : times.count - 1
+                            e.accepted = true
+                        }
                         anchors.fill: parent; clip: true; boundsBehavior: Flickable.StopAtBounds
                         model: 48
                         ScrollBar.vertical: ScrollBar {}
@@ -325,10 +373,18 @@ Popup {
                             readonly property bool picked: dlg.customAt.getHours() * 60 + dlg.customAt.getMinutes() === index * 30
                             width: 104.67; height: 36
                             Rectangle { anchors.fill: parent; color: trow.picked ? dlg.th.pick("#DCDFFA", "#2F2F4A", "#1AEBFF") : trowHover.hovered ? dlg.th.rowHover : "transparent" }
-                            Text { x: 10.67; height: 36; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: dlg.th.fmtTime(new Date(2000, 0, 1, Math.floor(trow.index / 2), trow.index % 2 * 30), "h:mm AP"); font.family: dlg.th.font; font.pixelSize: 14; color: trow.picked ? dlg.th.text : dlg.th.textSecondary }
+                            Text { id: trowText; x: 10.67; height: 36; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: dlg.th.fmtTime(new Date(2000, 0, 1, Math.floor(trow.index / 2), trow.index % 2 * 30), "h:mm AP"); font.family: dlg.th.font; font.pixelSize: 14; color: trow.picked ? dlg.th.text : dlg.th.textSecondary }
                             HoverHandler { id: trowHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { const d = new Date(dlg.customAt); d.setHours(Math.floor(trow.index / 2), trow.index % 2 * 30, 0, 0); dlg.customAt = d; timeList.close() } }
+                            function pick() { const d = new Date(dlg.customAt); d.setHours(Math.floor(index / 2), index % 2 * 30, 0, 0); dlg.customAt = d; timeList.close() }
+                            TapHandler { onTapped: trow.pick() }
+                            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) trow.pick() }
+                            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) trow.pick() }
+                            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) trow.pick() }
+                            FocusRing { th: dlg.th; radius: 2; anchors.margins: 0 }
                             Accessible.role: Accessible.ListItem; Accessible.selected: trow.picked
+                            Accessible.name: trowText.text
+                            Accessible.focusable: true
+                            Accessible.onPressAction: trow.pick()
                         }
                     }
                 }
@@ -338,6 +394,11 @@ Popup {
                 color: dlg.th.surface; border.width: 0.67; border.color: message.activeFocus ? dlg.th.brand : dlg.underline
                 TextEdit {
                     id: message
+                    // (Tab moves on, as in the form's other notes.)
+                    activeFocusOnTab: true
+                    Keys.onTabPressed: e => { const n = message.nextItemInFocusChain(true); if (n) n.forceActiveFocus(Qt.TabFocusReason); e.accepted = true }
+                    Keys.onBacktabPressed: e => { const n = message.nextItemInFocusChain(false); if (n) n.forceActiveFocus(Qt.BacktabFocusReason); e.accepted = true }
+                    Accessible.role: Accessible.EditableText
                     x: 8; y: 6; width: 554; height: 50
                     wrapMode: TextEdit.Wrap; clip: true; selectByMouse: true
                     font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.textSecondary
@@ -345,47 +406,79 @@ Popup {
                     Text { visible: !message.text; text: qsTr("Enter a reminder message here (optional)"); font: message.font; color: dlg.th.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
                 }
             }
-            Row {
+            KeyStop {
+                th: dlg.th; label: qsTr("Send to attendees"); radius: 2
                 visible: dlg.meeting
-                x: 30; y: 131.33 + editRow.shift; spacing: 8; height: 24
+                x: 30; y: 131.33 + editRow.shift; width: 24 + toAllText.implicitWidth; height: 24
+                onClicked: dlg.toAll = !dlg.toAll
                 Rectangle {
+                    id: toAllBox
                     anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; radius: 2
                     color: dlg.toAll ? dlg.th.checkedFill : "transparent"; border.width: 0.67; border.color: dlg.toAll ? dlg.th.checkedFill : dlg.th.textSecondary
-                    FluentIcon { visible: dlg.toAll; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: "white" }
+                    FluentIcon { visible: dlg.toAll; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: dlg.th.onFill(toAllBox, "white") }
                 }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Send to attendees"); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.textSecondary }
-                TapHandler { onTapped: dlg.toAll = !dlg.toAll }
+                Text { id: toAllText; x: 24; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Send to attendees"); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.textSecondary }
                 Accessible.role: Accessible.CheckBox
-                Accessible.name: qsTr("Send to attendees")
+                Accessible.checkable: true
                 Accessible.checked: dlg.toAll
+                Accessible.onToggleAction: dlg.toAll = !dlg.toAll
             }
             Row {
                 x: 30; y: (dlg.meeting ? 167.33 : 131.33) + editRow.shift; spacing: 10
-                Rectangle {
+                KeyStop {
+                    id: saveButton
+                    th: dlg.th; label: qsTr("Save")
                     width: 80; height: 32; radius: 2; color: dlg.th.brandFill
-                    Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "white" }
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: dlg.saveRow() }
-                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Save")
+                    onClicked: { const keys = activeFocus, at = dlg.editing; dlg.saveRow(); if (keys) Qt.callLater(dlg.focusRow, at, 0) }
+                    Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(saveButton, "white") }
                 }
-                Rectangle {
+                KeyStop {
+                    th: dlg.th; label: qsTr("Discard")
                     width: 87.13; height: 32; radius: 2; color: dlg.th.pick("#F5F5F5", "#2E2E2E", "#000000")
+                    onClicked: { const keys = activeFocus, at = dlg.editing; dlg.discard(); if (keys) Qt.callLater(dlg.focusRow, at, 0) }
                     Text { anchors.centerIn: parent; text: qsTr("Discard"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.textSecondary }
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { dlg.editing = -2; dlg.custom = false; message.text = "" } }
-                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Discard")
                 }
             }
         }
-        Item {
+        KeyStop {
+            id: addButton
+            th: dlg.th; label: qsTr("Add email reminder"); radius: 4
             visible: dlg.editing === -2
             width: 600; height: 40
+            onClicked: { const keys = activeFocus; dlg.add(); if (keys) offsetBox.forceActiveFocus(Qt.TabFocusReason) }
             FluentIcon { x: 0.67; y: 22; name: "add-16"; size: 16; color: dlg.th.brand }
             Text { x: 24.67; y: 23; height: 14; verticalAlignment: Text.AlignVCenter; text: qsTr("Add email reminder"); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.brand }
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: { dlg.editing = -1; dlg.offset = 15; dlg.custom = false; message.text = ""; dlg.toAll = false } }
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Add email reminder")
+        }
+    }
+
+    // One of the reminders, with its Edit and Remove.
+    component ReminderRow: Item {
+        id: rrow
+        function buttonAt(i) { return rowButtons.itemAt(i) }
+        required property var modelData
+        required property int index
+        visible: dlg.editing !== index
+        width: 600; height: visible ? 69.34 : 0
+        FluentIcon { x: 0; y: 17.34; name: "mail-20"; size: 17; color: dlg.th.textSecondary }
+        Text { x: 30; y: 15.67; width: 506; height: 18.67; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: qsTr("Remind me: %1").arg(dlg.offsetLabel(rrow.modelData.offset)); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.textSecondary }
+        Text { x: 30; y: 40; width: 506; height: 18.67; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: rrow.modelData.message || qsTr("(No Message)"); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
+        Repeater {
+            id: rowButtons
+            model: [["edit-16", qsTr("Edit email reminder"), 544], ["delete-16", qsTr("Remove email reminder"), 576]]
+            KeyStop {
+                id: rbtn
+                required property var modelData
+                required property int index
+                th: dlg.th; label: modelData[1]; radius: 4
+                x: modelData[2] - 8; y: 9; width: 32; height: 32
+                Accessible.description: qsTr("Remind me: %1").arg(dlg.offsetLabel(rrow.modelData.offset))
+                onClicked: {
+                    const keys = activeFocus, at = rrow.index
+                    if (index === 0) { dlg.edit(at); if (keys) offsetBox.forceActiveFocus(Qt.TabFocusReason) }
+                    else { dlg.removeRow(at); if (keys) Qt.callLater(dlg.focusRow, at, 1) }
+                }
+                FluentIcon { anchors.centerIn: parent; name: rbtn.modelData[0]; size: 16; color: dlg.th.brand }
+            }
         }
     }
 }

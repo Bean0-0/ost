@@ -4020,15 +4020,18 @@ Item {
                         }
                         Text { id: conflictText; x: 116; height: 40; verticalAlignment: Text.AlignVCenter; text: qsTr("If conflicts arise, let Copilot reschedule this event."); font.family: theme.font; font.pixelSize: 14; color: parent.live ? theme.text : theme.disabled
                                TapHandler { enabled: rescheduleRow.live; onTapped: root.copilotReschedule = !root.copilotReschedule } }
-                        Row {
+                        KeyStop {
                             id: acceptable
-                            x: Math.max(conflictText.x + conflictText.implicitWidth + 10, 433.59); height: 40; spacing: 2
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Acceptable times"); font.family: theme.font; font.pixelSize: 14; color: root.acceptableLive ? theme.brand : theme.disabled }
-                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: root.acceptableLive ? theme.textSecondary : theme.disabled }
-                            HoverHandler { enabled: root.acceptableLive; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { enabled: root.acceptableLive; onTapped: acceptPop.open() }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("Acceptable times")
+                            th: root.th; label: qsTr("Acceptable times"); radius: 4
+                            enabledState: root.acceptableLive
+                            onClicked: acceptPop.open()
+                            x: Math.max(conflictText.x + conflictText.implicitWidth + 10, 433.59); width: acceptableRow.implicitWidth; height: 40
+                            Row {
+                                id: acceptableRow
+                                height: 40; spacing: 2
+                                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Acceptable times"); font.family: theme.font; font.pixelSize: 14; color: root.acceptableLive ? theme.brand : theme.disabled }
+                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: root.acceptableLive ? theme.textSecondary : theme.disabled }
+                            }
                             OutlookAcceptableTimes {
                                 id: acceptPop
                                 x: 64 - acceptable.x - 12; y: 40
@@ -6333,7 +6336,8 @@ Item {
         return ({ recDialog: recDialog, cancelDialog: cancelDialog, forwardDialog: forwardDialog, outlookCancel: outlookCancel,
                   audienceDialog: audienceDialog, editSeriesDialog: editSeriesDialog, rsvpDialog: rsvpDialog, rsvpPop: rsvpPop,
                   discardDialog: discardDialog, meetingTabDialog: meetingTabDialog, meetingTabAbout: meetingTabAbout,
-                  newCategoryDialog: newCategoryDialog })[name] || null
+                  newCategoryDialog: newCategoryDialog, emailReminderDialog: emailReminderDialog, acceptPop: acceptPop,
+                  editorSettings: editorSettings, uploadTo: uploadTo })[name] || null
     }
     readonly property bool rsvpNoteOpen: rsvpDialog.visible
     function closeRsvpNoteForTest() { rsvpDialog.close() }

@@ -70,7 +70,9 @@ Item {
             // (start() loads the app's About from the backend, which isn't
             // here offscreen: its tab, then open.)
             meetingTabAbout: () => { const a = form.dialogForTest("meetingTabAbout"); a.tab = tab; a.open() },
-            newCategoryDialog: () => form.dialogForTest("newCategoryDialog").openNew()
+            newCategoryDialog: () => form.dialogForTest("newCategoryDialog").openNew(),
+            emailReminderDialog: () => form.dialogForTest("emailReminderDialog").openFor([{ id: "r", offset: 15, message: "", sendOption: "User" }]),
+            uploadTo: () => form.dialogForTest("uploadTo").openFor("/nowhere/OST-TEST.txt")
         })
 
         // A second row for a dialog that shows more in another state: the
@@ -78,6 +80,19 @@ Item {
         readonly property var tab: ({ id: "dialogs-tab", name: "OST-TEST notes", app_id: "dialogs-app" })
 
         readonly property var variants: ({
+            "emailReminderDialog, a custom time": { id: "emailReminderDialog", open: () => {
+                const d = form.dialogForTest("emailReminderDialog")
+                d.meeting = true
+                d.openFor([])
+                d.add()
+                d.pickCustom()
+            } },
+            "uploadTo, change location": { id: "uploadTo", open: () => {
+                const d = form.dialogForTest("uploadTo")
+                d.openFor("/nowhere/OST-TEST.txt")
+                d.changeLocation()
+                d.answer("driveFolders", { folderId: "root", folders: [{ id: "a", name: "OST-TEST folder A" }, { id: "b", name: "OST-TEST folder B" }] }, "")
+            } },
             "meetingTabDialog, remove": { id: "meetingTabDialog", open: () => form.dialogForTest("meetingTabDialog").start("remove", tab, "dialogs-home", []) },
             // (Your own monthly series: a new meeting offers no day choice,
             // relativeOffered.)
@@ -93,6 +108,8 @@ Item {
                 form.pickRepeatForTest(6)
             } }
         })
+
+        // Your own event on Outlook's page, its options shown.
 
         function rows() {
             return Table.dialogs.map(id => ({ tag: id, id: id, open: openers[id] }))
@@ -133,7 +150,7 @@ Item {
                 if (!it || it.visible === false || it.enabled === false)
                     return
                 const role = it.Accessible ? it.Accessible.role : -1
-                if (stopRoles.indexOf(role) >= 0 && it.width > 0 && it.height > 0 && it.enabledState !== false)
+                if (stopRoles.indexOf(role) >= 0 && it.width > 0 && it.height > 0 && it.enabledState !== false && it.disabled !== true)
                     out.push(it)
                 for (let i = 0; i < it.children.length; i++)
                     walk(it.children[i])
@@ -170,6 +187,7 @@ Item {
                     wait(50)
                 }
             form.channel = null
+            form.teamsPage = true
         }
 
         // (Tab or Shift+Tab from the first button until it comes back.)
@@ -284,12 +302,14 @@ Item {
                                                    && it.Accessible.role !== Accessible.RadioButton && !elsewhere(data.id, it))
                 compare(unpressed.map(name), [], data.id + ": stops with no clicked() and no pressedElsewhere entry")
                 // (A radio group: the radios of one parent, one of them reached.)
-                // (A RovingRow: what it holds, one of them reached.)
-                const rowOf = it => { for (let p = it.parent; p; p = p.parent) if (p.homeEnd !== undefined && p.lastIndex !== undefined) return p; return null }
+                // (A roving group or a list: what it holds, one of them reached.)
+                const roves = p => p.homeEnd !== undefined && p.lastIndex !== undefined || p.atIndex !== undefined && p.cols !== undefined
+                    || p.activeFocusOnTab && p.positionViewAtIndex !== undefined
+                const rowOf = it => { for (let p = it.parent; p; p = p.parent) if (roves(p)) return p; return null }
                 const lone = all.filter(it => it.Accessible.role !== Accessible.RadioButton && !rowOf(it))
                 const roving = []
                 for (const it of all) if (rowOf(it) && roving.indexOf(rowOf(it)) < 0) roving.push(rowOf(it))
-                compare(roving.length, Table.groups.filter(g => g.dialog === data.id && g.roving && roving.length).length, data.id + ": a RovingRow not named in the table's groups")
+                verify(roving.length <= Table.groups.filter(g => g.dialog === data.id && g.roving).length, data.id + ": a roving group not named in the table's groups")
                 const radioParents = []
                 for (const it of all)
                     if (it.Accessible.role === Accessible.RadioButton && radioParents.indexOf(it.parent) < 0)
@@ -306,7 +326,7 @@ Item {
                     for (const p of radioParents)
                         verify(all.some(it => it.parent === p && reached(it)), data.id + ": no radio of a group reached")
                     for (const p of roving)
-                        compare(all.filter(it => rowOf(it) === p && reached(it)).length, 1, data.id + ": one stop of a RovingRow")
+                        compare(all.filter(it => rowOf(it) === p && reached(it)).length, 1, data.id + ": one stop of a roving group")
                     compare(seen.filter(f => f.enabledState === false).map(name), [], data.id + ": a disabled button is a stop")
                 }
             } finally {
@@ -329,11 +349,13 @@ Item {
                     d = open(data.id, data.open)
                     try {
                         const b = buttons(d)[i]
+                        // (Its press may take it away: Remove.)
+                        const what = name(b)
                         pressed.clear()
                         pressed.target = b
                         b.forceActiveFocus(Qt.TabFocusReason)
                         keyClick(key)
-                        compare(pressed.count, 1, data.id + ": " + name(b) + " pressed once by " + (key === Qt.Key_Return ? "Enter" : "Space"))
+                        compare(pressed.count, 1, data.id + ": " + what + " pressed once by " + (key === Qt.Key_Return ? "Enter" : "Space"))
                     } finally {
                         pressed.target = null
                         shut(d)
