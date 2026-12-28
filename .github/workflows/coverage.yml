@@ -87,20 +87,20 @@ env:
   # The lowest line coverage (percent, to 0.1) the run passes with, on the
   # app-code figure with COVERAGE_IGNORE's files left out: raise it as
   # coverage grows, never lower it to pass.
-  COVERAGE_FLOOR: "88.9"
+  COVERAGE_FLOOR: "90.5"
   # The lowest branch coverage (percent, to 0.1) the branch-coverage job
   # passes with, on the app-code figure with COVERAGE_IGNORE's files left
   # out: a measured figure at least 0.2 lower, rounded down to the 0.1 step,
-  # so an unrelated change doesn't fail it by noise (TASK-0657.14: 79.58% on
-  # PR #1057's run 51956244825, hfp_calls.rs counted). TASK-0657's owner
-  # raises it, by the same rule, after a nightly that reads 0.3 or more above
-  # it; never lower it to pass.
-  COVERAGE_BRANCH_FLOOR: "79.3"
+  # so an unrelated change doesn't fail it by noise (TASK-0657.14: 82.12% on
+  # the nightly run 52202369011). TASK-0657's owner raises it, by the same
+  # rule, after a nightly that reads 0.3 or more above it; never lower it to
+  # pass.
+  COVERAGE_BRANCH_FLOOR: "81.9"
   # Files that only run against hardware, a desktop portal, a live service
   # or the Qt thread with a signed-in account, each listed with its size
   # and reason in docs/testing/coverage.md. The run reports the app-code
   # figure with none of these left out too.
-  COVERAGE_IGNORE: '(desktop/src/(backend_qobject|backend_app_host|backend_calendar|backend_calling|backend_chat|backend_files|backend_settings|call_waiting|camera_feed|clip_mask|content_share|key_typer|lock_watch|other_device|presenting|room_ble|video_item|window_tool)|src/calling/(audio|audio_test|call_test|camera|camera_controls|content_camera|hfp|hid_telephony|pw_defaults|remote_input|ringtone|screencast|system_sound|vaapi))\.rs$'
+  COVERAGE_IGNORE: '(desktop/src/(backend_qobject|backend_app_host|backend_calendar|backend_calling|backend_chat|backend_files|backend_settings|call_waiting|camera_feed|clip_mask|content_share|key_typer|lock_watch|other_device|presenting|room_ble|video_item|window_tool)|src/calling/(audio|audio_test|call_test|camera|camera_controls|content_camera|hfp|hid_telephony|remote_input|screencast|system_sound|vaapi))\.rs$'
   # Branch coverage's nightly, dated so a run is reproducible and a new
   # nightly can't break it unnoticed; move it forward by hand with
   # sanitizers.yml's and fuzz.yml's.
