@@ -6517,17 +6517,15 @@ async fn cross_post_request(
     client: &TeamsClient,
     method: reqwest::Method,
     path: &str,
-    body: &serde_json::Value,
+    body: Option<&serde_json::Value>,
 ) -> Result<serde_json::Value> {
     let (base, token) = super::teams::csa(client).await?;
     let url = format!("{base}/v1/teams/{path}");
-    let resp = client
-        .http()
-        .request(method, &url)
-        .bearer_auth(token)
-        .json(body)
-        .send()
-        .await?;
+    let mut request = client.http().request(method, &url).bearer_auth(token);
+    if let Some(body) = body {
+        request = request.json(body);
+    }
+    let resp = request.send().await?;
     let status = resp.status();
     let retry_after = super::client::retry_after(resp.headers());
     let text = resp.text().await.unwrap_or_default();
@@ -6547,24 +6545,69 @@ async fn cross_post_request(
 /// Post a new post in its channel and others (Teams' Post in other
 /// channels: `POST {csa}/v1/teams/users/me/crossposts` {message,
 /// parentChannelId, channelIds (the others), amsStorageLocations}).
-/// Returns the post's id in its channel.
+/// Returns the post's id in its channel; the channels it didn't reach are
+/// kept for the post to say ([`super::cross_post`]).
 pub async fn new_cross_post(
     client: &TeamsClient,
     message: &serde_json::Value,
     channel: &str,
     others: &[String],
 ) -> Result<String> {
+    let account = super::cross_post::account();
     let v = cross_post_request(
         client,
         reqwest::Method::POST,
         "users/me/crossposts",
-        &serde_json::json!({ "message": message, "parentChannelId": channel, "channelIds": others, "amsStorageLocations": {} }),
+        Some(&serde_json::json!({ "message": message, "parentChannelId": channel, "channelIds": others, "amsStorageLocations": {} })),
     )
     .await?;
-    Ok(v.get("parentMessageId")
-        .and_then(|p| p.as_str())
-        .unwrap_or_default()
-        .to_string())
+    let s = |k: &str| v.get(k).and_then(|p| p.as_str()).unwrap_or_default();
+    let post = s("parentMessageId");
+    super::cross_post::answered(account, s("crossPostId"), (channel, post), false, &v);
+    Ok(post.to_string())
+}
+
+/// Ask again for a cross-post that missed some of its channels (Teams'
+/// Retry: `POST {csa}/v1/teams/users/me/crossposts/{id}`, no body): its
+/// answer, as [`new_cross_post`]'s.
+pub(super) async fn retry_cross_post(
+    client: &TeamsClient,
+    cross_post_id: &str,
+) -> Result<serde_json::Value> {
+    cross_post_request(
+        client,
+        reqwest::Method::POST,
+        &format!("users/me/crossposts/{}", super::path_segment(cross_post_id)),
+        None,
+    )
+    .await
+}
+
+/// Save a post again as it is now, in all of its channels (Teams' Retry
+/// after an edit that missed some of them).
+pub(super) async fn save_post_again(
+    client: &TeamsClient,
+    chat_id: &str,
+    message_id: &str,
+) -> Result<()> {
+    let url = format!(
+        "{}/v1/users/ME/conversations/{}/messages/{}",
+        client.chat_service_url(),
+        super::path_segment(chat_id),
+        super::path_segment(message_id)
+    );
+    let original: serde_json::Value = client.chat_get(&url).await?.json().await?;
+    let content = original
+        .get("content")
+        .and_then(|c| c.as_str())
+        .context("The post couldn't be read")?;
+    let x = EditExtras {
+        post: true,
+        ..Default::default()
+    };
+    let mut body = edit_body(&original, content, None, crate::clock::now_ms());
+    apply_edit_extras(&mut body, &original, &x);
+    save_post_edit(client, &url, chat_id, message_id, &original, body, &x).await
 }
 
 /// Edit a post (as Teams' post composer saves it): a cross-posted post
@@ -6581,6 +6624,7 @@ async fn save_post_edit(
     body: serde_json::Value,
     x: &EditExtras,
 ) -> Result<()> {
+    let account = super::cross_post::account();
     let cross_id = original
         .pointer("/properties/crossPostId")
         .and_then(|c| c.as_str())
@@ -6596,14 +6640,15 @@ async fn save_post_edit(
         };
         let mut channels: Vec<String> = others.into_iter().filter(|c| c != chat_id).collect();
         channels.push(chat_id.to_string());
-        cross_post_request(
+        let v = cross_post_request(
             client,
             reqwest::Method::PUT,
             &format!("users/me/crossposts/{}", super::path_segment(cross_id)),
-            &serde_json::json!({ "message": cross_post_message(&body, original), "originatingChannelId": chat_id, "channelIds": channels,
-                                 "messageId": message_id, "amsStorageLocations": {}, "isAmsResourcesUpdated": false }),
+            Some(&serde_json::json!({ "message": cross_post_message(&body, original), "originatingChannelId": chat_id, "channelIds": channels,
+                                      "messageId": message_id, "amsStorageLocations": {}, "isAmsResourcesUpdated": false })),
         )
         .await?;
+        super::cross_post::answered(account, cross_id, (chat_id, message_id), true, &v);
         return Ok(());
     }
     let others: Vec<String> = x
@@ -6615,13 +6660,19 @@ async fn save_post_edit(
         .collect();
     if !others.is_empty() && !x.team_id.is_empty() {
         let m = cross_post_message(&body, original);
-        cross_post_request(
+        let v = cross_post_request(
             client,
             reqwest::Method::POST,
             &format!("{}/channels/{}/posts/{}/crosspost", super::path_segment(&x.team_id), super::path_segment(chat_id), super::path_segment(message_id)),
-            &serde_json::json!({ "message": m, "parentChannelId": chat_id, "channelIds": others, "messageId": message_id, "amsStorageLocations": {} }),
+            Some(&serde_json::json!({ "message": m, "parentChannelId": chat_id, "channelIds": others, "messageId": message_id, "amsStorageLocations": {} })),
         )
         .await?;
+        // (To new channels: a post there, not an edit, as Teams counts it.)
+        let id = v
+            .get("crossPostId")
+            .and_then(|c| c.as_str())
+            .unwrap_or_default();
+        super::cross_post::answered(account, id, (chat_id, message_id), false, &v);
         return Ok(());
     }
     client
