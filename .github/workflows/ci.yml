@@ -292,7 +292,9 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          linters="clang-format clang-tidy shellcheck nodejs npm python3-venv qml6-module-qttest"
+          # qt6-svg-plugins: Qt's SVG picture plugin, which the app's package
+          # requires and tst_card_icon.qml draws with.
+          linters="clang-format clang-tidy shellcheck nodejs npm python3-venv qml6-module-qttest qt6-svg-plugins"
           # shellcheck disable=SC2086  # one package per word
           sh tools/ci/apt-install.sh install -y -q --no-install-recommends $linters
           npm ci --prefix tools/lint --ignore-scripts --no-audit --no-fund
