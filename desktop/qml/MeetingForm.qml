@@ -1674,7 +1674,7 @@ Item {
     // on outerEnd (tabRound).
     Item {
         id: outerStart
-        activeFocusOnTab: root.outlookPage
+        activeFocusOnTab: root.outlookPage  // focus-stop: hands the focus on at once
         Accessible.ignored: true
         onActiveFocusChanged: if (activeFocus) root.tabRound(-1)
     }
@@ -2874,7 +2874,7 @@ Item {
                     TextInput {
                         id: titleInput
                         property bool tabStop: true
-                        activeFocusOnTab: root.outlookPage
+                        activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                         Accessible.focusable: true
                         Accessible.role: Accessible.EditableText
                         // (Outlook's form: in its title row, 16 px.)
@@ -3424,7 +3424,7 @@ Item {
                     TextInput {
                         id: locationInput
                         property bool tabStop: true
-                        activeFocusOnTab: root.outlookPage
+                        activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                         Accessible.focusable: true
                         Accessible.role: Accessible.EditableText
                         // (Outlook's form: its location field, after
@@ -3565,7 +3565,7 @@ Item {
                     TextEdit {
                         id: editor
                         property bool tabStop: !editor.readOnly
-                        activeFocusOnTab: root.outlookPage && !editor.readOnly
+                        activeFocusOnTab: root.outlookPage && (!editor.readOnly || editor.activeFocus)
                         Accessible.focusable: !editor.readOnly
                         // (Tab and Ctrl+Tab type a tab here, as Teams'
                         // meeting body does; Shift+Tab goes back. A chat's
@@ -3895,7 +3895,7 @@ Item {
                             TextInput {
                                 id: oPeople
                                 property bool tabStop: true
-                                activeFocusOnTab: root.outlookPage
+                                activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                                 width: 120; height: 34
                                 verticalAlignment: TextInput.AlignVCenter
                                 font.family: theme.font; font.pixelSize: 14; color: theme.text
@@ -4615,7 +4615,7 @@ Item {
             HoverHandler { id: collapseHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.togglePane() }
             property bool tabStop: true
-            activeFocusOnTab: root.outlookPage
+            activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
             Accessible.focusable: true
             Keys.onPressed: e => root.pressKey(e, () => root.togglePane())
             FocusRing { th: root.th }
@@ -4870,7 +4870,7 @@ Item {
     }
     Item {
         id: outerEnd
-        activeFocusOnTab: root.outlookPage
+        activeFocusOnTab: root.outlookPage  // focus-stop: hands the focus on at once
         Accessible.ignored: true
         onActiveFocusChanged: if (activeFocus) root.tabRound(1)
     }
