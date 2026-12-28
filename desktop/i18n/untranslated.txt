@@ -226,6 +226,7 @@
 "Failed to save background: the disk is full. Free up some space, then try again."		StyleMyRoomView.qml:178	
 "Earlier post"		ChannelPosts.qml:296	
 "Edit email reminder"		MeetingForm.qml:842 OutlookEmailReminder.qml:126	
+"Edit failed"		Conversation.qml:4642	
 "Edit on GitHub"		HelpView.qml:346	
 "Editor content"		PreviewBody.qml:109	
 "Editor settings..."		EditorCard.qml:101	
@@ -244,6 +245,7 @@
 "Face with tears of joy"		OutlookFormPane.qml:114	
 "Facilitator is off for this meeting."		MeetingForm.qml:2143	
 "Facilitator is on for this meeting."		MeetingForm.qml:2143	
+"Failed to edit."		DeleteFailedNotice.qml:18	
 "Favoriting adds the category to your folder pane"		OutlookNewCategory.qml:72 OutlookNewCategory.qml:74	
 "Featured topics"		HelpView.qml:222	
 "File %1"		ChannelFiles.qml:162 FileActions.qml:2034 FileActions.qml:2206	

@@ -53,6 +53,7 @@ Item {
         function replyAttached(list, i) { return false }
         function dayLabel(t) { return "" }
         function deleteFailed(m) { return false }
+        function editFailed(m) { return false }
         function conversationStamp(t) { return "" }
         function highlight(id) {}
         function menuOpenFor(id) { return false }
