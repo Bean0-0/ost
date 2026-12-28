@@ -8,7 +8,7 @@
 use super::*;
 use serde_json::json;
 use teams_cli::calling::outgoing::test_call;
-use teams_cli::test_support::MockServer;
+use teams_cli::test_support::{MockServer, Reply};
 
 /// An answered call, with the caller "8:orgid:abc".
 fn answered() -> ActiveCall {
@@ -323,6 +323,50 @@ async fn a_moved_leg_is_described_once_and_the_same_leg_not_again() {
     call.describe_media_request(false, false).await.unwrap();
     assert_eq!(server.requests_to(&new).len(), 2, "still on the new leg");
     assert_eq!(server.requests_to(&old).len(), 1);
+}
+
+/// Leave meeting from a breakout room whose hang-up isn't answered: the held
+/// main meeting's goes out all the same, and both are waited for (TASK-1360).
+#[tokio::test]
+async fn the_main_meetings_leave_waits_for_no_answer_to_the_rooms() {
+    const WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
+    let server = MockServer::start();
+    let (room_leg, main_leg) = (test_call::leg("callLeg2"), test_call::leg("callLeg"));
+    // Answered only once the test says so.
+    let (answer, told) = std::sync::mpsc::channel::<()>();
+    let told = std::sync::Mutex::new(told);
+    server.on("DELETE", &room_leg, move |_| {
+        let _ = told.lock().unwrap().recv();
+        Reply::json(200, json!({}))
+    });
+    server.json("DELETE", &main_leg, 200, json!({}));
+    let mut slot = CallSlot {
+        outgoing: Some(test_call::call()),
+        ..Default::default()
+    };
+    // (The room's leg, told apart from the main meeting's.)
+    let _ = leg_moves(&mut slot, "callLeg2", None);
+    let leaving = leave_room_and_main(slot.outgoing.take(), test_call::call());
+    tokio::pin!(leaving);
+    let both_sent = async {
+        while server.requests_to(&room_leg).is_empty() || server.requests_to(&main_leg).is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    };
+    tokio::select! {
+        () = &mut leaving => panic!("done before the room's hang-up was answered"),
+        sent = tokio::time::timeout(WITHIN, both_sent) => {
+            sent.expect("the main meeting's hang-up went out, the room's still unanswered");
+        }
+    }
+    let early = tokio::time::timeout(std::time::Duration::from_millis(100), &mut leaving).await;
+    assert!(early.is_err(), "the room's answer is waited for");
+    answer.send(()).expect("the room's hang-up is waiting");
+    tokio::time::timeout(WITHIN, leaving)
+        .await
+        .expect("both answered");
+    assert_eq!(server.requests_to(&room_leg).len(), 1);
+    assert_eq!(server.requests_to(&main_leg).len(), 1);
 }
 
 const ASKED: Turns = Turns {
