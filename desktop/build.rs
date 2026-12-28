@@ -979,7 +979,6 @@ fn main() {
         })
     };
     println!("cargo::rerun-if-env-changed=OST_NO_QMLCACHE");
-    println!("cargo::rerun-if-env-changed=FFMPEG_INCLUDE_DIR");
     builder.build();
     // Every .mjs module was compiled into the binary (TASK-0767): with
     // qmlcachegen's unit missing, Qt would compile that module from source
