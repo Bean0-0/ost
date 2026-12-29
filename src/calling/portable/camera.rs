@@ -9,6 +9,7 @@ use std::{
     path::PathBuf,
     process::{Child, Command, Stdio},
     sync::{
+        Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
@@ -108,11 +109,49 @@ pub fn prepare() {}
 pub fn camera_count_quietly() -> Option<usize> {
     None
 }
+/// The camera list for the UI thread, which asks every second or two while
+/// Settings shows it. Listing runs FFmpeg (some 100 ms), so only the first
+/// call waits: later ones get the last list and refresh it behind them.
 pub fn cameras_shown() -> Vec<CameraInfo> {
+    let last = kept().clone();
+    let Some((at, names)) = last else {
+        return cameras();
+    };
+    if at.elapsed() > KEPT_FOR && !REFRESHING.swap(true, Ordering::AcqRel) {
+        let spawned = thread::Builder::new()
+            .name("ost-camera-list".into())
+            .spawn(|| {
+                fresh_names();
+                REFRESHING.store(false, Ordering::Release);
+            });
+        if spawned.is_err() {
+            REFRESHING.store(false, Ordering::Release);
+        }
+    }
+    allowed(names)
+}
+/// The list, read again only when one of `ids` isn't in the last one.
+pub fn cameras_with(ids: &[&str]) -> Vec<CameraInfo> {
+    let names = kept().clone().map(|(_, names)| names).unwrap_or_default();
+    let list = allowed(names);
+    if !ids.is_empty() && ids.iter().all(|id| find(&list, id).is_some()) {
+        return list;
+    }
     cameras()
 }
-pub fn cameras_with(_: &[&str]) -> Vec<CameraInfo> {
-    cameras()
+
+const KEPT_FOR: Duration = Duration::from_millis(900);
+/// The camera names FFmpeg last listed, and when.
+static KEPT: Mutex<Option<(Instant, Vec<String>)>> = Mutex::new(None);
+static REFRESHING: AtomicBool = AtomicBool::new(false);
+
+fn kept() -> std::sync::MutexGuard<'static, Option<(Instant, Vec<String>)>> {
+    KEPT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+fn fresh_names() -> Vec<String> {
+    let names = inputs(false).unwrap_or_default();
+    *kept() = Some((Instant::now(), names.clone()));
+    names
 }
 pub fn first_camera() -> Option<CameraInfo> {
     cameras().into_iter().next()
@@ -148,9 +187,14 @@ fn inputs(screen: bool) -> Result<Vec<String>> {
 }
 
 pub fn cameras() -> Vec<CameraInfo> {
+    allowed(fresh_names())
+}
+
+/// The cameras of `names` the organization's policy allows (asked each
+/// time, never kept).
+fn allowed(names: Vec<String>) -> Vec<CameraInfo> {
     let policy = crate::policy::current();
-    inputs(false)
-        .unwrap_or_default()
+    names
         .into_iter()
         .filter(|name| policy.camera_allowed(name))
         .map(|name| CameraInfo {
