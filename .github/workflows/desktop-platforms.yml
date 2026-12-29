@@ -69,6 +69,9 @@ jobs:
           "$env:RUNNER_TEMP/Qt/6.10.3/msvc2022_64/bin" >> $env:GITHUB_PATH
           "QMAKE=$env:RUNNER_TEMP/Qt/6.10.3/msvc2022_64/bin/qmake.exe" >> $env:GITHUB_ENV
           vcpkg install openssl:x64-windows-static-md
+          # openh264 silently drops its SIMD code without NASM.
+          choco install nasm -y --no-progress
+          "$env:ProgramFiles/NASM" >> $env:GITHUB_PATH
           "OPENSSL_DIR=$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows-static-md" >> $env:GITHUB_ENV
           "OPENSSL_LIBS=libssl:libcrypto" >> $env:GITHUB_ENV
           "OPENSSL_STATIC=1" >> $env:GITHUB_ENV
@@ -87,11 +90,11 @@ jobs:
         run: bash desktop/packaging/build-macos.sh
       - if: runner.os != 'macOS'
         run: cargo build --locked -p ost-desktop
-      - run: ./target/debug/ost-desktop --version
+      - run: ./target/${{ runner.os == 'macOS' && 'release' || 'debug' }}/ost-desktop --version
       - name: Test the call share picker without a Teams account
         if: runner.os != 'Linux'
         env:
           QT_QPA_PLATFORM: offscreen
         run: qmltestrunner -input desktop/tests/tst_call_and_share.qml -o -,txt
       - if: runner.os != 'Linux'
-        run: cargo test --locked -p teams-cli --test portable_media --features audio,screencast
+        run: cargo test --locked -p teams-cli --test portable_media --features audio,video,screencast

@@ -11,7 +11,8 @@ Leave the variable unset to keep upstream's ahead-of-time compilation.
 
 ## Windows x64
 
-Install Visual Studio C++ build tools with the Windows SDK, Rust MSVC, and vcpkg.
+Install Visual Studio C++ build tools with the Windows SDK, Rust MSVC, NASM, and vcpkg.
+NASM must be on `PATH`: without it openh264 builds without SIMD and calls use far more CPU.
 Use a shared FFmpeg 8.1 development build with `include`, `bin/ffmpeg.exe` and
 the matching DLLs. The [native build workflow](../.github/workflows/desktop-platforms.yml)
 uses BtbN's Windows LGPL shared archive. Unpack it and adjust the last path below.
@@ -28,6 +29,12 @@ $env:FFMPEG_ROOT = 'C:\ffmpeg'
 .\target\OST-windows-x64\ost-desktop.exe
 ~~~
 
+While editing, add `-Fast`. It skips the package and builds the `fast` profile: libraries
+optimized, OST's own crates incremental, QML compiled at runtime. With
+[sccache](https://github.com/mozilla/sccache) on `PATH` it also reuses unchanged C++.
+A one-line backend edit rebuilt in 72 s instead of 820 s (Ryzen 5 5600X). Don't ship or
+benchmark that build.
+
 Keep the generated folder together. The executable needs its Qt plugins, QML modules,
 WebEngine helper, libraries and resources. A custom `CARGO_TARGET_DIR` replaces `target`.
 
@@ -42,8 +49,8 @@ target/qt-tools/bin/pip install aqtinstall
 target/qt-tools/bin/aqt install-qt mac desktop 6.10.3 clang_64 -O "$HOME/Qt" -m qtmultimedia qtshadertools qtwebengine qtwebchannel qtpositioning qtpdf qtimageformats qt5compat qtwebsockets
 export QMAKE="$HOME/Qt/6.10.3/macos/bin/qmake"
 bash desktop/packaging/build-macos.sh
-target/debug/OST.app/Contents/MacOS/ost-desktop --check-web
-open target/debug/OST.app
+target/release/OST.app/Contents/MacOS/ost-desktop --check-web
+open target/release/OST.app
 ~~~
 
 The app is ad hoc signed for local development and depends on the Qt and Homebrew

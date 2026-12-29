@@ -9,13 +9,12 @@ qt="$("$QMAKE" -query QT_INSTALL_PREFIX)"
 export PATH="$qt/bin:$PATH"
 export OPENSSL_DIR="${OPENSSL_DIR:-$(brew --prefix openssl@3)}"
 export FFMPEG_INCLUDE_DIR="${FFMPEG_INCLUDE_DIR:-$(brew --prefix ffmpeg)/include}"
-export OST_NO_QMLCACHE=1 CARGO_PROFILE_DEV_DEBUG=0
 # Qt 6.10's qyieldcpu.h uses __yield without its declaration on Apple Silicon.
 if [[ $(uname -m) == arm64 ]]; then
     export CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }-include $PWD/desktop/packaging/qt-arm64.h"
 fi
-cargo build --locked -p ost-desktop
-out="${CARGO_TARGET_DIR:-target}/debug"
+cargo build --release --locked -p ost-desktop
+out="${CARGO_TARGET_DIR:-target}/release"
 app="$out/OST.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$out/ost-desktop" "$app/Contents/MacOS/"

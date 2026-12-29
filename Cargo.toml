@@ -163,6 +163,18 @@ test-support = []
 [profile.release]
 codegen-units = 1
 
+# For editing OST (docs/platforms.md): libraries at full speed, OST's own
+# crates incremental. Not for releases or measurements.
+[profile.fast]
+inherits = "dev"
+debug = false
+[profile.fast.package."*"]
+opt-level = 3
+[profile.fast.package.ost-vfx]
+opt-level = 3
+[profile.fast.package.teams-cli]
+opt-level = 1
+
 # openh264's YUV to RGB conversion runs per pixel; keep it fast in debug
 # builds too.
 [profile.dev.package.openh264]
