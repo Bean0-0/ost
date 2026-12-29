@@ -42,6 +42,30 @@ QtObject {
         return ""
     }
 
+    // Teams' "Last seen" time (its LPC host, `Me`): under an hour "{n} m
+    // ago" / "{n} minutes ago" (the compact card's short units, the full
+    // card's long ones; "minute" for 1), under a day "{n} h ago" / "{n}
+    // hours ago", "Yesterday" from 24 to 48 hours, then the date; whole
+    // units, rounded down; "Just now" under a minute.
+    function lastSeenAgo(t, longForm, dateText) {
+        const s = Math.floor((Date.now() - t) / 1000)
+        const h = Math.floor(s / 3600), m = Math.floor((s - h * 3600) / 60)
+        const ago = (n, u) => qsTr("%d %u ago", "livePersonaCard:k36g9nwlf").replace(/%d %u/i, n + " " + u)
+        if (h > 48) return dateText(t)
+        if (h >= 24) return qsTr("Yesterday", "livePersonaCard:kax87tkxj")
+        if (h > 0) return ago(h, longForm ? (h === 1 ? qsTr("hour", "livePersonaCard:k2blo0vph") : qsTr("hours", "livePersonaCard:k9kk9oeiq")) : qsTr("h", "livePersonaCard:k8ch74srv"))
+        if (m > 0) return ago(m, longForm ? (m === 1 ? qsTr("minute", "livePersonaCard:k7ivqbc85") : qsTr("minutes", "livePersonaCard:k3juwu86a")) : qsTr("m", "livePersonaCard:k5r9cziff"))
+        return qsTr("Just now", "livePersonaCard:k5ly2dogc")
+    }
+    /// "Last seen {ago}" for someone Away, Be right back or Offline who was
+    /// active within a year (`iso`), else "". `dateText(ms)` words a date.
+    function lastSeen(availability, iso, longForm, dateText) {
+        const s = P.status(availability), t = Date.parse(iso || "")
+        if (availability && s !== "Away" && s !== "BeRightBack" && s !== "Offline") return ""
+        if (!t || Date.now() - t > 365 * 24 * 3600 * 1000) return ""
+        return qsTr("Last seen %1").arg(lastSeenAgo(t, longForm, dateText))
+    }
+
     /// Your status line, as Teams' profile flyout and title bar word it
     /// (nova:me_control_presence_activity_*: "In a call", "Focusing",
     /// "Busy, Out of office", "Out of office"…). `p`: {availability,

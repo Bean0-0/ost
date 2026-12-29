@@ -33,6 +33,26 @@ fn your_presence_goes_to_the_header_as_json() {
     assert_eq!(v["lastActive"], "2026-12-11T10:00:00Z");
 }
 
+/// Someone active gets a new time with every answer: it must not make the
+/// chat list publish again.
+#[test]
+fn a_chat_person_was_last_seen_only_while_away() {
+    let at = |availability: &str| {
+        let p = teams_cli::api::presence::UserPresence {
+            availability: availability.into(),
+            last_active: "2026-12-11T10:00:00Z".into(),
+            ..Default::default()
+        };
+        peer_note_json(&p)["lastSeen"].clone()
+    };
+    for away in ["Away", "BeRightBack", "Offline"] {
+        assert_eq!(at(away), "2026-12-11T10:00:00Z", "{away}");
+    }
+    for here in ["Available", "Busy", "DoNotDisturb", "PresenceUnknown", ""] {
+        assert_eq!(at(here), "", "{here}");
+    }
+}
+
 #[test]
 fn a_signed_in_work_account_is_refused_only_by_policy() {
     let server = teams_cli::test_support::MockServer::start();

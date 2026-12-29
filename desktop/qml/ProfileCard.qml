@@ -96,22 +96,6 @@ Popup {
     background: Rectangle { color: root.th.surface; radius: 4; FluentSurface { anchors.fill: parent; z: -1; depth: 64; radius: 4; color: root.th.surface } PopupStart {} }
     Overlay.modal: Rectangle { color: root.th.dialogScrim }
 
-    // Teams' "Last seen" time (its LPC host, `Me`): under an hour "{n} m
-    // ago" / "{n} minutes ago" (the compact card's short units, the full
-    // card's long ones; "minute" for 1), under a day "{n} h ago" / "{n}
-    // hours ago", "Yesterday" from 24 to 48 hours, then the date; whole
-    // units, rounded down; "Just now" under a minute.
-    function lastSeenAgo(iso, longForm) {
-        const t = Date.parse(iso || ""); if (!t) return ""
-        const s = Math.floor((Date.now() - t) / 1000)
-        const h = Math.floor(s / 3600), m = Math.floor((s - h * 3600) / 60)
-        const ago = (n, u) => qsTr("%d %u ago", "livePersonaCard:k36g9nwlf").replace(/%d %u/i, n + " " + u)
-        if (h > 48) return root.th.dateMaybeYear(t)
-        if (h >= 24) return qsTr("Yesterday", "livePersonaCard:kax87tkxj")
-        if (h > 0) return ago(h, longForm ? (h === 1 ? qsTr("hour", "livePersonaCard:k2blo0vph") : qsTr("hours", "livePersonaCard:k9kk9oeiq")) : qsTr("h", "livePersonaCard:k8ch74srv"))
-        if (m > 0) return ago(m, longForm ? (m === 1 ? qsTr("minute", "livePersonaCard:k7ivqbc85") : qsTr("minutes", "livePersonaCard:k3juwu86a")) : qsTr("m", "livePersonaCard:k5r9cziff"))
-        return qsTr("Just now", "livePersonaCard:k5ly2dogc")
-    }
     // Their presence as Teams' cards word it (its host's `zt`, the rich
     // availability panel on): Away, Be right back and Offline (and out of
     // office while offline) say "Last seen {ago}" once they've been seen
@@ -119,9 +103,8 @@ Popup {
     function presenceLine(pr, longForm) {
         const a = pr.availability || ""
         const offline = !a || a === "Offline" || a === "OffWork" || a === "PresenceUnknown"
-        const seen = Date.parse(pr.lastActive || "")
-        if ((offline || a === "Away" || a === "BeRightBack") && seen && Date.now() - seen <= 365 * 24 * 3600 * 1000)
-            return qsTr("Last seen %1").arg(lastSeenAgo(pr.lastActive, longForm))
+        const seen = Presence.lastSeen(a, pr.lastActive, longForm, t => root.th.dateMaybeYear(t))
+        if (seen) return seen
         if (offline && pr.outOfOffice) return qsTr("Out of office")
         return Presence.label(a) || (offline ? qsTr("Offline") : a)
     }

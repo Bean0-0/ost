@@ -7003,7 +7003,7 @@ impl qobject::ChatBackend {
                         .notify_follow_presence(&p.mri, &p.availability);
                 }
             }
-            let note = json!({ "text": p.note_text, "html": p.note_html, "pinned": p.note_pinned, "ooo": p.out_of_office });
+            let note = peer_note_json(&p);
             if self.rust().peer_notes.get(&p.mri) != Some(&note) {
                 self.as_mut()
                     .rust_mut()

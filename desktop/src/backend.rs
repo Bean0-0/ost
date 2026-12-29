@@ -9186,6 +9186,23 @@ fn my_presence_json(p: &teams_cli::api::presence::UserPresence) -> String {
     .to_string()
 }
 
+/// A chat person's status for their 1:1 (Conversation's `peerNote`): their
+/// message, out of office, and when they were last active. That time only
+/// while the header says "Last seen": it moves all the while they're
+/// active, and every change here publishes the chat list again.
+fn peer_note_json(p: &teams_cli::api::presence::UserPresence) -> serde_json::Value {
+    let away = ["Away", "BeRightBack", "Offline", "OffWork"]
+        .iter()
+        .any(|a| p.availability.eq_ignore_ascii_case(a));
+    json!({
+        "text": p.note_text,
+        "html": p.note_html,
+        "pinned": p.note_pinned,
+        "ooo": p.out_of_office,
+        "lastSeen": if away { p.last_active.as_str() } else { "" },
+    })
+}
+
 /// The running binary was replaced on disk (a package upgrade): its
 /// `/proc/self/exe` link names a deleted file, or the file there now
 /// isn't the one that started (another inode).

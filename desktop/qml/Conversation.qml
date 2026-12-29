@@ -255,7 +255,8 @@ Rectangle {
     /// A standing note on the compose box and whether you can type (Teams'
     /// lobby chat banners).
     property string composeNote: ""
-    /// A 1:1 peer's status: {text, html, pinned, ooo} (null when none).
+    /// A 1:1 peer's status: {text, html, pinned, ooo, lastSeen} (null when
+    /// none).
     property var peerNote: null
     property var dismissedPeerNotes: ({})
     // Teams' banner over the compose box of a 1:1 (measured on winpc
@@ -1631,6 +1632,22 @@ Rectangle {
     property var dismissedExternalNotes: ({})
     /// The address Teams free shows under a work user's name in a 1:1.
     readonly property string titleMail: root.personal && root.externalOneOnOne && !root.narrowTitle && !root.chatRequest ? (root.externalPerson.mail || "") : ""
+    /// "Last seen 5 minutes ago" under the name of a 1:1's person while
+    /// they're away or offline, as their cards say it.
+    readonly property string lastSeen: {
+        seenClock.ticks
+        if (root.isGroup || root.isChannel || root.isSelf || root.narrowTitle || root.chatRequest) return ""
+        return Presence.lastSeen(root.chatPresence, (root.peerNote || {}).lastSeen, true, t => root.th.dateMaybeYear(t))
+    }
+    Timer {
+        id: seenClock
+        property int ticks: 0
+        interval: 30000; repeat: true
+        running: root.lastSeen !== "" && root.visible
+        onTriggered: ticks++
+    }
+    /// The small line under the title.
+    readonly property string titleLine: root.titleMail || root.lastSeen
     /// The chat's Recap (Teams' recap card: View recap, the transcript chip
     /// and the recording open the meeting's Recap view).
     signal openEventHighlights(string title, real startMs)
@@ -2515,7 +2532,7 @@ Rectangle {
             x: root.isChannel ? 61 : 64
             // Below 640 Teams sets the title 14/700 (line 20) at 10, the
             // tab dropdown under it.
-            y: root.narrowTitle ? 10 : root.titleMail ? 9 : (parent.height - height) / 2
+            y: root.narrowTitle ? 10 : root.titleLine ? 9 : (parent.height - height) / 2
             height: root.narrowTitle ? 20 : implicitHeight
             lineHeight: root.narrowTitle ? 20 : 1; lineHeightMode: root.narrowTitle ? Text.FixedHeight : Text.ProportionalHeight
             // Teams' title is as wide as its text (565846 `forceFitContent`:
@@ -2526,7 +2543,9 @@ Rectangle {
             // flex shrinks both (at least 30 px). TASK-0613.
             // Narrow: Teams' title (and the tab dropdown under it) ends where
             // the toolbar starts (measured: 220.2 px at a 452 px header).
-            readonly property real accessoriesW: (externalBadge.visible ? externalBadge.width + 5 : 0) + (renameButton.visible ? renameButton.width + 4 : 0) + (recurringIcon.visible ? 4 + 20 + 3 : 0)
+            readonly property real accessoriesW: (externalBadge.visible ? externalBadge.width + 5 : 0) + (renameButton.visible ? renameButton.width + 4 : 0) + (recurringIcon.visible ? 4 + 20 + 3 : 0) + lineOver
+            // What "Last seen" needs past the name: the tabs start after it.
+            readonly property real lineOver: root.lastSeen && !root.titleMail ? Math.max(0, titleLineText.implicitWidth - implicitWidth) : 0
             width: Math.max(0, Math.min(implicitWidth, root.narrowTitle ? root.narrowTitleEnd - x
                 : root.isChannel ? parent.width * 0.35
                 : root.titleShare(implicitWidth + accessoriesW, header.toolbarLeft - x - 2, tabs.visible ? tabsFit.minimum : 0) - accessoriesW))
@@ -2551,12 +2570,14 @@ Rectangle {
         // (measured on testpc2, 2026-11-27).
         // Teams free: a work user's address under their name (12/16,
         // NeutralForeground2), no badge.
+        // Otherwise when a 1:1's person was last seen (`lastSeen`).
         Text {
-            visible: !!root.titleMail
+            id: titleLineText
+            visible: !!root.titleLine
             x: title.x; y: title.y + title.height
-            width: title.width + 120; elide: Text.ElideRight
+            width: title.width + (root.titleMail ? 120 : title.lineOver); elide: Text.ElideRight
             textFormat: Text.PlainText
-            text: root.titleMail
+            text: root.titleLine
             font.family: root.th.font; font.pixelSize: root.th.small
             color: root.th.textSecondary
         }
@@ -2745,7 +2766,7 @@ Rectangle {
             Accessible.role: Accessible.PageTabList
             // (A chat with someone on Teams free has no tabs in Teams.)
             visible: !root.narrowTitle && (!root.popout || root.windowTabs) && !root.externalOneOnOne && !(root.personal && root.chatRequest)
-            x: (renameButton.visible ? renameButton.x + renameButton.width : externalBadge.visible ? externalBadge.x + externalBadge.width : recurringIcon.visible ? recurringIcon.x + recurringIcon.width + 3 : title.x + title.width) + 2
+            x: (renameButton.visible ? renameButton.x + renameButton.width : externalBadge.visible ? externalBadge.x + externalBadge.width : recurringIcon.visible ? recurringIcon.x + recurringIcon.width + 3 : title.x + title.width + title.lineOver) + 2
             y: 2; height: 56
             Repeater {
                 id: tabRepeater
